@@ -12,6 +12,7 @@ import net.runelite.client.plugins.microbot.aiofighter.model.InventorySetupUtil;
 import net.runelite.client.plugins.microbot.api.npc.models.Rs2NpcModel;
 import net.runelite.client.plugins.microbot.util.npc.MonsterLocation;
 import net.runelite.client.plugins.microbot.util.npc.Rs2NpcManager;
+import net.runelite.client.plugins.microbot.util.player.Rs2Player;
 import net.runelite.client.plugins.microbot.util.skills.slayer.Rs2Slayer;
 
 import java.util.Arrays;
@@ -22,6 +23,8 @@ public class SlayerScript extends Script {
 
     static WorldPoint cachedMonsterLocation = null;
     static String cachedMonsterLocationName = null;
+    static boolean unresolvedTaskWarned = false;
+    static final String UNKNOWN_LOCATION_NAME = "Current position";
     AIOFighterConfig config;
 
     @SneakyThrows
@@ -48,20 +51,30 @@ public class SlayerScript extends Script {
 
 
     // set attackableNpcs
-    public void setAttackableNpcs() {
+    public boolean setAttackableNpcs() {
         List<String> npcNames = Rs2Slayer.getSlayerMonsters();
-        // convert npcNames array to string, remove brackets
-        assert npcNames != null;
+        if (npcNames == null) {
+            if (!unresolvedTaskWarned) {
+                Microbot.log("Could not resolve the current slayer task, waiting before fighting");
+                unresolvedTaskWarned = true;
+            }
+            return false;
+        }
+        unresolvedTaskWarned = false;
         String npcNamesString = Arrays.toString(npcNames.toArray()).replace("[", "").replace("]", "");
          AIOFighterPlugin.setAttackableNpcs(npcNamesString);
+        return true;
     }
 
     // handle slayer task
     public void handleSlayerTask() {
-         AIOFighterPlugin.setSlayerTask(Rs2Slayer.getSlayerTask());
+        String slayerTask = Rs2Slayer.getSlayerTask();
+         AIOFighterPlugin.setSlayerTask(slayerTask);
          AIOFighterPlugin.setRemainingSlayerKills(Rs2Slayer.getSlayerTaskSize());
         if (Rs2Slayer.hasSlayerTask()) {
-            setAttackableNpcs();
+            if (!setAttackableNpcs()) {
+                return;
+            }
             if(Rs2Slayer.hasSlayerTaskWeakness()){
                  AIOFighterPlugin.setSlayerHasTaskWeakness(true);
                  AIOFighterPlugin.setSlayerTaskWeaknessItem(Rs2Slayer.getSlayerTaskWeaknessName());
@@ -74,15 +87,26 @@ public class SlayerScript extends Script {
             }
             if (cachedMonsterLocation == null) {
                 MonsterLocation monsterLocation = Rs2Slayer.getSlayerTaskLocation(3, true);
-                assert monsterLocation != null;
-                WorldPoint slayerTaskLocation = monsterLocation.getBestClusterCenter();
-                log.info("Monster location: " + slayerTaskLocation);
-                InventorySetupUtil.config = config;
-                InventorySetupUtil.determineInventorySetup(Rs2Slayer.slayerTaskMonsterTarget);
+                WorldPoint slayerTaskLocation = monsterLocation == null ? null : monsterLocation.getBestClusterCenter();
+                if (slayerTaskLocation == null) {
+                    WorldPoint playerLocation = Rs2Player.getWorldLocation();
+                    if (playerLocation == null) {
+                        return;
+                    }
+                    Microbot.log("No known location for slayer task " + slayerTask
+                            + ", fighting task monsters within the attack radius of your current position");
+                    cachedMonsterLocation = playerLocation;
+                    cachedMonsterLocationName = UNKNOWN_LOCATION_NAME;
+                    AIOFighterPlugin.setSlayerLocationName(cachedMonsterLocationName);
+                } else {
+                    log.info("Monster location: " + slayerTaskLocation);
+                    InventorySetupUtil.config = config;
+                    InventorySetupUtil.determineInventorySetup(Rs2Slayer.slayerTaskMonsterTarget);
 
-                cachedMonsterLocation = slayerTaskLocation;
-                cachedMonsterLocationName = monsterLocation.getLocationName();
-                 AIOFighterPlugin.setSlayerLocationName(cachedMonsterLocationName);
+                    cachedMonsterLocation = slayerTaskLocation;
+                    cachedMonsterLocationName = monsterLocation.getLocationName();
+                    AIOFighterPlugin.setSlayerLocationName(cachedMonsterLocationName);
+                }
             }
             if (cachedMonsterLocation != null && config.centerLocation() != cachedMonsterLocation) {
                  AIOFighterPlugin.setCenter(cachedMonsterLocation);
@@ -114,6 +138,7 @@ public class SlayerScript extends Script {
     public static void reset() {
         cachedMonsterLocation = null;
         cachedMonsterLocationName = null;
+        unresolvedTaskWarned = false;
          AIOFighterPlugin.setSlayerLocationName("None");
          AIOFighterPlugin.setSlayerTask("None");
          AIOFighterPlugin.setSlayerHasTaskWeakness(false);
