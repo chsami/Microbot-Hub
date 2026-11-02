@@ -3,7 +3,10 @@ package net.runelite.client.plugins.microbot.arceuuslibrary;
 import com.google.inject.Provides;
 import lombok.Getter;
 import lombok.extern.slf4j.Slf4j;
+import net.runelite.api.ChatMessageType;
+import net.runelite.api.events.ChatMessage;
 import net.runelite.client.config.ConfigManager;
+import net.runelite.client.eventbus.Subscribe;
 import net.runelite.client.plugins.Plugin;
 import net.runelite.client.plugins.PluginDescriptor;
 import net.runelite.client.plugins.PluginManager;
@@ -27,7 +30,7 @@ import javax.inject.Inject;
 @Slf4j
 public class ArceuusLibraryPlugin extends Plugin
 {
-    public static final String version = "1.0.1";
+    public static final String version = "1.0.2";
 
     @Getter
     @Inject
@@ -52,6 +55,13 @@ public class ArceuusLibraryPlugin extends Plugin
     ArceuusLibraryConfig provideConfig(ConfigManager configManager)
     {
         return configManager.getConfig(ArceuusLibraryConfig.class);
+    }
+
+    @Subscribe
+    public void onChatMessage(ChatMessage event)
+    {
+        if (script == null || event.getType() != ChatMessageType.GAMEMESSAGE) return;
+        script.onGameMessage(event.getMessage());
     }
 
     @Override

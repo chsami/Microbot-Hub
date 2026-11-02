@@ -85,6 +85,8 @@ public class ArceuusLibraryScript extends Script
      * the moment any customer accepts our held book or gives us a new request.
      */
     private final Set<Integer> recentlyAttempted = new HashSet<>();
+    private final EmptyBookcases emptyBookcases = new EmptyBookcases();
+    private volatile WorldPoint searchingAt = null;
 
     @Getter private volatile ArceuusLibraryState state = ArceuusLibraryState.IDLE;
     @Getter private volatile int delivered = 0;
@@ -141,6 +143,7 @@ public class ArceuusLibraryScript extends Script
 
             Solved solved = bridge.getState();
             solverState = solved.name();
+            emptyBookcases.syncWithSolver(solved);
 
             Optional<BookSnapshot> wantedOpt = bridge.getCustomerBook();
             wantedBookLabel = wantedOpt.map(BookSnapshot::getShortName).orElse("—");
@@ -399,6 +402,12 @@ public class ArceuusLibraryScript extends Script
         candidateCount = candidates.size();
         if (candidates.isEmpty())
         {
+            if (!emptyBookcases.isEmpty())
+            {
+                log.info("Every candidate for {} came up empty; resetting the library solver", wanted.getShortName());
+                emptyBookcases.clear();
+                Microbot.getClientThread().invokeLater(bridge::resetSolver);
+            }
             state = ArceuusLibraryState.LOCATE_BOOK;
             return;
         }
@@ -451,7 +460,24 @@ public class ArceuusLibraryScript extends Script
         // it stays true for the whole layout — on a re-visit (modal-dismiss click,
         // or stale-state re-search) the condition is true at entry and we'd exit
         // before the animation even started, producing spam-clicks.
-        sleepUntil(() -> isBookcaseSearched(loc), 10_000);
+        searchingAt = loc;
+        try
+        {
+            sleepUntil(() -> isBookcaseSearched(loc) || emptyBookcases.contains(loc), 10_000);
+        }
+        finally
+        {
+            searchingAt = null;
+        }
+    }
+
+    public void onGameMessage(String message)
+    {
+        WorldPoint loc = searchingAt;
+        if (emptyBookcases.recordIfNothingFound(loc, message))
+        {
+            log.info("Bookcase {} came up empty; skipping it until the layout changes", loc);
+        }
     }
 
     private boolean isBookcaseSearched(WorldPoint loc)
@@ -470,6 +496,7 @@ public class ArceuusLibraryScript extends Script
         List<BookcaseSnapshot> filtered = new ArrayList<>();
         for (BookcaseSnapshot bc : raw)
         {
+            if (emptyBookcases.contains(bc.getLocation())) continue;
             // Already searched: include only if upstream still believes it holds the
             // wanted book. That covers two cases this layout: (a) we just searched it
             // and the modal is pending — re-clicking dismisses the modal and the book
@@ -653,6 +680,7 @@ public class ArceuusLibraryScript extends Script
     private boolean isUsefulSweepCandidate(BookcaseSnapshot bc)
     {
         if (bc.isBookSet()) return false;
+        if (emptyBookcases.contains(bc.getLocation())) return false;
         if (bc.getPossible().isEmpty()) return false;
         if (bc.getPossible().size() == 1
                 && holdsBook(bc.getPossible().iterator().next())) return false;
