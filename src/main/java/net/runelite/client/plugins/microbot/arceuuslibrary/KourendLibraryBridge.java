@@ -63,6 +63,7 @@ public final class KourendLibraryBridge
     private Method libGetCustomerBook;
     private Method libGetCustomerId;
     private Method libGetBookcases;
+    private Method libReset;
 
     private Method bookcaseGetLocation;
     private Method bookcaseGetBook;
@@ -105,10 +106,12 @@ public final class KourendLibraryBridge
             libGetCustomerBook = libraryClass.getDeclaredMethod("getCustomerBook");
             libGetCustomerId = libraryClass.getDeclaredMethod("getCustomerId");
             libGetBookcases = libraryClass.getDeclaredMethod("getBookcases");
+            libReset = libraryClass.getDeclaredMethod("reset");
             libGetState.setAccessible(true);
             libGetCustomerBook.setAccessible(true);
             libGetCustomerId.setAccessible(true);
             libGetBookcases.setAccessible(true);
+            libReset.setAccessible(true);
 
             bookcaseGetLocation = bookcaseClass.getDeclaredMethod("getLocation");
             bookcaseGetBook = bookcaseClass.getDeclaredMethod("getBook");
@@ -293,30 +296,21 @@ public final class KourendLibraryBridge
         }
     }
 
-    /**
-     * Fast path for the hot poll loop: checks {@code Bookcase.isBookSet()} for the bookcase
-     * at {@code loc} without allocating snapshot objects for the entire bookcase list.
-     * Returns true when the upstream Library has observed our search outcome (this is the
-     * same condition under which the {@code KourendLibraryOverlay} drops the white-square
-     * highlight from a tile).
-     */
-    public boolean isBookcaseSearchedAt(WorldPoint loc)
+    public boolean resetLayout()
     {
-        if (!wire() || loc == null) return false;
+        if (!wire()) return false;
         Object lib = library();
         if (lib == null) return false;
         try
         {
-            @SuppressWarnings("unchecked")
-            List<Object> raw = (List<Object>) libGetBookcases.invoke(lib);
-            for (Object bc : raw)
-            {
-                WorldPoint bcLoc = (WorldPoint) bookcaseGetLocation.invoke(bc);
-                if (loc.equals(bcLoc)) return (Boolean) bookcaseIsBookSet.invoke(bc);
-            }
+            libReset.invoke(lib);
+            return true;
         }
-        catch (ReflectiveOperationException ignored) {}
-        return false;
+        catch (ReflectiveOperationException e)
+        {
+            log.warn("Could not reset Library layout: {}", e.toString());
+            return false;
+        }
     }
 
     /** Resolve a library {@link BookSnapshot} from an inventory item id, or null if not a library book. */

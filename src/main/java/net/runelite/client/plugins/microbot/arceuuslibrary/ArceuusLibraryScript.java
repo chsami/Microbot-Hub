@@ -3,6 +3,7 @@ package net.runelite.client.plugins.microbot.arceuuslibrary;
 import lombok.Getter;
 import lombok.extern.slf4j.Slf4j;
 import net.runelite.api.coords.WorldPoint;
+import net.runelite.api.gameval.InterfaceID;
 import net.runelite.api.gameval.ItemID;
 import net.runelite.client.plugins.microbot.Microbot;
 import net.runelite.client.plugins.microbot.Script;
@@ -18,6 +19,7 @@ import net.runelite.client.plugins.microbot.util.inventory.Rs2Inventory;
 import net.runelite.client.plugins.microbot.util.player.Rs2Player;
 import net.runelite.client.plugins.microbot.util.tile.Rs2Tile;
 import net.runelite.client.plugins.microbot.util.walker.Rs2Walker;
+import net.runelite.client.plugins.microbot.util.widget.Rs2Widget;
 import net.runelite.client.events.PluginMessage;
 
 import java.util.ArrayList;
@@ -85,6 +87,7 @@ public class ArceuusLibraryScript extends Script
      * the moment any customer accepts our held book or gives us a new request.
      */
     private final Set<Integer> recentlyAttempted = new HashSet<>();
+    private final EmptyBookcases emptyBookcases = new EmptyBookcases();
 
     @Getter private volatile ArceuusLibraryState state = ArceuusLibraryState.IDLE;
     @Getter private volatile int delivered = 0;
@@ -141,6 +144,7 @@ public class ArceuusLibraryScript extends Script
 
             Solved solved = bridge.getState();
             solverState = solved.name();
+            emptyBookcases.onSolverState(solved);
 
             Optional<BookSnapshot> wantedOpt = bridge.getCustomerBook();
             wantedBookLabel = wantedOpt.map(BookSnapshot::getShortName).orElse("—");
@@ -399,6 +403,13 @@ public class ArceuusLibraryScript extends Script
         candidateCount = candidates.size();
         if (candidates.isEmpty())
         {
+            if (bridge.getState() != Solved.NO_DATA && !emptyBookcases.isEmpty())
+            {
+                log.info("Every predicted bookcase for {} came up empty; resetting the library layout",
+                        wanted.getShortName());
+                bridge.resetLayout();
+                emptyBookcases.clear();
+            }
             state = ArceuusLibraryState.LOCATE_BOOK;
             return;
         }
@@ -440,25 +451,20 @@ public class ArceuusLibraryScript extends Script
         log.info("Searching bookcase at {} for {}", loc, wanted.getShortName());
         Rs2TileObjectModel bookcase = objectAt(loc);
         if (bookcase != null) bookcase.hover();
+        emptyBookcases.searching(loc);
         if (bookcase == null || !bookcase.click("Search"))
         {
             log.warn("Search interaction returned false at {}", loc);
             sleep(400, 700);
             return;
         }
-        // Wait for the search animation to actually run, then complete. Polling
-        // upstream's isBookSet doesn't work as the search-completion signal because
-        // it stays true for the whole layout — on a re-visit (modal-dismiss click,
-        // or stale-state re-search) the condition is true at entry and we'd exit
-        // before the animation even started, producing spam-clicks.
-        sleepUntil(() -> isBookcaseSearched(loc), 10_000);
+        sleepUntil(() -> emptyBookcases.contains(loc) || Rs2Widget.isWidgetVisible(InterfaceID.Objectbox.ITEM), 10_000);
     }
 
-    private boolean isBookcaseSearched(WorldPoint loc)
+    public void onGameMessage(String message)
     {
-        // Reads upstream's Bookcase.isBookSet directly — same signal the upstream overlay
-        // uses to drop the white-square highlight. Avoids snapshot allocation in the poll loop.
-        return bridge.isBookcaseSearchedAt(loc);
+        WorldPoint empty = emptyBookcases.onGameMessage(message);
+        if (empty != null) log.info("Bookcase at {} came up empty; skipping it for this layout", empty);
     }
 
     private List<BookcaseSnapshot> candidatesFor(BookSnapshot wanted)
@@ -470,6 +476,7 @@ public class ArceuusLibraryScript extends Script
         List<BookcaseSnapshot> filtered = new ArrayList<>();
         for (BookcaseSnapshot bc : raw)
         {
+            if (emptyBookcases.contains(bc.getLocation())) continue;
             // Already searched: include only if upstream still believes it holds the
             // wanted book. That covers two cases this layout: (a) we just searched it
             // and the modal is pending — re-clicking dismisses the modal and the book
@@ -653,6 +660,7 @@ public class ArceuusLibraryScript extends Script
     private boolean isUsefulSweepCandidate(BookcaseSnapshot bc)
     {
         if (bc.isBookSet()) return false;
+        if (emptyBookcases.contains(bc.getLocation())) return false;
         if (bc.getPossible().isEmpty()) return false;
         if (bc.getPossible().size() == 1
                 && holdsBook(bc.getPossible().iterator().next())) return false;
