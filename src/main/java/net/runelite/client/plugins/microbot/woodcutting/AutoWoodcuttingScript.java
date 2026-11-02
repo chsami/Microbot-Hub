@@ -302,18 +302,14 @@ public class AutoWoodcuttingScript extends Script {
                 break;
             case BURN_CAMPFIRE:
             case BURN:
-                woodcuttingScriptState = WoodcuttingScriptState.FIREMAKING;
                 burnLog(config);
 
-                if (Rs2Inventory.contains(getActiveTree().getLog())) return;
-
-                walkBack(config);
-
-                if (config.firemakeOnly()){
-                    woodcuttingScriptState = WoodcuttingScriptState.FIREMAKING;
-                } else {
-                    woodcuttingScriptState = WoodcuttingScriptState.WOODCUTTING;
+                boolean logsRemaining = Rs2Inventory.contains(getActiveTree().getLog());
+                if (!logsRemaining) {
+                    walkBack(config);
                 }
+
+                woodcuttingScriptState = stateAfterBurning(config, logsRemaining);
                 break;
             case FLETCH:
                 if (handleFletchingWorkflow(config)) {
@@ -321,6 +317,13 @@ public class AutoWoodcuttingScript extends Script {
                 }
                 break;
         }
+    }
+
+    WoodcuttingScriptState stateAfterBurning(AutoWoodcuttingConfig config, boolean logsRemaining) {
+        if (logsRemaining) {
+            return WoodcuttingScriptState.RESETTING;
+        }
+        return config.firemakeOnly() ? WoodcuttingScriptState.FIREMAKING : WoodcuttingScriptState.WOODCUTTING;
     }
 
     boolean shouldEnsureProgressiveLocation(AutoWoodcuttingConfig config) {
