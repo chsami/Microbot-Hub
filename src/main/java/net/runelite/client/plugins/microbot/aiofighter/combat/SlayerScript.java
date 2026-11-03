@@ -24,7 +24,7 @@ public class SlayerScript extends Script {
     static WorldPoint cachedMonsterLocation = null;
     static String cachedMonsterLocationName = null;
     static String lastSlayerNotice = null;
-    static final String CURRENT_POSITION = "Current position";
+    static final String CURRENT_POSITION = "Your position (location unknown)";
     static final String TASK_UNREADABLE = "AIO Fighter: could not read your slayer task, waiting before fighting. If this does not clear within a minute, check your task with an enchanted gem or restart AIO Fighter.";
     AIOFighterConfig config;
 
@@ -62,7 +62,7 @@ public class SlayerScript extends Script {
         String npcNamesString = Arrays.toString(npcNames.toArray()).replace("[", "").replace("]", "");
          AIOFighterPlugin.setAttackableNpcs(npcNamesString);
         if (npcNames.isEmpty()) {
-            notifyOnce("AIO Fighter: every monster for slayer task " + slayerTask + " is blacklisted or has no data, so there is nothing to fight. Skip the task at a slayer master or turn off Slayer Mode.");
+            notifyOnce(noMonstersNotice(slayerTask));
             return false;
         }
         return true;
@@ -80,6 +80,9 @@ public class SlayerScript extends Script {
             }
             if (!setAttackableNpcs(slayerTask)) {
                 return;
+            }
+            if (TASK_UNREADABLE.equals(lastSlayerNotice) || noMonstersNotice(slayerTask).equals(lastSlayerNotice)) {
+                lastSlayerNotice = null;
             }
             if(Rs2Slayer.hasSlayerTaskWeakness()){
                  AIOFighterPlugin.setSlayerHasTaskWeakness(true);
@@ -103,7 +106,7 @@ public class SlayerScript extends Script {
                         return;
                     }
                     slayerTaskLocationName = CURRENT_POSITION;
-                    notifyOnce("AIO Fighter: no known location for slayer task " + slayerTask + ". Fighting around where you are standing now. If no " + slayerTask + " are nearby, walk to them and restart AIO Fighter.");
+                    notifyOnce("AIO Fighter: no known location for slayer task " + slayerTask + ", so it will fight around where you are standing now. If there are no " + slayerTask + " here, stop AIO Fighter, walk to the " + slayerTask + ", then start it again.");
                 }
                 log.info("Monster location: " + slayerTaskLocation);
                 InventorySetupUtil.config = config;
@@ -139,6 +142,18 @@ public class SlayerScript extends Script {
                 }
             }
         }
+    }
+
+    static String noMonstersNotice(String slayerTask) {
+        return "AIO Fighter: every monster for slayer task " + slayerTask + " is blacklisted or not supported yet, so there is nothing to fight. Skip the task at a slayer master or turn off Slayer Mode.";
+    }
+
+    static boolean isFightingAtPlayerPosition() {
+        return cachedMonsterLocation != null && CURRENT_POSITION.equals(cachedMonsterLocationName);
+    }
+
+    static void notifyNoTaskMonstersNearPlayer(String slayerTask) {
+        notifyOnce("AIO Fighter: no " + slayerTask + " found near your position for over 30 seconds. Stop AIO Fighter, walk to the " + slayerTask + ", then start it again.");
     }
 
     static void notifyOnce(String message) {

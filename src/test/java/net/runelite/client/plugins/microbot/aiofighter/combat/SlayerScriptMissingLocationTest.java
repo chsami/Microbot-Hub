@@ -18,7 +18,9 @@ import java.util.List;
 
 import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyBoolean;
 import static org.mockito.ArgumentMatchers.anyInt;
@@ -175,7 +177,38 @@ class SlayerScriptMissingLocationTest {
     }
 
     @Test
-    void knownTaskLocationUsesTheClusterCenter() {
+    void fallbackPositionIsReportedSoTheTaskIsNotAutoBlacklisted() {
+        givenTaskWithoutKnownLocation();
+
+        assertDoesNotThrow(script::handleSlayerTask);
+
+        assertTrue(SlayerScript.isFightingAtPlayerPosition());
+        SlayerScript.reset();
+        assertFalse(SlayerScript.isFightingAtPlayerPosition());
+    }
+
+    @Test
+    void noMonstersNearPlayerNoticeIsShownOnce() {
+        SlayerScript.notifyNoTaskMonstersNearPlayer(TASK);
+        SlayerScript.notifyNoTaskMonstersNearPlayer(TASK);
+
+        microbot.verify(() -> Microbot.log(argThat((String m) -> m.startsWith("AIO Fighter: no " + TASK + " found near your position"))), times(1));
+    }
+
+    @Test
+    void unreadableTaskNoticeComesBackAfterTheTaskWasReadFine() {
+        givenTaskWithKnownLocation();
+        slayer.when(Rs2Slayer::getSlayerTask).thenReturn(null);
+        assertDoesNotThrow(script::handleSlayerTask);
+        slayer.when(Rs2Slayer::getSlayerTask).thenReturn("Steel dragons");
+        assertDoesNotThrow(script::handleSlayerTask);
+        slayer.when(Rs2Slayer::getSlayerTask).thenReturn(null);
+        assertDoesNotThrow(script::handleSlayerTask);
+
+        microbot.verify(() -> Microbot.log(SlayerScript.TASK_UNREADABLE), times(2));
+    }
+
+    private WorldPoint givenTaskWithKnownLocation() {
         WorldPoint clusterCenter = new WorldPoint(2710, 9440, 0);
         MonsterLocation location = mock(MonsterLocation.class);
         when(location.getBestClusterCenter()).thenReturn(clusterCenter);
@@ -183,11 +216,18 @@ class SlayerScriptMissingLocationTest {
         slayer.when(Rs2Slayer::getSlayerTask).thenReturn("Steel dragons");
         slayer.when(Rs2Slayer::getSlayerMonsters).thenReturn(List.of("Steel dragon"));
         slayer.when(() -> Rs2Slayer.getSlayerTaskLocation(3, true)).thenReturn(location);
+        return clusterCenter;
+    }
+
+    @Test
+    void knownTaskLocationUsesTheClusterCenter() {
+        WorldPoint clusterCenter = givenTaskWithKnownLocation();
 
         tickTwice();
 
         assertEquals(clusterCenter, SlayerScript.cachedMonsterLocation);
         assertEquals("Brimhaven Dungeon", SlayerScript.cachedMonsterLocationName);
+        assertFalse(SlayerScript.isFightingAtPlayerPosition());
         player.verify(Rs2Player::getWorldLocation, never());
         microbot.verify(() -> Microbot.log(anyString()), never());
     }

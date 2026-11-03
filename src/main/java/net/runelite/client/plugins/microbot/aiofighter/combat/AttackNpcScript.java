@@ -277,7 +277,10 @@ public class AttackNpcScript extends Script {
                     if (currentLocation.isInArea(attackableArea)) {
                         Microbot.log(Level.INFO, "No attackable NPC found");
                         noNpcCount++;
-                        if (noNpcCount > 60 && config.slayerMode()) {
+                        if (noNpcCount > 60 && config.slayerMode() && SlayerScript.isFightingAtPlayerPosition()) {
+                            noNpcCount = 0;
+                            SlayerScript.notifyNoTaskMonstersNearPlayer(config.slayerTask());
+                        } else if (noNpcCount > 60 && config.slayerMode()) {
                             Microbot.log(Level.INFO, "No attackable NPC found for 60 ticks, resetting slayer task");
                             AIOFighterPlugin.addBlacklistedSlayerNpcs(Rs2Slayer.slayerTaskMonsterTarget);
                             noNpcCount = 0;
