@@ -25,6 +25,7 @@ public class SlayerScript extends Script {
     static String cachedMonsterLocationName = null;
     static String lastSlayerNotice = null;
     static final String CURRENT_POSITION = "Current position";
+    static final String TASK_UNREADABLE = "AIO Fighter: could not read your slayer task, waiting before fighting. If this does not clear within a minute, check your task with an enchanted gem or restart AIO Fighter.";
     AIOFighterConfig config;
 
     @SneakyThrows
@@ -54,14 +55,14 @@ public class SlayerScript extends Script {
     public boolean setAttackableNpcs(String slayerTask) {
         List<String> npcNames = Rs2Slayer.getSlayerMonsters();
         if (npcNames == null) {
-            notifyOnce("AIO Fighter: could not read your slayer task yet, waiting before fighting.");
+            notifyOnce(TASK_UNREADABLE);
             return false;
         }
         // convert npcNames array to string, remove brackets
         String npcNamesString = Arrays.toString(npcNames.toArray()).replace("[", "").replace("]", "");
          AIOFighterPlugin.setAttackableNpcs(npcNamesString);
         if (npcNames.isEmpty()) {
-            notifyOnce("AIO Fighter: no known monsters for slayer task " + slayerTask + ", so there is nothing to fight. Skip the task or turn off slayer mode.");
+            notifyOnce("AIO Fighter: every monster for slayer task " + slayerTask + " is blacklisted or has no data, so there is nothing to fight. Skip the task at a slayer master or turn off Slayer Mode.");
             return false;
         }
         return true;
@@ -74,7 +75,7 @@ public class SlayerScript extends Script {
          AIOFighterPlugin.setRemainingSlayerKills(Rs2Slayer.getSlayerTaskSize());
         if (Rs2Slayer.hasSlayerTask()) {
             if (slayerTask == null) {
-                notifyOnce("AIO Fighter: could not read your slayer task yet, waiting before fighting.");
+                notifyOnce(TASK_UNREADABLE);
                 return;
             }
             if (!setAttackableNpcs(slayerTask)) {
@@ -102,7 +103,7 @@ public class SlayerScript extends Script {
                         return;
                     }
                     slayerTaskLocationName = CURRENT_POSITION;
-                    notifyOnce("AIO Fighter: no known location for slayer task " + slayerTask + ", fighting around your current position instead.");
+                    notifyOnce("AIO Fighter: no known location for slayer task " + slayerTask + ". Fighting around where you are standing now. If no " + slayerTask + " are nearby, walk to them and restart AIO Fighter.");
                 }
                 log.info("Monster location: " + slayerTaskLocation);
                 InventorySetupUtil.config = config;
@@ -119,6 +120,7 @@ public class SlayerScript extends Script {
         }
         else {
             Microbot.log("No slayer task");
+            lastSlayerNotice = null;
             reset();
             AIOFighterPlugin.setState(State.GETTING_TASK);
             if(Rs2Slayer.walkToSlayerMaster(config.slayerMaster())) {
@@ -150,7 +152,6 @@ public class SlayerScript extends Script {
     public static void reset() {
         cachedMonsterLocation = null;
         cachedMonsterLocationName = null;
-        lastSlayerNotice = null;
          AIOFighterPlugin.setSlayerLocationName("None");
          AIOFighterPlugin.setSlayerTask("None");
          AIOFighterPlugin.setSlayerHasTaskWeakness(false);

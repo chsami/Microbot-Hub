@@ -23,6 +23,7 @@ import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyBoolean;
 import static org.mockito.ArgumentMatchers.anyInt;
 import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.ArgumentMatchers.argThat;
 import static org.mockito.Mockito.CALLS_REAL_METHODS;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.mockStatic;
@@ -139,6 +140,38 @@ class SlayerScriptMissingLocationTest {
 
         assertNull(SlayerScript.cachedMonsterLocation);
         plugin.verify(() -> AIOFighterPlugin.setCenter(any()), never());
+    }
+
+    private void givenTaskWithoutKnownLocation() {
+        slayer.when(Rs2Slayer::getSlayerTask).thenReturn(TASK);
+        slayer.when(Rs2Slayer::getSlayerMonsters).thenReturn(List.of("Juvenile custodian stalker"));
+        slayer.when(() -> Rs2Slayer.getSlayerTaskLocation(3, true)).thenReturn(null);
+        player.when(Rs2Player::getWorldLocation).thenReturn(PLAYER_POSITION);
+    }
+
+    @Test
+    void missingLocationNoticeIsNotRepeatedAfterAReset() {
+        givenTaskWithoutKnownLocation();
+
+        assertDoesNotThrow(script::handleSlayerTask);
+        SlayerScript.reset();
+        assertDoesNotThrow(script::handleSlayerTask);
+
+        slayer.verify(() -> Rs2Slayer.getSlayerTaskLocation(3, true), times(2));
+        microbot.verify(() -> Microbot.log(anyString()), times(1));
+    }
+
+    @Test
+    void missingLocationNoticeComesBackForTheNextTask() {
+        givenTaskWithoutKnownLocation();
+
+        assertDoesNotThrow(script::handleSlayerTask);
+        slayer.when(Rs2Slayer::hasSlayerTask).thenReturn(false);
+        assertDoesNotThrow(script::handleSlayerTask);
+        slayer.when(Rs2Slayer::hasSlayerTask).thenReturn(true);
+        assertDoesNotThrow(script::handleSlayerTask);
+
+        microbot.verify(() -> Microbot.log(argThat((String m) -> m.startsWith("AIO Fighter: no known location"))), times(2));
     }
 
     @Test
