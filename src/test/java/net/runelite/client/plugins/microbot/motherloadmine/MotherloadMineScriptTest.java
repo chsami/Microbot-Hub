@@ -2,6 +2,7 @@ package net.runelite.client.plugins.microbot.motherloadmine;
 
 import net.runelite.api.Player;
 import net.runelite.api.coords.WorldPoint;
+import net.runelite.client.plugins.microbot.motherloadmine.enums.MLMMiningSpot;
 import net.runelite.client.plugins.microbot.util.antiban.enums.Activity;
 import org.junit.jupiter.api.Test;
 
@@ -32,5 +33,21 @@ public final class MotherloadMineScriptTest {
         Player player = mock(Player.class);
         when(player.getWorldLocation()).thenReturn(location);
         assertEquals(location, MotherloadMineScript.worldLocationOf(player));
+    }
+
+    @Test
+    void placeholderMiningSpotsHaveNoTarget() {
+        assertNull(MotherloadMineScript.miningTargetOf(null));
+        assertNull(MotherloadMineScript.miningTargetOf(MLMMiningSpot.IDLE));
+        assertNull(MotherloadMineScript.miningTargetOf(MLMMiningSpot.ANY));
+        assertNull(MotherloadMineScript.miningTargetOf(MLMMiningSpot.NORTH));
+    }
+
+    @Test
+    void realMiningSpotsTargetTheirFirstWorldPoint() {
+        for (MLMMiningSpot spot : MLMMiningSpot.values()) {
+            if (spot.getWorldPoint() == null) continue;
+            assertEquals(spot.getWorldPoint().get(0), MotherloadMineScript.miningTargetOf(spot));
+        }
     }
 }
