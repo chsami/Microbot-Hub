@@ -80,6 +80,23 @@ class AutoFishingScriptTest {
     }
 
     @Test
+    void travelReturnsToRememberedFishingSiteInsteadOfNearestSpotFromBank() {
+        WorldPoint barbarianVillage = new WorldPoint(3104, 3424, 0);
+        WorldPoint isleOfSoulsBank = new WorldPoint(2212, 2859, 0);
+
+        assertEquals(barbarianVillage,
+                AutoFishingScript.resolveTravelTarget(barbarianVillage, Fish.TROUT_AND_SALMON, isleOfSoulsBank));
+    }
+
+    @Test
+    void travelFallsBackToNearestSpotWhenNoSiteRemembered() {
+        WorldPoint isleOfSoulsBank = new WorldPoint(2212, 2859, 0);
+
+        assertEquals(new WorldPoint(2466, 3151, 0),
+                AutoFishingScript.resolveTravelTarget(null, Fish.TROUT_AND_SALMON, isleOfSoulsBank));
+    }
+
+    @Test
     void consumableGearIsWithdrawnAsWholeStackWithoutWielding() {
         for (String consumable : List.of("Feather", "Fishing bait", "Dark fishing bait", "Sandworms", "Raw karambwanji")) {
             try (MockedStatic<Rs2Bank> bank = mockStatic(Rs2Bank.class);

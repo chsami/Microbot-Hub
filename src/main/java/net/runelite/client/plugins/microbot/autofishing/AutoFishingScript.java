@@ -131,7 +131,7 @@ public class AutoFishingScript extends Script {
      * Handle methods 
      */
     private void handleTraveling(WorldPoint playerLocation) {
-        fishingLocation = selectedFish.getClosestLocation(playerLocation);
+        fishingLocation = resolveTravelTarget(fishingLocation, selectedFish, playerLocation);
         if (fishingLocation != null) {
             Rs2Walker.walkTo(fishingLocation);
         }
@@ -163,7 +163,12 @@ public class AutoFishingScript extends Script {
         if (!fishAction.isEmpty() && fishingSpot.click(fishAction)) {
             lastActionTime = System.currentTimeMillis();
 
-            Rs2Player.waitForXpDrop(Skill.FISHING, true);
+            if (Rs2Player.waitForXpDrop(Skill.FISHING, true)) {
+                WorldPoint fishingFrom = Rs2Player.getWorldLocation();
+                if (fishingFrom != null) {
+                    fishingLocation = fishingFrom;
+                }
+            }
 
             // Wait using repeated xp drop waits until the specific spot despawns or inv is full.
             // This gives one click per spot lifetime and catches full inv during the session.
@@ -470,6 +475,13 @@ public class AutoFishingScript extends Script {
         }
         // Bootstrap: if no target yet or far from it, treat as at location if a spot for this fish is visible.
         return findNearestFishingSpot() != null;
+    }
+
+    static WorldPoint resolveTravelTarget(WorldPoint rememberedLocation, Fish fish, WorldPoint playerLocation) {
+        if (rememberedLocation != null) {
+            return rememberedLocation;
+        }
+        return fish.getClosestLocation(playerLocation);
     }
 
     static boolean isWithin(WorldPoint playerLocation, WorldPoint target, int distance) {
