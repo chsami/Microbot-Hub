@@ -16,6 +16,8 @@ import net.runelite.client.plugins.microbot.util.inventory.Rs2Inventory;
 import net.runelite.client.plugins.microbot.util.inventory.Rs2ItemModel;
 import net.runelite.client.plugins.microbot.util.keyboard.Rs2Keyboard;
 import net.runelite.client.plugins.microbot.util.player.Rs2Player;
+import net.runelite.client.plugins.microbot.util.settings.Rs2Settings;
+import net.runelite.client.plugins.microbot.util.walker.Rs2Walker;
 import net.runelite.client.plugins.microbot.util.widget.Rs2Widget;
 import net.runelite.client.plugins.microbot.api.tileobject.models.Rs2TileObjectModel;
 
@@ -224,6 +226,7 @@ public class GiantsFoundryScript extends Script {
         if (!Rs2Inventory.hasItem(itemName) || canPour()) return;
         if (!Rs2Inventory.use(itemName) || !sleepUntil(Rs2Inventory::isItemSelected, 2000)
                 || !Microbot.getRs2TileObjectCache().query().withId(CRUCIBLE).interact()) {
+            Rs2Inventory.deselect();
             reportItemModeFailure(itemName, couldNotUseItemMessage(itemName));
             return;
         }
@@ -231,29 +234,49 @@ public class GiantsFoundryScript extends Script {
         sleep(600, 1200);
 
         if (Rs2Widget.findWidget(FILL_METAL_PROMPT, null) != null) {
-            Rs2Keyboard.keyPress(KeyEvent.VK_ESCAPE);
-            sleepUntil(() -> Rs2Widget.findWidget(FILL_METAL_PROMPT, null) == null, 2000);
+            closeFillMetalMenu();
             reportItemModeFailure(itemName, metalMenuOpenedMessage(itemName));
             return;
         }
         if (Microbot.getClient().getWidget(CHATBOX_OPTIONS_WIDGET) == null) {
+            if (!Rs2Inventory.hasItem(itemName)) {
+                clearItemModeFailures(itemName);
+                return;
+            }
             reportItemModeFailure(itemName, couldNotUseItemMessage(itemName));
             return;
         }
-        itemModeFailures.remove(itemName);
-        loggedItemModeFailures.remove(itemName);
+        clearItemModeFailures(itemName);
         Rs2Keyboard.keyPress('4');
         sleepUntil(() -> !Rs2Inventory.hasItem(itemName), 5000);
     }
 
+    private void closeFillMetalMenu() {
+        if (Rs2Settings.isEscCloseInterfaceSettingEnabled()) {
+            Rs2Keyboard.keyPress(KeyEvent.VK_ESCAPE);
+            if (sleepUntil(() -> Rs2Widget.findWidget(FILL_METAL_PROMPT, null) == null, 2000)) return;
+        }
+        Rs2Walker.walkFastCanvas(Rs2Player.getWorldLocation());
+        sleepUntil(() -> Rs2Widget.findWidget(FILL_METAL_PROMPT, null) == null, 2000);
+    }
+
     static String couldNotUseItemMessage(String itemName) {
-        return "Giants Foundry: could not use " + itemName + " on the crucible. "
-                + "Make sure First Item / Second Item is spelled exactly as it appears in your inventory, or turn on Use Bars.";
+        return "Giants Foundry: could not add " + itemName + " to the crucible. "
+                + "Make sure it is an item the crucible accepts (bars or metal armour/weapons) and that nothing is covering the crucible, or turn on Use Bars.";
     }
 
     static String metalMenuOpenedMessage(String itemName) {
-        return "Giants Foundry: clicking the crucible opened the metal menu instead of adding " + itemName + ". "
-                + "Check that First Item / Second Item exactly match the item name in your inventory, or turn on Use Bars.";
+        return "Giants Foundry: the crucible opened the bar menu instead of taking " + itemName + ", so nothing was added. "
+                + "Make sure " + itemName + " is an item the crucible accepts, or turn on Use Bars.";
+    }
+
+    static String stoppedMessage(String message) {
+        return message + " The script has stopped after " + MAX_ITEM_MODE_FAILURES + " failed attempts. Fix this and press start again.";
+    }
+
+    private void clearItemModeFailures(String itemName) {
+        itemModeFailures.remove(itemName);
+        loggedItemModeFailures.remove(itemName);
     }
 
     private void reportItemModeFailure(String itemName, String message) {
@@ -262,7 +285,7 @@ public class GiantsFoundryScript extends Script {
             Microbot.log(message);
         }
         if (failures >= MAX_ITEM_MODE_FAILURES) {
-            Microbot.showMessage(message);
+            Microbot.showMessage(stoppedMessage(message));
             shutdown();
         }
     }
