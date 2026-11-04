@@ -30,6 +30,9 @@ public class GiantsFoundryScript extends Script {
     static final int MOULD_JIG = 44777;
     static final int LAVA_POOL = 44631;
     static final int WATERFALL = 44632;
+    static final int CHATBOX_OPTIONS_WIDGET = 14352385;
+    static final String ADD_AMOUNT_PROMPT = "How many would you like to add?";
+    static final String FILL_METAL_PROMPT = "What metal would you like to add?";
 
     public static State state;
     static GiantsFoundryConfig config;
@@ -204,22 +207,28 @@ public class GiantsFoundryScript extends Script {
     private void addBarsWithWidget(String barName, SmithableBars key) {
         if (!Rs2Inventory.hasItem(barName) || canPour()) return;
         Microbot.getRs2TileObjectCache().query().interact(CRUCIBLE, "Fill");
-        sleepUntil(() -> Rs2Widget.findWidget("What metal would you like to add?", null) != null, 5000);
+        sleepUntil(() -> Rs2Widget.findWidget(FILL_METAL_PROMPT, null) != null, 5000);
         Rs2Keyboard.keyPress(getKeyFromBar(key));
         sleepUntil(() -> !Rs2Inventory.hasItem(barName), 5000);
     }
 
-    private void addBarsWithInventoryUse(String barName) {
-        if (!Rs2Inventory.hasItem(barName) || canPour()) return;
-        Rs2Inventory.use(barName);
-        Microbot.getRs2TileObjectCache().query().withId(CRUCIBLE).interact();
-        sleepUntil(() -> Rs2Widget.findWidget("How many would you like to add?", null) != null, 5000);
+    void addBarsWithInventoryUse(String itemName) {
+        if (!Rs2Inventory.hasItem(itemName) || canPour()) return;
+        if (!Rs2Inventory.use(itemName) || !sleepUntil(Rs2Inventory::isItemSelected, 2000)) {
+            Microbot.log("Giants Foundry: could not select " + itemName + " to add to the crucible");
+            return;
+        }
+        if (!Microbot.getRs2TileObjectCache().query().withId(CRUCIBLE).interact()) return;
+        sleepUntil(() -> Rs2Widget.findWidget(ADD_AMOUNT_PROMPT, null) != null, 5000);
         sleep(600, 1200);
 
-        if (Microbot.getClient().getWidget(14352385) != null) {
-            Rs2Keyboard.keyPress('4');
-            sleepUntil(() -> !Rs2Inventory.hasItem(barName), 5000);
+        if (Microbot.getClient().getWidget(CHATBOX_OPTIONS_WIDGET) == null) return;
+        if (Rs2Widget.findWidget(FILL_METAL_PROMPT, null) != null) {
+            Microbot.log("Giants Foundry: the crucible asked which metal to add while adding " + itemName + ", not adding bars in item mode");
+            return;
         }
+        Rs2Keyboard.keyPress('4');
+        sleepUntil(() -> !Rs2Inventory.hasItem(itemName), 5000);
     }
 
     private void pourCrucible() {
