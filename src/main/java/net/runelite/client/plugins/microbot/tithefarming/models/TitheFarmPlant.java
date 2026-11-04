@@ -42,6 +42,7 @@ import java.util.Objects;
 
 public class TitheFarmPlant {
     private static final Duration PLANT_TIME = Duration.ofMinutes(1);
+    private static final Duration WATERING_MARGIN = Duration.ofSeconds(25);
 
     @Getter
     @Setter
@@ -58,7 +59,6 @@ public class TitheFarmPlant {
     public int regionY;
 
     public TitheFarmPlant(int regionX, int regionY, int index) {
-        this.planted = Instant.now();
         this.state = TitheFarmPlantState.UNWATERED;
         this.regionX = regionX;
         this.regionY = regionY;
@@ -237,7 +237,16 @@ public class TitheFarmPlant {
         }
     }
 
+    public boolean isWateringWindowClosing() {
+        int stage = isStage1() ? 1 : isStage2() ? 2 : 0;
+        if (stage == 0) return false;
+        if (planted == null) return true;
+        Instant deadline = planted.plus(PLANT_TIME.multipliedBy(stage + 1L));
+        return !Instant.now().plus(WATERING_MARGIN).isBefore(deadline);
+    }
+
     public double getPlantTimeRelative() {
+        if (planted == null) return 2;
         Duration duration = Duration.between(planted, Instant.now());
         return duration.compareTo(PLANT_TIME) < 0 ? (double) duration.toMillis() / PLANT_TIME.toMillis() : 2;
     }

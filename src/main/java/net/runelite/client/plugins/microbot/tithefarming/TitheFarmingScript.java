@@ -67,6 +67,8 @@ public class TitheFarmingScript extends Script {
 
     private boolean allPlanted = false;
 
+    private TitheFarmPlant walkTarget = null;
+
     public void init(TitheFarmingConfig config) {
         TitheFarmLanes lane = config.Lanes();
 
@@ -173,6 +175,7 @@ public class TitheFarmingScript extends Script {
         plants = new ArrayList<>();
         state = STARTING;
         allPlanted = false;
+        walkTarget = null;
         Microbot.log("Tithe farming script started");
         mainScheduledFuture = scheduledExecutorService.scheduleWithFixedDelay(() -> {
             try {
@@ -281,28 +284,39 @@ public class TitheFarmingScript extends Script {
     private void coreLoop(TitheFarmingConfig config) {
         if (Rs2Player.isMoving()) return;
         Comparator<TitheFarmPlant> sortByIndex = Comparator.comparingInt(TitheFarmPlant::getIndex);
-        TitheFarmPlant plant = plants.stream()
-                .sorted(sortByIndex)
-                .filter(TitheFarmPlant::isStage1)
-                .findFirst()
-                .orElseGet(() ->
-                        plants.stream()
-                                .sorted(sortByIndex)
-                                .filter(TitheFarmPlant::isStage2)
-                                .findFirst()
-                                .orElse(null)
-                );
+        TitheFarmPlant plant = walkTarget != null && plants.contains(walkTarget) ? walkTarget : null;
+        if (plant == null) {
+            plant = plants.stream()
+                    .sorted(sortByIndex)
+                    .filter(TitheFarmPlant::isWateringWindowClosing)
+                    .findFirst()
+                    .orElse(null);
+        }
         if (plant == null && state != HARVEST && !allPlanted) {
             plant = plants.stream()
                     .sorted(sortByIndex)
                     .filter(TitheFarmPlant::isEmptyPatchOrSeedling)
                     .findFirst().orElse(null);
         }
+        if (plant == null) {
+            plant = plants.stream()
+                    .sorted(sortByIndex)
+                    .filter(TitheFarmPlant::isStage1)
+                    .findFirst()
+                    .orElseGet(() ->
+                            plants.stream()
+                                    .sorted(sortByIndex)
+                                    .filter(TitheFarmPlant::isStage2)
+                                    .findFirst()
+                                    .orElse(null)
+                    );
+        }
 
 
         if ((state == TitheFarmState.HARVEST || allPlanted) && hasAllEmptyPatches()) {
             state = STARTING;
             allPlanted = false;
+            walkTarget = null;
             return;
         }
 
@@ -337,11 +351,18 @@ public class TitheFarmingScript extends Script {
                     plant.regionX,
                     plant.regionY,
                     Microbot.getClient().getTopLevelWorldView().getPlane());
+            if (walkTarget != plant) {
+                logAction(plant, "walk");
+            }
+            walkTarget = plant;
             Rs2Walker.walkMiniMap(w, 1);
+            sleepUntil(Rs2Player::isMoving, 1_800);
             return;
         }
+        walkTarget = null;
 
         if (plant.isEmptyPatch() && !allPlanted) { //start planting seeds
+            logAction(plant, "plant");
             Rs2Inventory.interact(TitheFarmMaterial.getSeedForLevel().getName(), "Use");
             clickPatch(plant);
             // save 1 tick by manually clicking watering can immediately after planting seed
@@ -349,15 +370,16 @@ public class TitheFarmingScript extends Script {
             if (!finalPlant.isValidToWater()) {
                 return;
             }
+            plant.setPlanted(Instant.now());
             Rs2Inventory.interact(TitheFarmMaterial.getWateringCan(), "Use");
             clickPatch(plant);
             sleepUntil(finalPlant::isWatered, config.sleepAfterWateringSeed());
         }
 
         if (plant.isValidToWater()) {
+            logAction(plant, plant.isWateringWindowClosing() ? "water (window closing)" : "water");
             clickPatch(plant, "water");
             sleepUntil(() -> Rs2Player.getAnimation() == AnimationID.FARMING_WATERING, config.sleepAfterWateringSeed());
-            plant.setPlanted(Instant.now());
             if (Rs2Player.isAnimating()){
                 sleepUntil(finalPlant::isWatered);
             }
@@ -365,6 +387,7 @@ public class TitheFarmingScript extends Script {
 
 
         if (plant.isValidToHarvest()) {
+            logAction(plant, "harvest");
             clickPatch(plant, "harvest");
             sleepUntil(() -> Rs2Player.getAnimation() == AnimationID.HUMAN_DIG, config.sleepAfterHarvestingSeed());
             if (Rs2Player.isAnimating()) {
@@ -404,6 +427,11 @@ public class TitheFarmingScript extends Script {
         }
 
 
+
+    private void logAction(TitheFarmPlant plant, String action) {
+        Microbot.log("Tithe patch " + plant.getIndex() + " (" + plant.regionX + "," + plant.regionY + "): " + action
+                + " [state " + state + ", allPlanted " + allPlanted + "]");
+    }
 
     private static void clickPatch(TitheFarmPlant plant) {
         Rs2TileObjectModel model = plant.getGameObject();

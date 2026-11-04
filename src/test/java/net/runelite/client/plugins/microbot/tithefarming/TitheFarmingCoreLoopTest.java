@@ -98,18 +98,47 @@ class TitheFarmingCoreLoopTest {
         try (MockedStatic<Microbot> microbot = mockStatic(Microbot.class);
              MockedStatic<Rs2Player> player = mockStatic(Rs2Player.class);
              MockedStatic<Rs2Walker> walker = mockStatic(Rs2Walker.class);
-             MockedStatic<Rs2Inventory> inventory = mockStatic(Rs2Inventory.class)) {
+             MockedStatic<Rs2Inventory> inventory = mockStatic(Rs2Inventory.class);
+             MockedStatic<Global> global = mockStatic(Global.class)) {
             microbot.when(Microbot::getClientThread).thenReturn(clientThread);
             microbot.when(Microbot::getClient).thenReturn(client);
 
             method("coreLoop", TitheFarmingConfig.class).invoke(new TitheFarmingScript(), mock(TitheFarmingConfig.class));
 
             walker.verify(() -> Rs2Walker.walkMiniMap(any(WorldPoint.class), anyDouble()));
+            global.verify(() -> Global.sleepUntil(any(BooleanSupplier.class), anyInt()));
         }
     }
 
     @Test
-    void coreLoopWatersADryPlantBeforeSeedingTheNextEmptyPatch() throws Exception {
+    void coreLoopSeedsTheNextEmptyPatchWhileADryPlantStillHasTimeToBeWatered() throws Exception {
+        TitheFarmPlant empty = patch(2, 35);
+        when(empty.isEmptyPatch()).thenReturn(true);
+        when(empty.isEmptyPatchOrSeedling()).thenReturn(true);
+        TitheFarmPlant dry = patch(1, 40);
+        when(dry.isStage1()).thenReturn(true);
+        TitheFarmingScript.plants = new ArrayList<>(List.of(empty, dry));
+        TitheFarmingScript.state = TitheFarmState.PLANTING_SEEDS;
+
+        assertEquals(35, walkTargetOfOneLoop().getRegionX());
+    }
+
+    @Test
+    void coreLoopBreaksOffPlantingForAPlantWhoseWateringWindowIsClosing() throws Exception {
+        TitheFarmPlant empty = patch(1, 35);
+        when(empty.isEmptyPatch()).thenReturn(true);
+        when(empty.isEmptyPatchOrSeedling()).thenReturn(true);
+        TitheFarmPlant dry = patch(2, 40);
+        when(dry.isStage1()).thenReturn(true);
+        when(dry.isWateringWindowClosing()).thenReturn(true);
+        TitheFarmingScript.plants = new ArrayList<>(List.of(empty, dry));
+        TitheFarmingScript.state = TitheFarmState.PLANTING_SEEDS;
+
+        assertEquals(40, walkTargetOfOneLoop().getRegionX());
+    }
+
+    @Test
+    void coreLoopKeepsWalkingToTheSamePatchUntilThePlayerArrives() throws Exception {
         TitheFarmPlant empty = patch(1, 35);
         when(empty.isEmptyPatch()).thenReturn(true);
         when(empty.isEmptyPatchOrSeedling()).thenReturn(true);
@@ -117,8 +146,29 @@ class TitheFarmingCoreLoopTest {
         when(dry.isStage1()).thenReturn(true);
         TitheFarmingScript.plants = new ArrayList<>(List.of(empty, dry));
         TitheFarmingScript.state = TitheFarmState.PLANTING_SEEDS;
+        TitheFarmingScript script = new TitheFarmingScript();
+        Client client = clientWithPlayerAt(SACK);
+        ClientThread clientThread = runsOnCaller();
 
-        assertEquals(40, walkTargetOfOneLoop().getRegionX());
+        try (MockedStatic<Microbot> microbot = mockStatic(Microbot.class);
+             MockedStatic<Rs2Player> player = mockStatic(Rs2Player.class);
+             MockedStatic<Rs2Walker> walker = mockStatic(Rs2Walker.class);
+             MockedStatic<Rs2Inventory> inventory = mockStatic(Rs2Inventory.class);
+             MockedStatic<Global> global = mockStatic(Global.class)) {
+            microbot.when(Microbot::getClientThread).thenReturn(clientThread);
+            microbot.when(Microbot::getClient).thenReturn(client);
+            Method coreLoop = method("coreLoop", TitheFarmingConfig.class);
+            coreLoop.invoke(script, mock(TitheFarmingConfig.class));
+
+            when(dry.isWateringWindowClosing()).thenReturn(true);
+            coreLoop.invoke(script, mock(TitheFarmingConfig.class));
+
+            ArgumentCaptor<WorldPoint> targets = ArgumentCaptor.forClass(WorldPoint.class);
+            walker.verify(() -> Rs2Walker.walkMiniMap(targets.capture(), anyDouble()), times(2));
+            assertEquals(35, targets.getAllValues().get(0).getRegionX());
+            assertEquals(35, targets.getAllValues().get(1).getRegionX());
+            inventory.verifyNoInteractions();
+        }
     }
 
     @Test
@@ -309,7 +359,8 @@ class TitheFarmingCoreLoopTest {
         try (MockedStatic<Microbot> microbot = mockStatic(Microbot.class);
              MockedStatic<Rs2Player> player = mockStatic(Rs2Player.class);
              MockedStatic<Rs2Walker> walker = mockStatic(Rs2Walker.class);
-             MockedStatic<Rs2Inventory> inventory = mockStatic(Rs2Inventory.class)) {
+             MockedStatic<Rs2Inventory> inventory = mockStatic(Rs2Inventory.class);
+             MockedStatic<Global> global = mockStatic(Global.class)) {
             microbot.when(Microbot::getClientThread).thenReturn(clientThread);
             microbot.when(Microbot::getClient).thenReturn(client);
 

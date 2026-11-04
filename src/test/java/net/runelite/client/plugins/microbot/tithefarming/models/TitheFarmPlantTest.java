@@ -10,6 +10,8 @@ import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
 import org.mockito.MockedStatic;
 
+import java.time.Instant;
+import java.util.function.Function;
 import java.util.function.Predicate;
 
 import static org.junit.jupiter.api.Assertions.assertFalse;
@@ -41,14 +43,51 @@ class TitheFarmPlantTest {
         }
     }
 
+    @Test
+    void aDryPlantWithMostOfItsStageLeftCanWaitForThePlantingPass() {
+        assertFalse(windowClosing(ObjectID.HOSIDIUS_TITHE_A_2_DRY, Instant.now().minusSeconds(70)));
+        assertFalse(windowClosing(ObjectID.HOSIDIUS_TITHE_B_3_DRY, Instant.now().minusSeconds(130)));
+    }
+
+    @Test
+    void aDryPlantCloseToItsNextGrowthMustBeWateredNow() {
+        assertTrue(windowClosing(ObjectID.HOSIDIUS_TITHE_A_2_DRY, Instant.now().minusSeconds(100)));
+        assertTrue(windowClosing(ObjectID.HOSIDIUS_TITHE_C_3_DRY, Instant.now().minusSeconds(160)));
+        assertTrue(windowClosing(ObjectID.HOSIDIUS_TITHE_A_2_DRY, Instant.now().minusSeconds(125)));
+    }
+
+    @Test
+    void aDryPlantWithAnUnknownPlantingTimeIsTreatedAsUrgent() {
+        assertTrue(windowClosing(ObjectID.HOSIDIUS_TITHE_A_2_DRY, null));
+    }
+
+    @Test
+    void wateredSeedlingsEmptyPatchesAndHarvestablePlantsAreNeverUrgent() {
+        Instant longAgo = Instant.now().minusSeconds(175);
+        for (int id : new int[]{ObjectID.HOSIDIUS_TITHE_A_2_WET, ObjectID.HOSIDIUS_TITHE_A_1_DRY, ObjectID.HOSIDIUS_TITHE_EMPTY, ObjectID.HOSIDIUS_TITHE_A_4}) {
+            assertFalse(windowClosing(id, longAgo), "patch id " + id + " should not be urgent");
+        }
+    }
+
     private static void assertDead(int id) {
         Lookup lookup = lookUp(id);
         assertTrue(lookup.matches, "dead id " + id + " should be found as a tithe patch");
         assertTrue(lookup.dead, "dead id " + id + " should be reported dead");
     }
 
-    @SuppressWarnings("unchecked")
     private static Lookup lookUp(int id) {
+        return withPatch(id, plant -> new Lookup(plant.getGameObject() != null, plant.isDead()));
+    }
+
+    private static boolean windowClosing(int id, Instant planted) {
+        return withPatch(id, plant -> {
+            plant.setPlanted(planted);
+            return plant.isWateringWindowClosing();
+        });
+    }
+
+    @SuppressWarnings("unchecked")
+    private static <T> T withPatch(int id, Function<TitheFarmPlant, T> check) {
         Rs2TileObjectModel model = mock(Rs2TileObjectModel.class);
         when(model.getId()).thenReturn(id);
         when(model.getWorldLocation()).thenReturn(PATCH);
@@ -61,8 +100,7 @@ class TitheFarmPlantTest {
 
         try (MockedStatic<Microbot> microbot = mockStatic(Microbot.class)) {
             microbot.when(Microbot::getRs2TileObjectCache).thenReturn(cache);
-            TitheFarmPlant plant = new TitheFarmPlant(35, 25, 1);
-            return new Lookup(plant.getGameObject() != null, plant.isDead());
+            return check.apply(new TitheFarmPlant(35, 25, 1));
         }
     }
 
