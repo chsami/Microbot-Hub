@@ -82,16 +82,6 @@ class TitheFarmPlantTest {
     }
 
     @Test
-    void onlyDrySeedlingsAreSeedlings() {
-        assertTrue(seedling(ObjectID.HOSIDIUS_TITHE_A_1_DRY));
-        assertTrue(seedling(ObjectID.HOSIDIUS_TITHE_B_1_DRY));
-        assertTrue(seedling(ObjectID.HOSIDIUS_TITHE_C_1_DRY));
-        assertFalse(seedling(ObjectID.HOSIDIUS_TITHE_A_1_WET));
-        assertFalse(seedling(ObjectID.HOSIDIUS_TITHE_A_2_DRY));
-        assertFalse(seedling(ObjectID.HOSIDIUS_TITHE_EMPTY));
-    }
-
-    @Test
     void wateredSeedlingsEmptyPatchesAndHarvestablePlantsAreNeverUrgent() {
         Instant longAgo = Instant.now().minusSeconds(175);
         for (int id : new int[]{ObjectID.HOSIDIUS_TITHE_A_2_WET, ObjectID.HOSIDIUS_TITHE_A_1_DRY, ObjectID.HOSIDIUS_TITHE_EMPTY, ObjectID.HOSIDIUS_TITHE_A_4}) {
@@ -121,10 +111,6 @@ class TitheFarmPlantTest {
             plant.setPlanted(planted);
             return plant.isWateringWindowClosing(margin);
         });
-    }
-
-    private static boolean seedling(int id) {
-        return withPatch(id, TitheFarmPlant::isSeedling);
     }
 
     private static Instant deadline(int id, Instant planted) {

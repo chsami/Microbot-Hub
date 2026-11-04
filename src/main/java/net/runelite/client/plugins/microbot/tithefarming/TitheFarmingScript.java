@@ -71,6 +71,10 @@ public class TitheFarmingScript extends Script {
 
     private TitheFarmPlant walkTarget = null;
 
+    private TitheFarmPlant announcedPlant = null;
+
+    private int announcedStage = 0;
+
     public void init(TitheFarmingConfig config) {
         TitheFarmLanes lane = config.Lanes();
 
@@ -178,6 +182,7 @@ public class TitheFarmingScript extends Script {
         state = STARTING;
         allPlanted = false;
         walkTarget = null;
+        announcedPlant = null;
         Microbot.log("Tithe farming script started");
         mainScheduledFuture = scheduledExecutorService.scheduleWithFixedDelay(() -> {
             try {
@@ -290,7 +295,9 @@ public class TitheFarmingScript extends Script {
                 Comparator.nullsLast(Comparator.naturalOrder()));
         boolean plantingPass = state != HARVEST && !allPlanted;
         Duration margin = plantingPass ? TitheFarmPlant.PLANTING_MARGIN : TitheFarmPlant.WATERING_MARGIN;
-        TitheFarmPlant plant = walkTarget != null && plants.contains(walkTarget) ? walkTarget : null;
+        TitheFarmPlant plant = walkTarget != null && plants.contains(walkTarget)
+                && plants.stream().noneMatch(p -> p != walkTarget && p.isWateringWindowClosing(TitheFarmPlant.WATERING_MARGIN))
+                ? walkTarget : null;
         if (plant == null) {
             plant = plants.stream()
                     .sorted(sortByIndex)
@@ -323,6 +330,7 @@ public class TitheFarmingScript extends Script {
             state = STARTING;
             allPlanted = false;
             walkTarget = null;
+            announcedPlant = null;
             return;
         }
 
@@ -371,23 +379,25 @@ public class TitheFarmingScript extends Script {
             logAction(plant, "plant");
             Rs2Inventory.interact(TitheFarmMaterial.getSeedForLevel().getName(), "Use");
             clickPatch(plant);
+            plant.setPlanted(Instant.now());
             // save 1 tick by manually clicking watering can immediately after planting seed
             sleepUntil(finalPlant::isValidToWater, 3_000);
             if (!finalPlant.isValidToWater()) {
                 return;
             }
-            plant.setPlanted(Instant.now());
             Rs2Inventory.interact(TitheFarmMaterial.getWateringCan(), "Use");
             clickPatch(plant);
             sleepUntil(finalPlant::isWatered, config.sleepAfterWateringSeed());
         }
 
         if (plant.isValidToWater()) {
-            if (plant.getPlanted() == null && plant.isSeedling()) {
-                plant.setPlanted(Instant.now());
-            }
             if (plantingPass && plant.isWateringWindowClosing(margin)) {
-                Microbot.log("Watering patch " + plant.getIndex() + " now so it doesn't die (pausing planting for a moment)");
+                int stage = plant.isStage1() ? 1 : 2;
+                if (plant != announcedPlant || stage != announcedStage) {
+                    announcedPlant = plant;
+                    announcedStage = stage;
+                    Microbot.log("Watering a plant early so it doesn't die, then going back to planting");
+                }
             }
             logAction(plant, "water");
             clickPatch(plant, "water");

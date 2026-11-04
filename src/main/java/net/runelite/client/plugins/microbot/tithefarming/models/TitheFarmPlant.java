@@ -238,15 +238,6 @@ public class TitheFarmPlant {
         }
     }
 
-    public boolean isSeedling() {
-        Rs2TileObjectModel obj = getGameObject();
-        if (obj == null) return false;
-        int id = obj.getId();
-        return id == ObjectID.HOSIDIUS_TITHE_A_1_DRY
-                || id == ObjectID.HOSIDIUS_TITHE_B_1_DRY
-                || id == ObjectID.HOSIDIUS_TITHE_C_1_DRY;
-    }
-
     public Instant getWateringDeadline() {
         int stage = isStage1() ? 1 : isStage2() ? 2 : 0;
         if (stage == 0) return null;
