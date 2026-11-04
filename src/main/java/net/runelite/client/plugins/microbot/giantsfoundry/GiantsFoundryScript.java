@@ -20,6 +20,8 @@ import net.runelite.client.plugins.microbot.util.widget.Rs2Widget;
 import net.runelite.client.plugins.microbot.api.tileobject.models.Rs2TileObjectModel;
 
 import java.awt.event.KeyEvent;
+import java.util.HashMap;
+import java.util.Map;
 import java.util.concurrent.TimeUnit;
 
 import static net.runelite.client.plugins.microbot.util.equipment.Rs2Equipment.get;
@@ -39,10 +41,15 @@ public class GiantsFoundryScript extends Script {
     static String firstBarName;
     static String secondBarName;
     static boolean useBars;
+    static final int MAX_ITEM_MODE_FAILURES = 3;
+    final Map<String, Integer> itemModeFailures = new HashMap<>();
+    final Map<String, String> loggedItemModeFailures = new HashMap<>();
 
 
     public boolean run(GiantsFoundryConfig config) {
         this.config = config;
+        itemModeFailures.clear();
+        loggedItemModeFailures.clear();
         useBars = config.useBars();
         firstBarName = useBars ? config.FirstBar().getName() : config.firstItem();
         secondBarName = useBars ? config.SecondBar().getName() : config.secondItem();
@@ -170,6 +177,7 @@ public class GiantsFoundryScript extends Script {
             addBarsWithWidget(secondBarName, config.SecondBar());
         } else {
             addBarsWithInventoryUse(firstBarName);
+            if (!isRunning()) return;
             addBarsWithInventoryUse(secondBarName);
         }
 
@@ -214,21 +222,49 @@ public class GiantsFoundryScript extends Script {
 
     void addBarsWithInventoryUse(String itemName) {
         if (!Rs2Inventory.hasItem(itemName) || canPour()) return;
-        if (!Rs2Inventory.use(itemName) || !sleepUntil(Rs2Inventory::isItemSelected, 2000)) {
-            Microbot.log("Giants Foundry: could not select " + itemName + " to add to the crucible");
+        if (!Rs2Inventory.use(itemName) || !sleepUntil(Rs2Inventory::isItemSelected, 2000)
+                || !Microbot.getRs2TileObjectCache().query().withId(CRUCIBLE).interact()) {
+            reportItemModeFailure(itemName, couldNotUseItemMessage(itemName));
             return;
         }
-        if (!Microbot.getRs2TileObjectCache().query().withId(CRUCIBLE).interact()) return;
         sleepUntil(() -> Rs2Widget.findWidget(ADD_AMOUNT_PROMPT, null) != null, 5000);
         sleep(600, 1200);
 
-        if (Microbot.getClient().getWidget(CHATBOX_OPTIONS_WIDGET) == null) return;
         if (Rs2Widget.findWidget(FILL_METAL_PROMPT, null) != null) {
-            Microbot.log("Giants Foundry: the crucible asked which metal to add while adding " + itemName + ", not adding bars in item mode");
+            Rs2Keyboard.keyPress(KeyEvent.VK_ESCAPE);
+            sleepUntil(() -> Rs2Widget.findWidget(FILL_METAL_PROMPT, null) == null, 2000);
+            reportItemModeFailure(itemName, metalMenuOpenedMessage(itemName));
             return;
         }
+        if (Microbot.getClient().getWidget(CHATBOX_OPTIONS_WIDGET) == null) {
+            reportItemModeFailure(itemName, couldNotUseItemMessage(itemName));
+            return;
+        }
+        itemModeFailures.remove(itemName);
+        loggedItemModeFailures.remove(itemName);
         Rs2Keyboard.keyPress('4');
         sleepUntil(() -> !Rs2Inventory.hasItem(itemName), 5000);
+    }
+
+    static String couldNotUseItemMessage(String itemName) {
+        return "Giants Foundry: could not use " + itemName + " on the crucible. "
+                + "Make sure First Item / Second Item is spelled exactly as it appears in your inventory, or turn on Use Bars.";
+    }
+
+    static String metalMenuOpenedMessage(String itemName) {
+        return "Giants Foundry: clicking the crucible opened the metal menu instead of adding " + itemName + ". "
+                + "Check that First Item / Second Item exactly match the item name in your inventory, or turn on Use Bars.";
+    }
+
+    private void reportItemModeFailure(String itemName, String message) {
+        int failures = itemModeFailures.merge(itemName, 1, Integer::sum);
+        if (!message.equals(loggedItemModeFailures.put(itemName, message))) {
+            Microbot.log(message);
+        }
+        if (failures >= MAX_ITEM_MODE_FAILURES) {
+            Microbot.showMessage(message);
+            shutdown();
+        }
     }
 
     private void pourCrucible() {

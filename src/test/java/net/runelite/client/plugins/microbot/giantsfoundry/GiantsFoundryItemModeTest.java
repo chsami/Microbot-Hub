@@ -14,16 +14,20 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.mockito.MockedStatic;
 
+import java.awt.event.KeyEvent;
 import java.util.function.BooleanSupplier;
 
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyChar;
 import static org.mockito.ArgumentMatchers.anyInt;
-import static org.mockito.Mockito.CALLS_REAL_METHODS;
+import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.Mockito.doNothing;
 import static org.mockito.Mockito.doReturn;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.mockStatic;
 import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.spy;
+import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
@@ -62,8 +66,9 @@ class GiantsFoundryItemModeTest {
         inventory.when(() -> Rs2Inventory.hasItem(ITEM)).thenReturn(true);
         inventory.when(() -> Rs2Inventory.use(ITEM)).thenReturn(true);
 
-        script = mock(GiantsFoundryScript.class, CALLS_REAL_METHODS);
+        script = spy(new GiantsFoundryScript());
         doReturn(false).when(script).canPour();
+        doNothing().when(script).shutdown();
     }
 
     @AfterEach
@@ -75,6 +80,17 @@ class GiantsFoundryItemModeTest {
         global.close();
     }
 
+    private void showAmountPrompt() {
+        when(client.getWidget(GiantsFoundryScript.CHATBOX_OPTIONS_WIDGET)).thenReturn(mock(Widget.class));
+        widgets.when(() -> Rs2Widget.findWidget(GiantsFoundryScript.ADD_AMOUNT_PROMPT, null)).thenReturn(mock(Widget.class));
+        widgets.when(() -> Rs2Widget.findWidget(GiantsFoundryScript.FILL_METAL_PROMPT, null)).thenReturn(null);
+    }
+
+    private void showMetalMenu() {
+        when(client.getWidget(GiantsFoundryScript.CHATBOX_OPTIONS_WIDGET)).thenReturn(mock(Widget.class));
+        widgets.when(() -> Rs2Widget.findWidget(GiantsFoundryScript.FILL_METAL_PROMPT, null)).thenReturn(mock(Widget.class));
+    }
+
     @Test
     void doesNotClickTheCrucibleWhenTheItemIsNotSelected() {
         inventory.when(Rs2Inventory::isItemSelected).thenReturn(false);
@@ -84,29 +100,81 @@ class GiantsFoundryItemModeTest {
 
         verify(crucibleQuery, never()).interact();
         keyboard.verify(() -> Rs2Keyboard.keyPress(anyChar()), never());
+        microbot.verify(() -> Microbot.log(GiantsFoundryScript.couldNotUseItemMessage(ITEM)));
     }
 
     @Test
-    void doesNotAnswerTheFillMetalMenuInItemMode() {
+    void closesTheFillMetalMenuInsteadOfAnsweringIt() {
         inventory.when(Rs2Inventory::isItemSelected).thenReturn(true);
-        when(client.getWidget(GiantsFoundryScript.CHATBOX_OPTIONS_WIDGET)).thenReturn(mock(Widget.class));
-        widgets.when(() -> Rs2Widget.findWidget(GiantsFoundryScript.FILL_METAL_PROMPT, null)).thenReturn(mock(Widget.class));
+        showMetalMenu();
 
         script.addBarsWithInventoryUse(ITEM);
 
         verify(crucibleQuery).interact();
         keyboard.verify(() -> Rs2Keyboard.keyPress(anyChar()), never());
+        keyboard.verify(() -> Rs2Keyboard.keyPress(KeyEvent.VK_ESCAPE));
+        microbot.verify(() -> Microbot.log(GiantsFoundryScript.metalMenuOpenedMessage(ITEM)));
+    }
+
+    @Test
+    void reportsAFailedCrucibleClick() {
+        inventory.when(Rs2Inventory::isItemSelected).thenReturn(true);
+        when(crucibleQuery.interact()).thenReturn(false);
+
+        script.addBarsWithInventoryUse(ITEM);
+
+        keyboard.verify(() -> Rs2Keyboard.keyPress(anyChar()), never());
+        microbot.verify(() -> Microbot.log(GiantsFoundryScript.couldNotUseItemMessage(ITEM)));
+    }
+
+    @Test
+    void logsOnceAndStopsAfterRepeatedFailures() {
+        inventory.when(Rs2Inventory::isItemSelected).thenReturn(true);
+        showMetalMenu();
+        String message = GiantsFoundryScript.metalMenuOpenedMessage(ITEM);
+
+        for (int i = 1; i < GiantsFoundryScript.MAX_ITEM_MODE_FAILURES; i++) {
+            script.addBarsWithInventoryUse(ITEM);
+        }
+        verify(script, never()).shutdown();
+        microbot.verify(() -> Microbot.showMessage(anyString()), never());
+
+        script.addBarsWithInventoryUse(ITEM);
+
+        microbot.verify(() -> Microbot.log(message), times(1));
+        microbot.verify(() -> Microbot.showMessage(message));
+        verify(script).shutdown();
+    }
+
+    @Test
+    void aSuccessfulAddResetsTheFailureCount() {
+        inventory.when(Rs2Inventory::isItemSelected).thenReturn(true);
+        showMetalMenu();
+        for (int i = 1; i < GiantsFoundryScript.MAX_ITEM_MODE_FAILURES; i++) {
+            script.addBarsWithInventoryUse(ITEM);
+        }
+
+        showAmountPrompt();
+        script.addBarsWithInventoryUse(ITEM);
+
+        showMetalMenu();
+        for (int i = 1; i < GiantsFoundryScript.MAX_ITEM_MODE_FAILURES; i++) {
+            script.addBarsWithInventoryUse(ITEM);
+        }
+
+        verify(script, never()).shutdown();
+        microbot.verify(() -> Microbot.log(GiantsFoundryScript.metalMenuOpenedMessage(ITEM)), times(2));
     }
 
     @Test
     void answersTheAmountPromptOnceTheItemIsUsedOnTheCrucible() {
         inventory.when(Rs2Inventory::isItemSelected).thenReturn(true);
-        when(client.getWidget(GiantsFoundryScript.CHATBOX_OPTIONS_WIDGET)).thenReturn(mock(Widget.class));
-        widgets.when(() -> Rs2Widget.findWidget(GiantsFoundryScript.ADD_AMOUNT_PROMPT, null)).thenReturn(mock(Widget.class));
+        showAmountPrompt();
 
         script.addBarsWithInventoryUse(ITEM);
 
         verify(crucibleQuery).interact();
         keyboard.verify(() -> Rs2Keyboard.keyPress('4'));
+        microbot.verify(() -> Microbot.log(anyString()), never());
     }
 }
