@@ -42,7 +42,8 @@ import java.util.Objects;
 
 public class TitheFarmPlant {
     private static final Duration PLANT_TIME = Duration.ofMinutes(1);
-    private static final Duration WATERING_MARGIN = Duration.ofSeconds(25);
+    public static final Duration WATERING_MARGIN = Duration.ofSeconds(25);
+    public static final Duration PLANTING_MARGIN = Duration.ofSeconds(40);
 
     @Getter
     @Setter
@@ -237,12 +238,29 @@ public class TitheFarmPlant {
         }
     }
 
-    public boolean isWateringWindowClosing() {
+    public boolean isSeedling() {
+        Rs2TileObjectModel obj = getGameObject();
+        if (obj == null) return false;
+        int id = obj.getId();
+        return id == ObjectID.HOSIDIUS_TITHE_A_1_DRY
+                || id == ObjectID.HOSIDIUS_TITHE_B_1_DRY
+                || id == ObjectID.HOSIDIUS_TITHE_C_1_DRY;
+    }
+
+    public Instant getWateringDeadline() {
         int stage = isStage1() ? 1 : isStage2() ? 2 : 0;
-        if (stage == 0) return false;
-        if (planted == null) return true;
-        Instant deadline = planted.plus(PLANT_TIME.multipliedBy(stage + 1L));
-        return !Instant.now().plus(WATERING_MARGIN).isBefore(deadline);
+        if (stage == 0) return null;
+        if (planted == null) return Instant.MIN;
+        return planted.plus(PLANT_TIME.multipliedBy(stage + 1L));
+    }
+
+    public boolean isWateringWindowClosing() {
+        return isWateringWindowClosing(WATERING_MARGIN);
+    }
+
+    public boolean isWateringWindowClosing(Duration margin) {
+        Instant deadline = getWateringDeadline();
+        return deadline != null && !Instant.now().plus(margin).isBefore(deadline);
     }
 
     public double getPlantTimeRelative() {

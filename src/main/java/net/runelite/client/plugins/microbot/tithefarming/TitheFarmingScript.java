@@ -23,7 +23,9 @@ import net.runelite.client.plugins.microbot.util.player.Rs2Player;
 import net.runelite.client.plugins.microbot.util.tabs.Rs2Tab;
 import net.runelite.client.plugins.microbot.util.walker.Rs2Walker;
 import net.runelite.client.plugins.microbot.util.widget.Rs2Widget;
+import org.slf4j.event.Level;
 
+import java.time.Duration;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.Arrays;
@@ -284,15 +286,19 @@ public class TitheFarmingScript extends Script {
     private void coreLoop(TitheFarmingConfig config) {
         if (Rs2Player.isMoving()) return;
         Comparator<TitheFarmPlant> sortByIndex = Comparator.comparingInt(TitheFarmPlant::getIndex);
+        Comparator<TitheFarmPlant> byDeadline = Comparator.comparing(TitheFarmPlant::getWateringDeadline,
+                Comparator.nullsLast(Comparator.naturalOrder()));
+        boolean plantingPass = state != HARVEST && !allPlanted;
+        Duration margin = plantingPass ? TitheFarmPlant.PLANTING_MARGIN : TitheFarmPlant.WATERING_MARGIN;
         TitheFarmPlant plant = walkTarget != null && plants.contains(walkTarget) ? walkTarget : null;
         if (plant == null) {
             plant = plants.stream()
                     .sorted(sortByIndex)
-                    .filter(TitheFarmPlant::isWateringWindowClosing)
-                    .findFirst()
+                    .filter(p -> p.isWateringWindowClosing(margin))
+                    .min(byDeadline)
                     .orElse(null);
         }
-        if (plant == null && state != HARVEST && !allPlanted) {
+        if (plant == null && plantingPass) {
             plant = plants.stream()
                     .sorted(sortByIndex)
                     .filter(TitheFarmPlant::isEmptyPatchOrSeedling)
@@ -377,7 +383,13 @@ public class TitheFarmingScript extends Script {
         }
 
         if (plant.isValidToWater()) {
-            logAction(plant, plant.isWateringWindowClosing() ? "water (window closing)" : "water");
+            if (plant.getPlanted() == null && plant.isSeedling()) {
+                plant.setPlanted(Instant.now());
+            }
+            if (plantingPass && plant.isWateringWindowClosing(margin)) {
+                Microbot.log("Watering patch " + plant.getIndex() + " now so it doesn't die (pausing planting for a moment)");
+            }
+            logAction(plant, "water");
             clickPatch(plant, "water");
             sleepUntil(() -> Rs2Player.getAnimation() == AnimationID.FARMING_WATERING, config.sleepAfterWateringSeed());
             if (Rs2Player.isAnimating()){
@@ -430,7 +442,7 @@ public class TitheFarmingScript extends Script {
 
     private void logAction(TitheFarmPlant plant, String action) {
         Microbot.log("Tithe patch " + plant.getIndex() + " (" + plant.regionX + "," + plant.regionY + "): " + action
-                + " [state " + state + ", allPlanted " + allPlanted + "]");
+                + " [state " + state + ", allPlanted " + allPlanted + "]", Level.DEBUG);
     }
 
     private static void clickPatch(TitheFarmPlant plant) {
