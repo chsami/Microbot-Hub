@@ -13,6 +13,7 @@ import net.runelite.client.plugins.microbot.util.camera.Rs2Camera;
 import net.runelite.client.plugins.microbot.util.equipment.Rs2Equipment;
 import net.runelite.client.plugins.microbot.util.grounditem.Rs2GroundItem;
 import net.runelite.client.plugins.microbot.util.inventory.Rs2Inventory;
+import net.runelite.client.plugins.microbot.util.keyboard.Rs2Keyboard;
 import net.runelite.client.plugins.microbot.util.math.Rs2Random;
 import net.runelite.client.plugins.microbot.util.npc.Rs2Npc;
 import net.runelite.client.plugins.microbot.util.npc.Rs2NpcModel;
@@ -22,6 +23,7 @@ import net.runelite.client.plugins.microbot.util.walker.Rs2Walker;
 import net.runelite.client.plugins.microbot.util.walker.WalkerState;
 import net.runelite.client.plugins.microbot.util.widget.Rs2Widget;
 
+import java.awt.event.KeyEvent;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
@@ -45,6 +47,9 @@ public class RoguesDenScript extends Script {
     static final int OBSTACLE_LOOKAHEAD = 3;
     static final int MAZE_MIN_RUN_ENERGY = 10;
     static final int MAZE_RESTED_RUN_ENERGY = 30;
+    static final int STAMINA_RUN_ENERGY_RESTORE = 20;
+    private static final int IDLE_LOGOUT_MIN_MARGIN = 7500;
+    private static final int IDLE_LOGOUT_MAX_MARGIN = 10000;
 
     @Getter
     public static int mazeRunsCompleted = 0;
@@ -54,6 +59,7 @@ public class RoguesDenScript extends Script {
     private int walkAttempts;
     private int walkStuckReports;
     private boolean restingForRunEnergy;
+    private int idleLogoutMargin;
     boolean hasStaminaPotionInBank = true;
     boolean hasEnergyPotionInBank = true;
 
@@ -173,6 +179,7 @@ public class RoguesDenScript extends Script {
                         return;
                     }
 
+                    Microbot.status = "Starting";
                     hasStaminaPotionInBank = true;
                     hasEnergyPotionInBank = true;
                     Rs2Camera.setPitch(Rs2Random.between(300, 383));
@@ -191,7 +198,7 @@ public class RoguesDenScript extends Script {
 
                     if (storeAllItemsInBank()) return;
                     if (useEnergyPotions()) return;
-                    if (restForRunEnergy(RUN_ENERGY_THRESHOLD, RUN_ENERGY_THRESHOLD)) return;
+                    if (restAtBankForRunEnergy()) return;
                     if (useStaminaPotion()) return;
 
                     enterMinigame();
@@ -227,9 +234,12 @@ public class RoguesDenScript extends Script {
         }
 
         currentObstacleIndex = closestIndex;
+        if (!restingForRunEnergy) {
+            Microbot.status = "Maze: obstacle " + (closestIndex + 1) + " of " + OBSTACLES.length;
+        }
 
         Obstacles.Obstacle currentObstacle = OBSTACLES[closestIndex];
-        Obstacles.Obstacle nextObstacle = OBSTACLES[closestIndex + 1];
+        Obstacles.Obstacle nextObstacle = OBSTACLES[Math.min(closestIndex + 1, OBSTACLES.length - 1)];
 
         if (closestIndex == 0 && !playerLocation.equals(currentObstacle.getTile())) {
             Microbot.getRs2TileObjectCache().query().interact(currentObstacle.getObjectId());
@@ -336,6 +346,7 @@ public class RoguesDenScript extends Script {
         sleep(150,300); // some time it does not detect the inventory is empty or naked
         while (!Rs2Inventory.isEmpty() || Rs2Equipment.isWearing())
         {
+            Microbot.status = "Banking items";
             if (Rs2Bank.walkToBankAndUseBank())
             {
                 if (!Rs2Inventory.isEmpty())
@@ -421,6 +432,7 @@ public class RoguesDenScript extends Script {
                 sleepGaussian(600, 150);
                 return false;
             }
+            Microbot.status = "Drinking stamina potion";
             drinkPotion(STAMINA_DOSES);
             sleepGaussian(600, 150);
             return true;
@@ -441,9 +453,10 @@ public class RoguesDenScript extends Script {
         while (Rs2Player.getRunEnergy() < RUN_ENERGY_TARGET) {
             if (!hasPotion(ENERGY_DOSES)) {
                 hasEnergyPotionInBank = false;
-                Microbot.log("No energy potion found in the bank. Continue without it...");
+                Microbot.log("No energy potions left in the bank - resting for run energy instead.");
                 break;
             }
+            Microbot.status = "Drinking energy potion";
             if (!drinkPotion(ENERGY_DOSES)) break;
             sleepGaussian(600, 150);
         }
@@ -454,6 +467,7 @@ public class RoguesDenScript extends Script {
     }
 
     private void enterMinigame() {
+        Microbot.status = "Entering the maze";
         WalkerState state = Rs2Walker.walkWithState(new WorldPoint(3056, 4991, 1));
         if (state == WalkerState.ARRIVED) {
             Microbot.getRs2TileObjectCache().query().interact(ObjectID.ROGUESDEN_MAZEENTRANCE);
@@ -467,7 +481,9 @@ public class RoguesDenScript extends Script {
 
         if ((obstacle != OBSTACLES[OBSTACLES.length - 3])
                 && (obstacle.getHint().equalsIgnoreCase("run") || obstacle.getHint().equalsIgnoreCase("take"))
-                && restForRunEnergy(MAZE_MIN_RUN_ENERGY, MAZE_RESTED_RUN_ENERGY)) {
+                && restForRunEnergy(MAZE_MIN_RUN_ENERGY, MAZE_RESTED_RUN_ENERGY,
+                "Run energy below " + MAZE_MIN_RUN_ENERGY + "% - resting in the maze until " + MAZE_RESTED_RUN_ENERGY + "%",
+                "Continuing the maze")) {
             return;
         }
         if (Rs2Random.between(1, 10) == 7) {
@@ -501,20 +517,34 @@ public class RoguesDenScript extends Script {
         sleepGaussian(obstacle.getWait(), obstacle.getWait() / 4);
     }
 
-    boolean restForRunEnergy(int minEnergy, int targetEnergy) {
+    boolean restAtBankForRunEnergy() {
+        int targetEnergy = hasStaminaPotionInBank && !Rs2Player.hasStaminaActive()
+                ? RUN_ENERGY_THRESHOLD - STAMINA_RUN_ENERGY_RESTORE
+                : RUN_ENERGY_THRESHOLD;
+        return restForRunEnergy(targetEnergy, targetEnergy,
+                "Out of energy potions - waiting at the bank until run energy reaches " + targetEnergy + "%",
+                "Entering the maze");
+    }
+
+    boolean restForRunEnergy(int minEnergy, int targetEnergy, String restMessage, String resumeStatus) {
         int energy = Rs2Player.getRunEnergy();
         if (energy >= targetEnergy || (!restingForRunEnergy && energy >= minEnergy)) {
             if (restingForRunEnergy) {
                 restingForRunEnergy = false;
-                Microbot.status = "Running";
+                Microbot.status = resumeStatus;
             }
             return false;
         }
         if (!restingForRunEnergy) {
             restingForRunEnergy = true;
-            Microbot.log("Resting until run energy reaches " + targetEnergy + "%...");
+            idleLogoutMargin = Rs2Random.between(IDLE_LOGOUT_MIN_MARGIN, IDLE_LOGOUT_MAX_MARGIN);
+            Microbot.log(restMessage);
         }
-        Microbot.status = "Resting for run energy: " + energy + "%";
+        if (Rs2Player.checkIdleLogout(idleLogoutMargin)) {
+            Rs2Keyboard.keyPress(KeyEvent.VK_BACK_SPACE);
+            idleLogoutMargin = Rs2Random.between(IDLE_LOGOUT_MIN_MARGIN, IDLE_LOGOUT_MAX_MARGIN);
+        }
+        Microbot.status = "Resting for run energy: " + energy + "% of " + targetEnergy + "%";
         return true;
     }
 
