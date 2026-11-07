@@ -23,8 +23,10 @@ import java.util.concurrent.atomic.AtomicInteger;
 import java.util.function.BooleanSupplier;
 
 import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
+import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.mockito.ArgumentMatchers.anyInt;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.startsWith;
 import static org.mockito.Mockito.mock;
@@ -242,6 +244,101 @@ class RoguesDenClickObstacleTest {
             camera.verifyNoInteractions();
             microbot.verify(() -> Microbot.log(anyString()), never());
         }
+    }
+
+    private static final Obstacles.Obstacle[] FOLDED_ROUTE = new Obstacles.Obstacle[]{
+            ENTRANCE,
+            new Obstacles.Obstacle(3000, 5034, "Run"),
+            new Obstacles.Obstacle(2992, 5045, "Stand"),
+            new Obstacles.Obstacle(2992, 5053, "Run"),
+            new Obstacles.Obstacle(2992, 5067, "Stand"),
+            new Obstacles.Obstacle(2992, 5075, "Run"),
+            new Obstacles.Obstacle(3009, 5063, "Take"),
+            new Obstacles.Obstacle(3028, 5056, "Run"),
+            new Obstacles.Obstacle(3028, 5047, "Walk", 1200),
+            new Obstacles.Obstacle(3018, 5047, "Crack", 7237, 2000)
+    };
+    private static final int FOLDED_STAND_INDEX = 4;
+    private static final int FOLDED_RUN_INDEX = 5;
+    private static final int FOLDED_TAKE_INDEX = 6;
+
+    @Test
+    void restartOnFoldedLegPicksNextWaypointOnRoute() {
+        assertEquals(FOLDED_TAKE_INDEX,
+                RoguesDenScript.nextObstacleIndex(FOLDED_ROUTE, 0, new WorldPoint(3000, 5071, 1)));
+        assertEquals(FOLDED_TAKE_INDEX,
+                RoguesDenScript.nextObstacleIndex(FOLDED_ROUTE, 0, new WorldPoint(2992, 5079, 1)));
+    }
+
+    @Test
+    void interruptedLegKeepsGoingForward() {
+        assertEquals(FOLDED_TAKE_INDEX,
+                RoguesDenScript.nextObstacleIndex(FOLDED_ROUTE, FOLDED_RUN_INDEX, new WorldPoint(2996, 5073, 1)));
+        assertEquals(FOLDED_STAND_INDEX,
+                RoguesDenScript.nextObstacleIndex(FOLDED_ROUTE, 3, new WorldPoint(2992, 5060, 1)));
+    }
+
+    @Test
+    void standingOnWaypointPicksIt() {
+        assertEquals(FOLDED_RUN_INDEX,
+                RoguesDenScript.nextObstacleIndex(FOLDED_ROUTE, 0, FOLDED_ROUTE[FOLDED_RUN_INDEX].getTile()));
+        assertEquals(0,
+                RoguesDenScript.nextObstacleIndex(FOLDED_ROUTE, 0, new WorldPoint(3050, 4997, 1)));
+    }
+
+    @Test
+    void neverPicksWaypointBehindProgressOrBeyondLookahead() {
+        int from = 3;
+        int picked = RoguesDenScript.nextObstacleIndex(FOLDED_ROUTE, from, FOLDED_ROUTE[2].getTile());
+        assertEquals(from, picked);
+
+        picked = RoguesDenScript.nextObstacleIndex(FOLDED_ROUTE, from, FOLDED_ROUTE[FOLDED_ROUTE.length - 1].getTile());
+        assertTrue(picked <= from + RoguesDenScript.OBSTACLE_LOOKAHEAD);
+    }
+
+    @Test
+    void restsWithStatusUntilRunEnergyRecovers() throws Exception {
+        Obstacles.Obstacle run = FOLDED_ROUTE[FOLDED_RUN_INDEX];
+        Obstacles.OBSTACLES = FOLDED_ROUTE;
+        RoguesDenScript script = new RoguesDenScript();
+        AtomicInteger energy = new AtomicInteger(RoguesDenScript.MAZE_MIN_RUN_ENERGY - 5);
+        String previousStatus = Microbot.status;
+
+        try (MockedStatic<Microbot> microbot = mockStatic(Microbot.class);
+             MockedStatic<Rs2Player> player = mockStatic(Rs2Player.class);
+             MockedStatic<Rs2Random> random = mockStatic(Rs2Random.class);
+             MockedStatic<Rs2Walker> walker = mockStatic(Rs2Walker.class);
+             MockedStatic<Global> global = mockStatic(Global.class)) {
+            player.when(Rs2Player::getRunEnergy).thenAnswer(invocation -> energy.get());
+            random.when(() -> Rs2Random.between(1, 10)).thenReturn(1);
+            walker.when(() -> Rs2Walker.walkFastCanvas(run.getTile())).thenReturn(true);
+
+            handleObstacle(script, run);
+            assertEquals("Resting for run energy: " + energy.get() + "%", Microbot.status);
+
+            energy.set(RoguesDenScript.MAZE_RESTED_RUN_ENERGY - 1);
+            handleObstacle(script, run);
+            assertEquals("Resting for run energy: " + energy.get() + "%", Microbot.status);
+            walker.verifyNoInteractions();
+            global.verify(() -> Global.sleep(anyInt(), anyInt()), never());
+            microbot.verify(() -> Microbot.log(anyString()), times(1));
+
+            energy.set(RoguesDenScript.MAZE_RESTED_RUN_ENERGY);
+            handleObstacle(script, run);
+            walker.verify(() -> Rs2Walker.walkFastCanvas(run.getTile()));
+
+            energy.set(RoguesDenScript.MAZE_MIN_RUN_ENERGY);
+            handleObstacle(script, run);
+            walker.verify(() -> Rs2Walker.walkFastCanvas(run.getTile()), times(2));
+        } finally {
+            Microbot.status = previousStatus;
+        }
+    }
+
+    private static void handleObstacle(RoguesDenScript script, Obstacles.Obstacle obstacle) throws Exception {
+        Method method = RoguesDenScript.class.getDeclaredMethod("handleObstacle", Obstacles.Obstacle.class);
+        method.setAccessible(true);
+        method.invoke(script, obstacle);
     }
 
     private static boolean clickObstacle(RoguesDenScript script) throws Exception {

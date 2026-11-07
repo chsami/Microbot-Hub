@@ -6,6 +6,7 @@ import net.runelite.api.GameObject;
 import net.runelite.api.Perspective;
 import net.runelite.api.Point;
 import net.runelite.api.coords.LocalPoint;
+import net.runelite.client.plugins.microbot.Microbot;
 import net.runelite.client.ui.overlay.OverlayLayer;
 import net.runelite.client.ui.overlay.OverlayPanel;
 import net.runelite.client.ui.overlay.OverlayPosition;
@@ -36,6 +37,10 @@ public class RoguesDenOverlay extends OverlayPanel {
         panelComponent.getChildren().add(LineComponent.builder()
                 .left("Maze runs: ")
                 .right(String.valueOf(RoguesDenScript.mazeRunsCompleted))
+                .build());
+        panelComponent.getChildren().add(LineComponent.builder()
+                .left("Status: ")
+                .right(Microbot.status)
                 .build());
         if (this.plugin.isHasGem()) {
             this.plugin.getObstaclesHull().forEach((obstaclex, tile) -> {

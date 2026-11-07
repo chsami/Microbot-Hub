@@ -27,7 +27,6 @@ import java.util.Collections;
 import java.util.List;
 import java.util.Objects;
 import java.util.concurrent.TimeUnit;
-import java.util.stream.IntStream;
 
 import static net.runelite.client.plugins.microbot.roguesden.Obstacles.OBSTACLES;
 
@@ -43,6 +42,9 @@ public class RoguesDenScript extends Script {
     private static final int TRAPPED_WALL_ID = 7249;
     private static final int WALL_SEARCH_RANGE = 2;
     static final int STUCK_WALK_ATTEMPTS = 5;
+    static final int OBSTACLE_LOOKAHEAD = 3;
+    static final int MAZE_MIN_RUN_ENERGY = 10;
+    static final int MAZE_RESTED_RUN_ENERGY = 30;
 
     @Getter
     public static int mazeRunsCompleted = 0;
@@ -51,6 +53,7 @@ public class RoguesDenScript extends Script {
     private WorldPoint walkPlayerLocation;
     private int walkAttempts;
     private int walkStuckReports;
+    private boolean restingForRunEnergy;
     boolean hasStaminaPotionInBank = true;
     boolean hasEnergyPotionInBank = true;
 
@@ -62,6 +65,7 @@ public class RoguesDenScript extends Script {
         walkPlayerLocation = null;
         walkAttempts = 0;
         walkStuckReports = 0;
+        restingForRunEnergy = false;
         Obstacles.Obstacle[] originalObstacles = new Obstacles.Obstacle[]{
                 new Obstacles.Obstacle(3048, 4997, 7251),
                 new Obstacles.Obstacle(3039, 4999, "Stand"),
@@ -187,6 +191,7 @@ public class RoguesDenScript extends Script {
 
                     if (storeAllItemsInBank()) return;
                     if (useEnergyPotions()) return;
+                    if (restForRunEnergy(RUN_ENERGY_THRESHOLD, RUN_ENERGY_THRESHOLD)) return;
                     if (useStaminaPotion()) return;
 
                     enterMinigame();
@@ -215,14 +220,7 @@ public class RoguesDenScript extends Script {
         WorldPoint playerLocation = Rs2Player.getWorldLocation();
         if (playerLocation == null) return true;
 
-        int closestIndex = IntStream.range(currentObstacleIndex, OBSTACLES.length)
-                .boxed()
-                .min((i1, i2) -> {
-                    double distanceToO1 = playerLocation.distanceTo(OBSTACLES[i1].getTile());
-                    double distanceToO2 = playerLocation.distanceTo(OBSTACLES[i2].getTile());
-                    return Double.compare(distanceToO1, distanceToO2);
-                })
-                .orElse(-1); // Return null if OBSTACLES array is empty
+        int closestIndex = nextObstacleIndex(OBSTACLES, currentObstacleIndex, playerLocation);
         if (closestIndex + 1 > OBSTACLES.length) {
             Microbot.log("wrong index!");
             return true;
@@ -256,6 +254,31 @@ public class RoguesDenScript extends Script {
             handleObstacle(currentObstacle);
         }
         return false;
+    }
+
+    static int nextObstacleIndex(Obstacles.Obstacle[] obstacles, int fromIndex, WorldPoint playerLocation) {
+        int lastIndex = fromIndex == 0
+                ? obstacles.length - 1
+                : Math.min(fromIndex + OBSTACLE_LOOKAHEAD, obstacles.length - 1);
+        for (int i = fromIndex; i <= lastIndex; i++) {
+            if (playerLocation.equals(obstacles[i].getTile())) return i;
+        }
+
+        int bestIndex = fromIndex;
+        long bestDetour = Long.MAX_VALUE;
+        for (int i = fromIndex; i <= lastIndex; i++) {
+            WorldPoint tile = obstacles[i].getTile();
+            long detour = playerLocation.distanceTo(tile);
+            if (i > 0) {
+                WorldPoint previousTile = obstacles[i - 1].getTile();
+                detour += (long) playerLocation.distanceTo(previousTile) - previousTile.distanceTo(tile);
+            }
+            if (detour < bestDetour) {
+                bestDetour = detour;
+                bestIndex = i;
+            }
+        }
+        return bestIndex;
     }
 
     static boolean isWallSearchApproach(Obstacles.Obstacle current, Obstacles.Obstacle next, WorldPoint playerLocation) {
@@ -442,9 +465,9 @@ public class RoguesDenScript extends Script {
         if (obstacle.getHint().equalsIgnoreCase("Crack"))
             mazeRunsCompleted++;
 
-        if ((obstacle != OBSTACLES[OBSTACLES.length - 3]) && (obstacle.getHint().equalsIgnoreCase("run") || obstacle.getHint().equalsIgnoreCase("take")) && Rs2Player.getRunEnergy() < 10) {
-            Microbot.log("Restoring run energy...");
-            sleep(60_000, 120_000);
+        if ((obstacle != OBSTACLES[OBSTACLES.length - 3])
+                && (obstacle.getHint().equalsIgnoreCase("run") || obstacle.getHint().equalsIgnoreCase("take"))
+                && restForRunEnergy(MAZE_MIN_RUN_ENERGY, MAZE_RESTED_RUN_ENERGY)) {
             return;
         }
         if (Rs2Random.between(1, 10) == 7) {
@@ -476,6 +499,23 @@ public class RoguesDenScript extends Script {
         }
 
         sleepGaussian(obstacle.getWait(), obstacle.getWait() / 4);
+    }
+
+    boolean restForRunEnergy(int minEnergy, int targetEnergy) {
+        int energy = Rs2Player.getRunEnergy();
+        if (energy >= targetEnergy || (!restingForRunEnergy && energy >= minEnergy)) {
+            if (restingForRunEnergy) {
+                restingForRunEnergy = false;
+                Microbot.status = "Running";
+            }
+            return false;
+        }
+        if (!restingForRunEnergy) {
+            restingForRunEnergy = true;
+            Microbot.log("Resting until run energy reaches " + targetEnergy + "%...");
+        }
+        Microbot.status = "Resting for run energy: " + energy + "%";
+        return true;
     }
 
     private void guardStuckWalk(Obstacles.Obstacle obstacle) {
