@@ -1948,8 +1948,16 @@ public class TemporossScript extends Script {
         return soonestStrikeTick >= 0 && soonestStrikeTick - tick <= SHADOW_DODGE_MARGIN_TICKS;
     }
 
-    private static boolean strikeLandingSoon() {
-        return strikeLandingSoon(sortedClouds, cachedSoonestStrikeTick, cachedTick);
+    static boolean holdForStrike(List<TemporossCloudSnapshot> clouds, int soonestStrikeTick, int tick,
+                                 boolean moving, boolean inImminentCloud) {
+        if (clouds.isEmpty()) {
+            return false;
+        }
+        int ticksLeft = soonestStrikeTick < 0 ? -1 : soonestStrikeTick - tick;
+        if (ticksLeft <= 0) {
+            return true;
+        }
+        return !moving && !inImminentCloud && strikeLandingSoon(clouds, soonestStrikeTick, tick);
     }
 
     public static void updateCloudData(){
@@ -2424,11 +2432,21 @@ public class TemporossScript extends Script {
         if (poolPhaseActive && ENERGY >= thresholdAttackEnergy) {
             poolPhaseActive = false;
         }
-        // A strike batch landing this very tick: hold one pass so the fires exist before any
-        // click paths us anywhere — the rope burned walking into a fire that spawned mid-route,
-        // after the route's own fire checks had already passed.
-        if (!sortedClouds.isEmpty() && soonestStrikeTicks() <= 0) {
-            return;
+        // A strike batch landing this tick, or within the dodge margin while we stand idle: hold so
+        // the fires exist before any click paths us anywhere — the rope burned walking into a fire
+        // that spawned mid-route, after the route's own fire checks had already passed.
+        List<TemporossCloudSnapshot> clouds = sortedClouds;
+        if (!clouds.isEmpty()) {
+            boolean moving = Rs2Player.isMoving();
+            if (holdForStrike(clouds, cachedSoonestStrikeTick, cachedTick, moving,
+                    inImminentCloudArea(cachedPlayerLocal, 0))) {
+                if (!moving && !Rs2Player.isAnimating()
+                        && System.currentTimeMillis() - lastStrikeHoldLog > 1500) {
+                    lastStrikeHoldLog = System.currentTimeMillis();
+                    log("Lightning about to strike, waiting for it to land before moving on");
+                }
+                return;
+            }
         }
         switch (state) {
             case INITIAL_CATCH:
@@ -2546,14 +2564,6 @@ public class TemporossScript extends Script {
             case EMERGENCY_FILL:
             case SECOND_FILL:
             case INITIAL_FILL:
-                if (!isFilling && !Rs2Player.isMoving() && strikeLandingSoon()
-                        && !inImminentCloudArea(cachedPlayerLocal, 0)) {
-                    if (System.currentTimeMillis() - lastStrikeHoldLog > 1500) {
-                        lastStrikeHoldLog = System.currentTimeMillis();
-                        log("Strike about to land — holding the crate walk until the fires are down");
-                    }
-                    return;
-                }
                 LocalPoint mastLocal = localFromWorld(workArea.mastPoint);
                 // Crates are keyed by side too (A: 10576/10577, B: 10578/10579), so the other ship's
                 // pair cannot be selected regardless of where we are standing.

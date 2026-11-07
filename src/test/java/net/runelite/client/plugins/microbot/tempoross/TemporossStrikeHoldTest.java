@@ -59,6 +59,57 @@ class TemporossStrikeHoldTest
     }
 
     @Test
+    void idleDepartureHoldsWhileTheBatchIsInsideTheMargin()
+    {
+        List<TemporossCloudSnapshot> clouds = Collections.singletonList(cloud(LONG_SHADOW));
+
+        assertTrue(TemporossScript.holdForStrike(clouds, TICK + 1, TICK, false, false));
+        assertTrue(TemporossScript.holdForStrike(clouds, TICK + 4, TICK, false, false));
+        assertFalse(TemporossScript.holdForStrike(clouds, TICK + 5, TICK, false, false));
+    }
+
+    @Test
+    void idleDepartureHoldsForAShortShadow()
+    {
+        List<TemporossCloudSnapshot> clouds = Arrays.asList(cloud(LONG_SHADOW), cloud(SHORT_SHADOW));
+
+        assertTrue(TemporossScript.holdForStrike(clouds, TICK + 16, TICK, false, false));
+    }
+
+    @Test
+    void walkInProgressIsNotHeldBeforeTheLandingTick()
+    {
+        List<TemporossCloudSnapshot> clouds = Collections.singletonList(cloud(SHORT_SHADOW));
+
+        assertFalse(TemporossScript.holdForStrike(clouds, TICK + 2, TICK, true, false));
+    }
+
+    @Test
+    void standingInAnImminentCloudIsNotHeldSoTheEscapeCanRun()
+    {
+        List<TemporossCloudSnapshot> clouds = Collections.singletonList(cloud(LONG_SHADOW));
+
+        assertFalse(TemporossScript.holdForStrike(clouds, TICK + 2, TICK, false, true));
+    }
+
+    @Test
+    void landingTickHoldsEvenWhileMovingOrInTheCloud()
+    {
+        List<TemporossCloudSnapshot> clouds = Collections.singletonList(cloud(LONG_SHADOW));
+
+        assertTrue(TemporossScript.holdForStrike(clouds, TICK, TICK, true, true));
+        assertTrue(TemporossScript.holdForStrike(clouds, TICK - 3, TICK, true, false));
+        assertTrue(TemporossScript.holdForStrike(clouds, -1, TICK, false, true));
+    }
+
+    @Test
+    void noCloudsNeverHoldsTheLoop()
+    {
+        assertFalse(TemporossScript.holdForStrike(Collections.emptyList(), TICK, TICK, false, false));
+        assertFalse(TemporossScript.holdForStrike(Collections.emptyList(), -1, TICK, false, false));
+    }
+
+    @Test
     void untrackedDeadlineOnlyHoldsForShortShadows()
     {
         assertFalse(TemporossScript.strikeLandingSoon(Collections.singletonList(cloud(LONG_SHADOW)), -1, TICK));
