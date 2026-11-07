@@ -1902,6 +1902,7 @@ public class TemporossScript extends Script {
     /** Only the 41007 shadows, when any exist. */
     public static volatile List<TemporossCloudSnapshot> imminentClouds = Collections.emptyList();
     private static long lastCloudDiag = 0;
+    private static long lastStrikeHoldLog = 0;
     /**
      * Telegraph measurement for the 41006 vs 41007 question: first-seen game tick per live shadow,
      * keyed by scene position. Logged on despawn — the lifetime IS the warning time that shadow
@@ -1935,6 +1936,20 @@ public class TemporossScript extends Script {
     /** Ticks until the soonest tracked shadow pops; -1 with none tracked. */
     private static int soonestStrikeTicks() {
         return cachedSoonestStrikeTick < 0 ? -1 : cachedSoonestStrikeTick - cachedTick;
+    }
+
+    static boolean strikeLandingSoon(List<TemporossCloudSnapshot> clouds, int soonestStrikeTick, int tick) {
+        if (clouds.isEmpty()) {
+            return false;
+        }
+        if (clouds.stream().anyMatch(c -> c.id == CLOUD_SHADOW_SHORT)) {
+            return true;
+        }
+        return soonestStrikeTick >= 0 && soonestStrikeTick - tick <= SHADOW_DODGE_MARGIN_TICKS;
+    }
+
+    private static boolean strikeLandingSoon() {
+        return strikeLandingSoon(sortedClouds, cachedSoonestStrikeTick, cachedTick);
     }
 
     public static void updateCloudData(){
@@ -2531,6 +2546,14 @@ public class TemporossScript extends Script {
             case EMERGENCY_FILL:
             case SECOND_FILL:
             case INITIAL_FILL:
+                if (!isFilling && !Rs2Player.isMoving() && strikeLandingSoon()
+                        && !inImminentCloudArea(cachedPlayerLocal, 0)) {
+                    if (System.currentTimeMillis() - lastStrikeHoldLog > 1500) {
+                        lastStrikeHoldLog = System.currentTimeMillis();
+                        log("Strike about to land — holding the crate walk until the fires are down");
+                    }
+                    return;
+                }
                 LocalPoint mastLocal = localFromWorld(workArea.mastPoint);
                 // Crates are keyed by side too (A: 10576/10577, B: 10578/10579), so the other ship's
                 // pair cannot be selected regardless of where we are standing.
