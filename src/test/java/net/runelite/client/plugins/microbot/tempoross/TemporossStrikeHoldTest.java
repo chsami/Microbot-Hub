@@ -22,6 +22,68 @@ class TemporossStrikeHoldTest
         return new TemporossCloudSnapshot(id, new LocalPoint(64 * 128, 64 * 128, -1), new WorldPoint(10556, 12804, 0));
     }
 
+    private static final int TILE = 128;
+    private static final LocalPoint FROM = tile(64, 64);
+    private static final LocalPoint DEST = tile(74, 64);
+
+    private static LocalPoint tile(int x, int y)
+    {
+        return new LocalPoint(x * TILE, y * TILE, -1);
+    }
+
+    private static TemporossCloudSnapshot cloudAt(int id, int x, int y)
+    {
+        return new TemporossCloudSnapshot(id, tile(x, y), new WorldPoint(10556, 12804, 0));
+    }
+
+    @Test
+    void imminentBatchOnTheRemainingRouteStopsTheWalk()
+    {
+        List<TemporossCloudSnapshot> clouds = Collections.singletonList(cloudAt(LONG_SHADOW, 69, 65));
+
+        assertTrue(TemporossScript.strikeOnPath(clouds, FROM, DEST, TICK + 4, TICK));
+        assertTrue(TemporossScript.strikeOnPath(clouds, FROM, DEST, TICK + 1, TICK));
+        assertTrue(TemporossScript.strikeOnPath(clouds, FROM, DEST, TICK - 1, TICK));
+    }
+
+    @Test
+    void freshBatchOnTheRouteDoesNotStopTheWalk()
+    {
+        List<TemporossCloudSnapshot> clouds = Collections.singletonList(cloudAt(LONG_SHADOW, 69, 64));
+
+        assertFalse(TemporossScript.strikeOnPath(clouds, FROM, DEST, TICK + 5, TICK));
+        assertFalse(TemporossScript.strikeOnPath(clouds, FROM, DEST, TICK + 13, TICK));
+    }
+
+    @Test
+    void shortShadowOnTheRouteStopsTheWalkWhateverTheBatchClock()
+    {
+        List<TemporossCloudSnapshot> clouds = Arrays.asList(cloudAt(SHORT_SHADOW, 72, 63), cloudAt(LONG_SHADOW, 40, 40));
+
+        assertTrue(TemporossScript.strikeOnPath(clouds, FROM, DEST, TICK + 16, TICK));
+    }
+
+    @Test
+    void imminentShadowOffTheRouteOrBehindUsDoesNotStopTheWalk()
+    {
+        List<TemporossCloudSnapshot> clouds = Arrays.asList(
+                cloudAt(SHORT_SHADOW, 69, 67),
+                cloudAt(SHORT_SHADOW, 61, 64),
+                cloudAt(LONG_SHADOW, 77, 64));
+
+        assertFalse(TemporossScript.strikeOnPath(clouds, FROM, DEST, TICK + 2, TICK));
+    }
+
+    @Test
+    void noShadowsOrNoDestinationNeverStopsTheWalk()
+    {
+        List<TemporossCloudSnapshot> clouds = Collections.singletonList(cloudAt(SHORT_SHADOW, 69, 64));
+
+        assertFalse(TemporossScript.strikeOnPath(Collections.emptyList(), FROM, DEST, TICK + 1, TICK));
+        assertFalse(TemporossScript.strikeOnPath(clouds, FROM, null, TICK + 1, TICK));
+        assertFalse(TemporossScript.strikeOnPath(clouds, null, DEST, TICK + 1, TICK));
+    }
+
     @Test
     void noCloudsNeverHolds()
     {

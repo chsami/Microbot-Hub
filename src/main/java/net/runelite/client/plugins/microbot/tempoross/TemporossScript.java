@@ -763,12 +763,20 @@ public class TemporossScript extends Script {
      * is broken off so the detour logic can route around it.
      */
     private boolean handleFireOnPath() {
-        if (!Rs2Player.isMoving() || sortedFires.isEmpty()) {
+        if (!Rs2Player.isMoving()) {
             return false;
         }
         LocalPoint from = cachedPlayerLocal;
         LocalPoint dest = cachedDestination;
         if (from == null || dest == null) {
+            return false;
+        }
+        if (strikeOnPath(sortedClouds, from, dest, cachedSoonestStrikeTick, cachedTick)) {
+            logStrikeHold("Lightning about to strike on our path, stopping until it lands");
+            cancelCurrentAction();
+            return true;
+        }
+        if (sortedFires.isEmpty()) {
             return false;
         }
         List<LocalPoint> blocking = firesNearLine(from, dest);
@@ -1902,7 +1910,7 @@ public class TemporossScript extends Script {
     /** Only the 41007 shadows, when any exist. */
     public static volatile List<TemporossCloudSnapshot> imminentClouds = Collections.emptyList();
     private static long lastCloudDiag = 0;
-    private static long lastStrikeHoldLog = 0;
+    private static int lastStrikeHoldBatch = -1;
     /**
      * Telegraph measurement for the 41006 vs 41007 question: first-seen game tick per live shadow,
      * keyed by scene position. Logged on despawn — the lifetime IS the warning time that shadow
@@ -1958,6 +1966,28 @@ public class TemporossScript extends Script {
             return true;
         }
         return !moving && !inImminentCloud && strikeLandingSoon(clouds, soonestStrikeTick, tick);
+    }
+
+    static boolean strikeOnPath(List<TemporossCloudSnapshot> clouds, LocalPoint from, LocalPoint dest,
+                                int soonestStrikeTick, int tick) {
+        if (clouds.isEmpty() || from == null || dest == null) {
+            return false;
+        }
+        boolean batchDue = soonestStrikeTick >= 0 && soonestStrikeTick - tick <= SHADOW_DODGE_MARGIN_TICKS;
+        int margin = Perspective.LOCAL_TILE_SIZE * 3 / 2;
+        return clouds.stream()
+                .filter(c -> c.localLocation != null)
+                .filter(c -> batchDue || c.id == CLOUD_SHADOW_SHORT)
+                .anyMatch(c -> distanceToSegment(c.localLocation, from, dest) <= margin);
+    }
+
+    private static void logStrikeHold(String message) {
+        int batch = cachedSoonestStrikeTick;
+        if (batch == lastStrikeHoldBatch) {
+            return;
+        }
+        lastStrikeHoldBatch = batch;
+        log(message);
     }
 
     public static void updateCloudData(){
@@ -2440,10 +2470,8 @@ public class TemporossScript extends Script {
             boolean moving = Rs2Player.isMoving();
             if (holdForStrike(clouds, cachedSoonestStrikeTick, cachedTick, moving,
                     inImminentCloudArea(cachedPlayerLocal, 0))) {
-                if (!moving && !Rs2Player.isAnimating()
-                        && System.currentTimeMillis() - lastStrikeHoldLog > 1500) {
-                    lastStrikeHoldLog = System.currentTimeMillis();
-                    log("Lightning about to strike, waiting for it to land before moving on");
+                if (!moving && !Rs2Player.isAnimating()) {
+                    logStrikeHold("Lightning about to strike, waiting for it to land before moving on");
                 }
                 return;
             }
