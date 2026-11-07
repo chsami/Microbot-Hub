@@ -29,6 +29,7 @@ import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyInt;
 import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.ArgumentMatchers.anyString;
@@ -420,8 +421,84 @@ class RoguesDenClickObstacleTest {
         }
     }
 
+    @Test
+    void nonRestStepEndsRunEnergyRest() throws Exception {
+        Obstacles.Obstacle run = FOLDED_ROUTE[FOLDED_RUN_INDEX];
+        Obstacles.Obstacle stand = FOLDED_ROUTE[FOLDED_STAND_INDEX];
+        Obstacles.OBSTACLES = FOLDED_ROUTE;
+        RoguesDenScript script = new RoguesDenScript();
+        AtomicInteger energy = new AtomicInteger(RoguesDenScript.MAZE_MIN_RUN_ENERGY - 5);
+
+        try (MockedStatic<Microbot> microbot = mockStatic(Microbot.class);
+             MockedStatic<Rs2Player> player = mockStatic(Rs2Player.class);
+             MockedStatic<Rs2Random> random = mockStatic(Rs2Random.class);
+             MockedStatic<Rs2Walker> walker = mockStatic(Rs2Walker.class);
+             MockedStatic<Rs2Keyboard> keyboard = mockStatic(Rs2Keyboard.class);
+             MockedStatic<Global> global = mockStatic(Global.class)) {
+            player.when(Rs2Player::getRunEnergy).thenAnswer(invocation -> energy.get());
+            random.when(() -> Rs2Random.between(1, 10)).thenReturn(1);
+            walker.when(() -> Rs2Walker.walkFastCanvas(any(WorldPoint.class))).thenReturn(true);
+
+            handleObstacle(script, run);
+            assertEquals(restingStatus(energy.get(), RoguesDenScript.MAZE_RESTED_RUN_ENERGY), Microbot.status);
+
+            handleObstacle(script, stand);
+            assertEquals("Continuing the maze", Microbot.status);
+            walker.verify(() -> Rs2Walker.walkFastCanvas(stand.getTile()));
+
+            energy.set(RoguesDenScript.MAZE_MIN_RUN_ENERGY + 5);
+            handleObstacle(script, run);
+            walker.verify(() -> Rs2Walker.walkFastCanvas(run.getTile()));
+        }
+    }
+
+    @Test
+    void countsMazeRunOnceWhenLeavingAfterCrack() throws Exception {
+        Obstacles.OBSTACLES = FOLDED_ROUTE;
+        Obstacles.Obstacle crack = FOLDED_ROUTE[FOLDED_ROUTE.length - 1];
+        Obstacles.Obstacle run = FOLDED_ROUTE[FOLDED_RUN_INDEX];
+        RoguesDenScript script = new RoguesDenScript();
+        int previousRuns = RoguesDenScript.mazeRunsCompleted;
+        Rs2TileObjectCache cache = mock(Rs2TileObjectCache.class);
+        when(cache.query()).thenReturn(mock(Rs2TileObjectQueryable.class));
+        AtomicInteger energy = new AtomicInteger(RoguesDenScript.MAZE_MIN_RUN_ENERGY - 5);
+
+        try (MockedStatic<Microbot> microbot = mockStatic(Microbot.class);
+             MockedStatic<Rs2Player> player = mockStatic(Rs2Player.class);
+             MockedStatic<Rs2Random> random = mockStatic(Rs2Random.class);
+             MockedStatic<Rs2Walker> walker = mockStatic(Rs2Walker.class);
+             MockedStatic<Rs2Keyboard> keyboard = mockStatic(Rs2Keyboard.class);
+             MockedStatic<Global> global = mockStatic(Global.class)) {
+            microbot.when(Microbot::getRs2TileObjectCache).thenReturn(cache);
+            player.when(Rs2Player::getRunEnergy).thenAnswer(invocation -> energy.get());
+            random.when(() -> Rs2Random.between(1, 10)).thenReturn(1);
+
+            script.updateMazeState(true);
+            handleObstacle(script, crack);
+            handleObstacle(script, crack);
+            handleObstacle(script, crack);
+            script.updateMazeState(true);
+            assertEquals(previousRuns, RoguesDenScript.mazeRunsCompleted);
+
+            script.updateMazeState(false);
+            script.updateMazeState(false);
+            assertEquals(previousRuns + 1, RoguesDenScript.mazeRunsCompleted);
+
+            script.updateMazeState(true);
+            handleObstacle(script, run);
+            script.updateMazeState(false);
+            assertEquals(previousRuns + 1, RoguesDenScript.mazeRunsCompleted);
+
+            energy.set(0);
+            assertTrue(script.restAtBankForRunEnergy());
+            microbot.verify(() -> Microbot.log(startsWith("Out of energy potions")), times(1));
+        } finally {
+            RoguesDenScript.mazeRunsCompleted = previousRuns;
+        }
+    }
+
     private static String restingStatus(int energy, int target) {
-        return "Resting for run energy: " + energy + "% of " + target + "%";
+        return "Resting: " + energy + "% / " + target + "% run energy";
     }
 
     private static void handleObstacle(RoguesDenScript script, Obstacles.Obstacle obstacle) throws Exception {

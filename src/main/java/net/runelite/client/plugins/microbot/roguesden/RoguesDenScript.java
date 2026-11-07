@@ -59,6 +59,8 @@ public class RoguesDenScript extends Script {
     private int walkAttempts;
     private int walkStuckReports;
     private boolean restingForRunEnergy;
+    private boolean inMaze;
+    private boolean crackClicked;
     private int idleLogoutMargin;
     boolean hasStaminaPotionInBank = true;
     boolean hasEnergyPotionInBank = true;
@@ -72,6 +74,8 @@ public class RoguesDenScript extends Script {
         walkAttempts = 0;
         walkStuckReports = 0;
         restingForRunEnergy = false;
+        inMaze = false;
+        crackClicked = false;
         Obstacles.Obstacle[] originalObstacles = new Obstacles.Obstacle[]{
                 new Obstacles.Obstacle(3048, 4997, 7251),
                 new Obstacles.Obstacle(3039, 4999, "Stand"),
@@ -192,6 +196,7 @@ public class RoguesDenScript extends Script {
                 if (Rs2Player.isAnimating() || Rs2Player.isMoving()) return;
 
                 boolean isInMinigame = Rs2Inventory.hasItem(ItemID.ROGUESDEN_GEM);
+                updateMazeState(isInMinigame);
 
                 if (!isInMinigame) {
                     currentObstacleIndex = 0;
@@ -420,6 +425,8 @@ public class RoguesDenScript extends Script {
     private boolean useStaminaPotion() {
         if (Rs2Player.hasStaminaActive() || !hasStaminaPotionInBank) return false;
 
+        Microbot.status = "Getting a stamina potion";
+
         // walks to the bank first when we are not standing at one - after a maze run the
         // inventory is often already empty, so nothing else gets us there
         if (Rs2Bank.walkToBankAndUseBank()) {
@@ -453,7 +460,7 @@ public class RoguesDenScript extends Script {
         while (Rs2Player.getRunEnergy() < RUN_ENERGY_TARGET) {
             if (!hasPotion(ENERGY_DOSES)) {
                 hasEnergyPotionInBank = false;
-                Microbot.log("No energy potions left in the bank - resting for run energy instead.");
+                Microbot.log("No energy potions left in the bank.");
                 break;
             }
             Microbot.status = "Drinking energy potion";
@@ -477,11 +484,13 @@ public class RoguesDenScript extends Script {
 
     private void handleObstacle(Obstacles.Obstacle obstacle) {
         if (obstacle.getHint().equalsIgnoreCase("Crack"))
-            mazeRunsCompleted++;
+            crackClicked = true;
 
-        if ((obstacle != OBSTACLES[OBSTACLES.length - 3])
-                && (obstacle.getHint().equalsIgnoreCase("run") || obstacle.getHint().equalsIgnoreCase("take"))
-                && restForRunEnergy(MAZE_MIN_RUN_ENERGY, MAZE_RESTED_RUN_ENERGY,
+        boolean restStep = obstacle != OBSTACLES[OBSTACLES.length - 3]
+                && (obstacle.getHint().equalsIgnoreCase("run") || obstacle.getHint().equalsIgnoreCase("take"));
+        if (!restStep) {
+            stopResting("Continuing the maze");
+        } else if (restForRunEnergy(MAZE_MIN_RUN_ENERGY, MAZE_RESTED_RUN_ENERGY,
                 "Run energy below " + MAZE_MIN_RUN_ENERGY + "% - resting in the maze until " + MAZE_RESTED_RUN_ENERGY + "%",
                 "Continuing the maze")) {
             return;
@@ -529,10 +538,7 @@ public class RoguesDenScript extends Script {
     boolean restForRunEnergy(int minEnergy, int targetEnergy, String restMessage, String resumeStatus) {
         int energy = Rs2Player.getRunEnergy();
         if (energy >= targetEnergy || (!restingForRunEnergy && energy >= minEnergy)) {
-            if (restingForRunEnergy) {
-                restingForRunEnergy = false;
-                Microbot.status = resumeStatus;
-            }
+            stopResting(resumeStatus);
             return false;
         }
         if (!restingForRunEnergy) {
@@ -544,8 +550,26 @@ public class RoguesDenScript extends Script {
             Rs2Keyboard.keyPress(KeyEvent.VK_BACK_SPACE);
             idleLogoutMargin = Rs2Random.between(IDLE_LOGOUT_MIN_MARGIN, IDLE_LOGOUT_MAX_MARGIN);
         }
-        Microbot.status = "Resting for run energy: " + energy + "% of " + targetEnergy + "%";
+        Microbot.status = "Resting: " + energy + "% / " + targetEnergy + "% run energy";
         return true;
+    }
+
+    private void stopResting(String resumeStatus) {
+        if (!restingForRunEnergy) return;
+        restingForRunEnergy = false;
+        Microbot.status = resumeStatus;
+    }
+
+    void updateMazeState(boolean isInMinigame) {
+        if (isInMinigame) {
+            inMaze = true;
+            return;
+        }
+        if (!inMaze) return;
+        inMaze = false;
+        restingForRunEnergy = false;
+        if (crackClicked) mazeRunsCompleted++;
+        crackClicked = false;
     }
 
     private void guardStuckWalk(Obstacles.Obstacle obstacle) {
