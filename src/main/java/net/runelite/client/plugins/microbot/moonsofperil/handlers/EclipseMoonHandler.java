@@ -44,7 +44,7 @@ public class EclipseMoonHandler implements BaseHandler {
     private final boolean clonerandomdelay;
     private final net.runelite.client.plugins.microbot.moonsofperil.handlers.BossHandler boss;
     private final boolean debugLogging;
-    private static final int LAP_START_TICKS = 3;
+    private static final int LAP_START_TICKS = 4;
     private static final int LAP_POLL_MS = 100;
     private static final int EAT_DELAY_TICKS = 3;
     private int nextLapEatTick;
@@ -129,8 +129,8 @@ public class EclipseMoonHandler implements BaseHandler {
                 5_000);
 
         int knockbackEndTick = Microbot.getClient().getTickCount();
+        if (debugLogging) {Microbot.log("Knockback finished. Turning run off and waiting " + (LAP_START_TICKS - 1) + " to " + LAP_START_TICKS + " ticks before starting the shield lap");}
         Rs2Player.toggleRunEnergy(false);
-        if (debugLogging) {Microbot.log("Run switched off, waiting " + LAP_START_TICKS + " ticks after the knockback to time our walk");}
         sleepUntil(() -> Microbot.getClient().getTickCount() - knockbackEndTick >= LAP_START_TICKS, 3_000);
         if (debugLogging) {Microbot.log("Commencing our walk around the lap");}
 
