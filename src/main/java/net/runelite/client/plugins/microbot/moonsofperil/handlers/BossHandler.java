@@ -119,8 +119,8 @@ public final class BossHandler {
     /**
      * Eats food if hitpoints below percentage threshold
      */
-    public void eatIfNeeded() {
-        Rs2Player.eatAt(healthPercentage);
+    public boolean eatIfNeeded() {
+        return Rs2Player.eatAt(healthPercentage);
     }
 
     /**
@@ -197,7 +197,7 @@ public final class BossHandler {
             }
 
             /* 3 ─ run onto the target tile if not already there */
-            if (Rs2Player.distanceTo(currentTarget) > 1) {
+            if (Rs2Player.distanceTo(currentTarget) > 0) {
                 if (debugLogging) {Microbot.log("Running to attack tile target location: " + currentTarget);}
                 if (Rs2Walker.walkFastCanvas(currentTarget, true)) {
                     final WorldPoint dest = currentTarget;
