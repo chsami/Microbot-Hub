@@ -58,6 +58,15 @@ class LobbyDepositTest
 	}
 
 	@Test
+	void triesTheEntranceAgainAfterOneMissAndGivesUpAfterTwo()
+	{
+		assertFalse(LobbyDeposit.storageGivenUp(0));
+		assertFalse(LobbyDeposit.storageGivenUp(1));
+		assertTrue(LobbyDeposit.storageGivenUp(2));
+		assertTrue(LobbyDeposit.storageGivenUp(3));
+	}
+
+	@Test
 	void recognisesTheEntryRefusal()
 	{
 		assertTrue(LobbyDeposit.isEntryRefusal("You cannot keep any items whilst you are in the Gauntlet. You may deposit your items in the nearby bank deposit box, or store them here."));

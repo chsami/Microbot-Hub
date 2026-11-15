@@ -197,7 +197,7 @@ public interface CgPrepConfig extends Config
 	// ------------------------------------------------------------------ handover
 
 	@ConfigItem(keyName = "autoLoop", name = "Loot chest + go again",
-		description = "After each run, loot the chest and enter the next run. The entrance stores what you carry while you are inside; the lobby deposit box is only used when the bag is nearly full or the entrance won't store your items. In Boss Only mode the prep timer then starts right away: you have to prep it yourself.",
+		description = "After each run, loot the chest and enter the next run. The bot first tries to keep your items through the entrance dialog; if that doesn't get it in, it banks everything you carry and wear at the lobby deposit box. It also banks when the bag is nearly full. In Boss Only mode the prep timer then starts right away: you have to prep it yourself.",
 		position = 4, section = runSection)
 	default boolean autoLoop()
 	{
@@ -214,7 +214,7 @@ public interface CgPrepConfig extends Config
 
 	@Range(min = 1, max = 27)
 	@ConfigItem(keyName = "bankBelowFreeSlots", name = "Bank loot below free slots",
-		description = "Loot stays with you between runs (the entrance stores it while you are inside); bank everything at the lobby deposit box when fewer than this many slots are free before opening the chest",
+		description = "Bank everything at the lobby deposit box before opening the chest when fewer than this many slots are free. Otherwise the bot tries to keep your items through the entrance dialog and only banks them when that doesn't get it in",
 		position = 100, hidden = true)
 	default int bankBelowFreeSlots()
 	{
@@ -372,7 +372,7 @@ public interface CgPrepConfig extends Config
 	}
 
 	@ConfigItem(keyName = "autoLobby", name = "Auto lobby (deposit + enter)",
-		description = "Enter the Gauntlet whenever the bot is started outside it, from the lobby (the entrance stores what you carry; the deposit box is used only when it won't). 'Loot chest + go again' already covers starting in the lobby",
+		description = "Enter the Gauntlet whenever the bot is started outside it, from the lobby (the bot first tries to keep your items through the entrance dialog; if that doesn't get it in, it banks everything you carry and wear at the deposit box). 'Loot chest + go again' already covers starting in the lobby",
 		position = 100, hidden = true)
 	default boolean autoLobby()
 	{

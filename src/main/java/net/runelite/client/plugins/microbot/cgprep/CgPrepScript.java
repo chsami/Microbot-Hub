@@ -98,6 +98,7 @@ public class CgPrepScript extends StateMachineScript<CgState>
 	volatile long entryRefusedAtMs;
 	private int depositFails;
 	private boolean storageFailed;
+	private int storageFails;
 	volatile boolean depositBlocked;
 	/** Set after {@link #ENTER_GIVE_UP} failed entries: no more Enter clicks until Continue / the Gauntlet setting changes / restart. */
 	volatile String enterBlocked;
@@ -218,6 +219,7 @@ public class CgPrepScript extends StateMachineScript<CgState>
 		}
 		Microbot.isCantReachTargetDetectionEnabled = false;
 		storageFailed = false;
+		storageFails = 0;
 		breakGate.arm();
 		gather = new GatherAction(nav);
 		weaver = new net.runelite.client.plugins.microbot.cgprep.actions.Weaver();
@@ -697,6 +699,7 @@ public class CgPrepScript extends StateMachineScript<CgState>
 			chestBlocked = false;
 			depositFails = 0;
 			depositBlocked = false;
+			storageFailed = LobbyDeposit.storageGivenUp(storageFails);
 			topUps = 0;
 			pl("RUN", "started mode=" + mode() + " profile=" + config.profile() + " dryRun=" + config.dryRun()
 				+ " skipDemi=" + config.skipDemiBosses() + " fishTarget=" + config.fishTarget()
@@ -2475,11 +2478,17 @@ public class CgPrepScript extends StateMachineScript<CgState>
 			if (!in && entryRefusedAtMs >= now && (Rs2Inventory.count() > 0 || Rs2Equipment.isWearing()))
 			{
 				in = storeItemsAtEntrance();
-				if (!in)
+				if (in)
+				{
+					storageFails = 0;
+				}
+				else if (Rs2Inventory.count() > 0 || Rs2Equipment.isWearing())
 				{
 					storageFailed = true;
+					storageFails++;
 					reenterAtMs = -1;
-					pl("LOBBY", "the entrance didn't store the carried items: banking them at the deposit box first");
+					lastAction = "lobby: entrance didn't store your items, banking them";
+					warnStorage();
 					return;
 				}
 			}
@@ -2499,7 +2508,7 @@ public class CgPrepScript extends StateMachineScript<CgState>
 	private boolean storeItemsAtEntrance()
 	{
 		java.util.function.BooleanSupplier in = () -> Microbot.getVarbitValue(CgIds.VB_PLAYER_IN_GAUNTLET) != 0;
-		boolean chosen = false;
+		lastAction = "lobby: storing your items at the entrance";
 		for (int step = 0; step < 4; step++)
 		{
 			if (!Global.sleepUntil(() -> in.getAsBoolean() || Rs2Dialogue.hasSelectAnOption() || Rs2Dialogue.hasContinue(), 5000) || in.getAsBoolean())
@@ -2514,12 +2523,11 @@ public class CgPrepScript extends StateMachineScript<CgState>
 					options.add(w.getText());
 				}
 				int pick = LobbyDeposit.storageOption(options);
-				if (chosen || pick < 0 || !Rs2Dialogue.keyPressForDialogueOption(pick + 1))
+				if (pick < 0 || !Rs2Dialogue.keyPressForDialogueOption(pick + 1))
 				{
-					pl("LOBBY", "entrance dialog: no way to store the items among " + options);
+					pl("LOBBY", "entrance dialog: " + (pick < 0 ? "no option that stores the items among " : "couldn't choose the storing option among ") + options);
 					return false;
 				}
-				chosen = true;
 				pl("LOBBY", "entrance dialog: storing the carried items here (" + options.get(pick) + ")");
 				Global.sleepUntil(() -> in.getAsBoolean() || !Rs2Dialogue.hasSelectAnOption(), 5000);
 			}
@@ -2530,6 +2538,18 @@ public class CgPrepScript extends StateMachineScript<CgState>
 			}
 		}
 		return Global.sleepUntil(in, 10000);
+	}
+
+	private void warnStorage()
+	{
+		String msg = LobbyDeposit.storageGivenUp(storageFails)
+			? "Auto Gauntlet: the entrance didn't store your items again, so everything you carry and wear is banked at the deposit box before each run from now on."
+				+ " Restart the plugin to let it try the entrance again."
+			: "Auto Gauntlet: the entrance didn't store your items, so everything you carry and wear is banked at the deposit box before this run."
+				+ " It tries the entrance again on the next run.";
+		pl("LOBBY", "WARN " + msg);
+		Microbot.getClientThread().invoke(() ->
+			Microbot.getClient().addChatMessage(net.runelite.api.ChatMessageType.GAMEMESSAGE, "", "<col=ff0000>" + msg + "</col>", null));
 	}
 
 	/** The Reward Chest didn't open after several clicks: stop in the lobby and say why, once (1.8.2 review). */

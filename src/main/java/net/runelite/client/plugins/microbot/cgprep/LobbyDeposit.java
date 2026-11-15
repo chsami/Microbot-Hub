@@ -4,6 +4,7 @@ final class LobbyDeposit
 {
 	static final String ENTRY_REFUSED = "you cannot keep any items";
 	static final int MAX_TRIES = 3;
+	static final int STORAGE_MAX_TRIES = 2;
 
 	private LobbyDeposit()
 	{
@@ -17,6 +18,11 @@ final class LobbyDeposit
 	static boolean giveUp(int fails)
 	{
 		return fails >= MAX_TRIES;
+	}
+
+	static boolean storageGivenUp(int fails)
+	{
+		return fails >= STORAGE_MAX_TRIES;
 	}
 
 	static boolean isGameText(net.runelite.api.ChatMessageType type)
