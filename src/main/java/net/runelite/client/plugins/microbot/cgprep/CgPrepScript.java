@@ -31,6 +31,7 @@ import net.runelite.client.plugins.microbot.statemachine.StateMachineScript;
 import net.runelite.client.plugins.microbot.statemachine.Transition;
 import net.runelite.client.plugins.microbot.util.Global;
 import net.runelite.client.plugins.microbot.util.depositbox.Rs2DepositBox;
+import net.runelite.client.plugins.microbot.util.dialogues.Rs2Dialogue;
 import net.runelite.client.plugins.microbot.util.equipment.Rs2Equipment;
 import net.runelite.client.plugins.microbot.util.inventory.Rs2Inventory;
 import net.runelite.client.plugins.microbot.util.prayer.Rs2Prayer;
@@ -96,6 +97,7 @@ public class CgPrepScript extends StateMachineScript<CgState>
 	private int enterFails;
 	volatile long entryRefusedAtMs;
 	private int depositFails;
+	private boolean storageFailed;
 	volatile boolean depositBlocked;
 	/** Set after {@link #ENTER_GIVE_UP} failed entries: no more Enter clicks until Continue / the Gauntlet setting changes / restart. */
 	volatile String enterBlocked;
@@ -215,6 +217,7 @@ public class CgPrepScript extends StateMachineScript<CgState>
 			savedCantReachDetection = Microbot.isCantReachTargetDetectionEnabled;
 		}
 		Microbot.isCantReachTargetDetectionEnabled = false;
+		storageFailed = false;
 		breakGate.arm();
 		gather = new GatherAction(nav);
 		weaver = new net.runelite.client.plugins.microbot.cgprep.actions.Weaver();
@@ -2305,9 +2308,10 @@ public class CgPrepScript extends StateMachineScript<CgState>
 	/**
 	 * Lobby, between runs: open the Reward Chest if a reward is waiting (loop on), first banking at the
 	 * deposit box when fewer than "Bank loot below free slots" are free (or the chest won't open twice
-	 * in a row with space short). The Gauntlet lets nothing in, so once the chest is empty everything
-	 * carried or worn goes into the deposit box. Then wait 1-12 s (countdown in the overlay) and
-	 * "Enter-corrupted". Same after a kill or a death.
+	 * in a row with space short). Then wait 1-12 s (countdown in the overlay) and "Enter-corrupted";
+	 * when the game asks about carried items the entrance stores them for the run, and only if that
+	 * doesn't get us in does everything carried or worn go into the deposit box. Same after a kill
+	 * or a death.
 	 */
 	private void lobbySetup()
 	{
@@ -2352,7 +2356,7 @@ public class CgPrepScript extends StateMachineScript<CgState>
 		}
 		int free = Rs2Inventory.emptySlotCount();
 		boolean wearing = Rs2Equipment.isWearing();
-		boolean needBank = LobbyDeposit.needed(reward, free, config.bankBelowFreeSlots(), chestFails, Rs2Inventory.count(), wearing);
+		boolean needBank = LobbyDeposit.needed(reward, free, config.bankBelowFreeSlots(), chestFails, Rs2Inventory.count(), wearing, storageFailed);
 		if (needBank || Rs2DepositBox.isOpen())
 		{
 			reenterAtMs = -1;
@@ -2361,7 +2365,7 @@ public class CgPrepScript extends StateMachineScript<CgState>
 				lastLobbyClickMs = now;
 				ActionResult r = clickLobbyObject(new int[]{CgIds.OBJ_LOBBY_DEPOSIT_BOX}, "Deposit");
 				record(reward ? "lobby: deposit box (" + free + " free slots)"
-					: "lobby: banking everything you carry and wear (the Gauntlet lets no items in)", r);
+					: "lobby: banking everything you carry and wear (the entrance didn't store them)", r);
 				if (r == ActionResult.CLICKED && !Global.sleepUntil(Rs2DepositBox::isOpen, 6000))
 				{
 					depositFails++;
@@ -2470,9 +2474,14 @@ public class CgPrepScript extends StateMachineScript<CgState>
 			boolean in = Microbot.getVarbitValue(CgIds.VB_PLAYER_IN_GAUNTLET) != 0;
 			if (!in && entryRefusedAtMs >= now && (Rs2Inventory.count() > 0 || Rs2Equipment.isWearing()))
 			{
-				reenterAtMs = -1;
-				pl("LOBBY", "the Gauntlet refused entry because items are still carried or worn: banking them first");
-				return;
+				in = storeItemsAtEntrance();
+				if (!in)
+				{
+					storageFailed = true;
+					reenterAtMs = -1;
+					pl("LOBBY", "the entrance didn't store the carried items: banking them at the deposit box first");
+					return;
+				}
 			}
 			pl("LOBBY", mode().entranceOption() + (in ? ": entered" : ": not in yet (" + (enterFails + 1) + "/" + ENTER_GIVE_UP + ")"));
 			if (in)
@@ -2485,6 +2494,42 @@ public class CgPrepScript extends StateMachineScript<CgState>
 				blockEntering();
 			}
 		}
+	}
+
+	private boolean storeItemsAtEntrance()
+	{
+		java.util.function.BooleanSupplier in = () -> Microbot.getVarbitValue(CgIds.VB_PLAYER_IN_GAUNTLET) != 0;
+		boolean chosen = false;
+		for (int step = 0; step < 4; step++)
+		{
+			if (!Global.sleepUntil(() -> in.getAsBoolean() || Rs2Dialogue.hasSelectAnOption() || Rs2Dialogue.hasContinue(), 5000) || in.getAsBoolean())
+			{
+				return in.getAsBoolean();
+			}
+			if (Rs2Dialogue.hasSelectAnOption())
+			{
+				java.util.List<String> options = new java.util.ArrayList<>();
+				for (net.runelite.api.widgets.Widget w : Rs2Dialogue.getDialogueOptions())
+				{
+					options.add(w.getText());
+				}
+				int pick = LobbyDeposit.storageOption(options);
+				if (chosen || pick < 0 || !Rs2Dialogue.keyPressForDialogueOption(pick + 1))
+				{
+					pl("LOBBY", "entrance dialog: no way to store the items among " + options);
+					return false;
+				}
+				chosen = true;
+				pl("LOBBY", "entrance dialog: storing the carried items here (" + options.get(pick) + ")");
+				Global.sleepUntil(() -> in.getAsBoolean() || !Rs2Dialogue.hasSelectAnOption(), 5000);
+			}
+			else
+			{
+				Rs2Dialogue.clickContinue();
+				Global.sleepUntil(() -> in.getAsBoolean() || !Rs2Dialogue.hasContinue() || Rs2Dialogue.hasSelectAnOption(), 3000);
+			}
+		}
+		return Global.sleepUntil(in, 10000);
 	}
 
 	/** The Reward Chest didn't open after several clicks: stop in the lobby and say why, once (1.8.2 review). */

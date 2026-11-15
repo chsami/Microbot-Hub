@@ -1,43 +1,60 @@
 package net.runelite.client.plugins.microbot.cgprep;
 
+import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import java.util.List;
 import net.runelite.api.ChatMessageType;
 import org.junit.jupiter.api.Test;
 
 class LobbyDepositTest
 {
 	@Test
-	void depositsLootLeftInTheBagOnceTheChestIsEmptied()
+	void keepsTheLootAndGoesInWithoutTheDepositBox()
 	{
-		assertTrue(LobbyDeposit.needed(false, 24, 5, 0, 4, false));
+		assertFalse(LobbyDeposit.needed(false, 24, 5, 0, 4, false, false));
+		assertFalse(LobbyDeposit.needed(false, 28, 5, 0, 0, true, false));
 	}
 
 	@Test
-	void depositsWornItemsBeforeGoingIn()
+	void depositsOnlyAfterTheEntranceFailedToStoreTheItems()
 	{
-		assertTrue(LobbyDeposit.needed(false, 28, 5, 0, 0, true));
+		assertTrue(LobbyDeposit.needed(false, 24, 5, 0, 4, false, true));
+		assertTrue(LobbyDeposit.needed(false, 28, 5, 0, 0, true, true));
 	}
 
 	@Test
 	void goesStraightInWithNothingCarried()
 	{
-		assertFalse(LobbyDeposit.needed(false, 28, 5, 0, 0, false));
+		assertFalse(LobbyDeposit.needed(false, 28, 5, 0, 0, false, false));
+		assertFalse(LobbyDeposit.needed(false, 28, 5, 0, 0, false, true));
 	}
 
 	@Test
 	void opensTheChestFirstWhileThereIsRoom()
 	{
-		assertFalse(LobbyDeposit.needed(true, 24, 5, 0, 4, false));
+		assertFalse(LobbyDeposit.needed(true, 24, 5, 0, 4, false, false));
+		assertFalse(LobbyDeposit.needed(true, 24, 5, 0, 4, false, true));
 	}
 
 	@Test
 	void makesRoomBeforeTheChestWhenTheBagIsNearlyFull()
 	{
-		assertTrue(LobbyDeposit.needed(true, 4, 5, 0, 24, false));
-		assertTrue(LobbyDeposit.needed(true, 7, 5, 2, 21, false));
-		assertFalse(LobbyDeposit.needed(true, 7, 5, 1, 21, false));
+		assertTrue(LobbyDeposit.needed(true, 4, 5, 0, 24, false, false));
+		assertTrue(LobbyDeposit.needed(true, 7, 5, 2, 21, false, false));
+		assertFalse(LobbyDeposit.needed(true, 7, 5, 1, 21, false, false));
+	}
+
+	@Test
+	void picksTheEntranceOptionThatStoresTheItems()
+	{
+		assertEquals(0, LobbyDeposit.storageOption(List.of("Yes.", "No.")));
+		assertEquals(1, LobbyDeposit.storageOption(List.of("No, I'll use the deposit box.", "<col=ff0000>Store my items</col> and enter.")));
+		assertEquals(1, LobbyDeposit.storageOption(List.of("Yes.", "Yes, store them and don't ask again.", "No.")));
+		assertEquals(-1, LobbyDeposit.storageOption(List.of("No, don't store them.", "Cancel.")));
+		assertEquals(-1, LobbyDeposit.storageOption(List.of()));
+		assertEquals(-1, LobbyDeposit.storageOption(null));
 	}
 
 	@Test
