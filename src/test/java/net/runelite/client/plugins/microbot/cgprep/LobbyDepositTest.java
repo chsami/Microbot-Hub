@@ -49,12 +49,63 @@ class LobbyDepositTest
 	@Test
 	void picksTheEntranceOptionThatStoresTheItems()
 	{
-		assertEquals(0, LobbyDeposit.storageOption(List.of("Yes.", "No.")));
 		assertEquals(1, LobbyDeposit.storageOption(List.of("No, I'll use the deposit box.", "<col=ff0000>Store my items</col> and enter.")));
 		assertEquals(1, LobbyDeposit.storageOption(List.of("Yes.", "Yes, store them and don't ask again.", "No.")));
 		assertEquals(-1, LobbyDeposit.storageOption(List.of("No, don't store them.", "Cancel.")));
 		assertEquals(-1, LobbyDeposit.storageOption(List.of()));
 		assertEquals(-1, LobbyDeposit.storageOption(null));
+	}
+
+	@Test
+	void neverAnswersAnOptionThatDoesNotNameStoring()
+	{
+		assertEquals(-1, LobbyDeposit.storageOption(List.of("Yes.", "No.")));
+		assertEquals(-1, LobbyDeposit.storageOption(List.of("Yes, and don't ask again.", "Yes.", "No.")));
+		assertEquals(-1, LobbyDeposit.storageOption(List.of("Use the deposit box.", "Cancel.")));
+	}
+
+	@Test
+	void banksOnceAfterAMissThenTriesTheEntranceAgainOnTheNextRun()
+	{
+		LobbyDeposit.EntranceStorage storage = new LobbyDeposit.EntranceStorage();
+		assertFalse(storage.bankFirst());
+		storage.missed();
+		assertTrue(storage.bankFirst());
+		assertFalse(storage.givenUp());
+		storage.runStarted();
+		assertFalse(storage.bankFirst());
+		assertFalse(storage.givenUp());
+	}
+
+	@Test
+	void keepsBankingAfterTwoMissesInARowUntilTheRestart()
+	{
+		LobbyDeposit.EntranceStorage storage = new LobbyDeposit.EntranceStorage();
+		storage.missed();
+		storage.runStarted();
+		storage.missed();
+		assertTrue(storage.givenUp());
+		storage.runStarted();
+		assertTrue(storage.bankFirst());
+		storage.runStarted();
+		assertTrue(storage.bankFirst());
+		storage.reset();
+		assertFalse(storage.bankFirst());
+		assertFalse(storage.givenUp());
+	}
+
+	@Test
+	void aStoredRunClearsTheEarlierMiss()
+	{
+		LobbyDeposit.EntranceStorage storage = new LobbyDeposit.EntranceStorage();
+		storage.missed();
+		storage.runStarted();
+		storage.stored();
+		storage.runStarted();
+		storage.missed();
+		assertFalse(storage.givenUp());
+		storage.runStarted();
+		assertFalse(storage.bankFirst());
 	}
 
 	@Test

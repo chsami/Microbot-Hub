@@ -97,8 +97,7 @@ public class CgPrepScript extends StateMachineScript<CgState>
 	private int enterFails;
 	volatile long entryRefusedAtMs;
 	private int depositFails;
-	private boolean storageFailed;
-	private int storageFails;
+	private final LobbyDeposit.EntranceStorage entranceStorage = new LobbyDeposit.EntranceStorage();
 	volatile boolean depositBlocked;
 	/** Set after {@link #ENTER_GIVE_UP} failed entries: no more Enter clicks until Continue / the Gauntlet setting changes / restart. */
 	volatile String enterBlocked;
@@ -218,8 +217,7 @@ public class CgPrepScript extends StateMachineScript<CgState>
 			savedCantReachDetection = Microbot.isCantReachTargetDetectionEnabled;
 		}
 		Microbot.isCantReachTargetDetectionEnabled = false;
-		storageFailed = false;
-		storageFails = 0;
+		entranceStorage.reset();
 		breakGate.arm();
 		gather = new GatherAction(nav);
 		weaver = new net.runelite.client.plugins.microbot.cgprep.actions.Weaver();
@@ -699,7 +697,7 @@ public class CgPrepScript extends StateMachineScript<CgState>
 			chestBlocked = false;
 			depositFails = 0;
 			depositBlocked = false;
-			storageFailed = LobbyDeposit.storageGivenUp(storageFails);
+			entranceStorage.runStarted();
 			topUps = 0;
 			pl("RUN", "started mode=" + mode() + " profile=" + config.profile() + " dryRun=" + config.dryRun()
 				+ " skipDemi=" + config.skipDemiBosses() + " fishTarget=" + config.fishTarget()
@@ -2359,7 +2357,7 @@ public class CgPrepScript extends StateMachineScript<CgState>
 		}
 		int free = Rs2Inventory.emptySlotCount();
 		boolean wearing = Rs2Equipment.isWearing();
-		boolean needBank = LobbyDeposit.needed(reward, free, config.bankBelowFreeSlots(), chestFails, Rs2Inventory.count(), wearing, storageFailed);
+		boolean needBank = LobbyDeposit.needed(reward, free, config.bankBelowFreeSlots(), chestFails, Rs2Inventory.count(), wearing, entranceStorage.bankFirst());
 		if (needBank || Rs2DepositBox.isOpen())
 		{
 			reenterAtMs = -1;
@@ -2368,6 +2366,7 @@ public class CgPrepScript extends StateMachineScript<CgState>
 				lastLobbyClickMs = now;
 				ActionResult r = clickLobbyObject(new int[]{CgIds.OBJ_LOBBY_DEPOSIT_BOX}, "Deposit");
 				record(reward ? "lobby: deposit box (" + free + " free slots)"
+					: entranceStorage.givenUp() ? "lobby: banking everything you carry and wear (entrance storing is off until restart)"
 					: "lobby: banking everything you carry and wear (the entrance didn't store them)", r);
 				if (r == ActionResult.CLICKED && !Global.sleepUntil(Rs2DepositBox::isOpen, 6000))
 				{
@@ -2480,12 +2479,11 @@ public class CgPrepScript extends StateMachineScript<CgState>
 				in = storeItemsAtEntrance();
 				if (in)
 				{
-					storageFails = 0;
+					entranceStorage.stored();
 				}
 				else if (Rs2Inventory.count() > 0 || Rs2Equipment.isWearing())
 				{
-					storageFailed = true;
-					storageFails++;
+					entranceStorage.missed();
 					reenterAtMs = -1;
 					lastAction = "lobby: entrance didn't store your items, banking them";
 					warnStorage();
@@ -2511,6 +2509,10 @@ public class CgPrepScript extends StateMachineScript<CgState>
 		lastAction = "lobby: storing your items at the entrance";
 		for (int step = 0; step < 4; step++)
 		{
+			if (!mayAct())
+			{
+				return in.getAsBoolean();
+			}
 			if (!Global.sleepUntil(() -> in.getAsBoolean() || Rs2Dialogue.hasSelectAnOption() || Rs2Dialogue.hasContinue(), 5000) || in.getAsBoolean())
 			{
 				return in.getAsBoolean();
@@ -2542,14 +2544,14 @@ public class CgPrepScript extends StateMachineScript<CgState>
 
 	private void warnStorage()
 	{
-		String msg = LobbyDeposit.storageGivenUp(storageFails)
-			? "Auto Gauntlet: the entrance didn't store your items again, so everything you carry and wear is banked at the deposit box before each run from now on."
-				+ " Restart the plugin to let it try the entrance again."
-			: "Auto Gauntlet: the entrance didn't store your items, so everything you carry and wear is banked at the deposit box before this run."
-				+ " It tries the entrance again on the next run.";
+		String msg = entranceStorage.givenUp()
+			? "The entrance didn't store your items twice in a row, so from now on everything you carry and wear is banked at the deposit box before each run."
+				+ " The bot keeps running. It tries the entrance again after you restart the plugin; if this keeps happening, send a bug report from the client."
+			: "The entrance didn't store your items, so everything you carry and wear is banked at the deposit box before this run."
+				+ " The bot keeps running and tries the entrance again on the next run.";
 		pl("LOBBY", "WARN " + msg);
 		Microbot.getClientThread().invoke(() ->
-			Microbot.getClient().addChatMessage(net.runelite.api.ChatMessageType.GAMEMESSAGE, "", "<col=ff0000>" + msg + "</col>", null));
+			Microbot.getClient().addChatMessage(net.runelite.api.ChatMessageType.GAMEMESSAGE, "", "<col=ff9040>[Auto Gauntlet]</col> " + msg, null));
 	}
 
 	/** The Reward Chest didn't open after several clicks: stop in the lobby and say why, once (1.8.2 review). */

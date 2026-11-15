@@ -49,23 +49,52 @@ final class LobbyDeposit
 		{
 			return -1;
 		}
-		int yes = -1;
 		for (int i = 0; i < options.size(); i++)
 		{
 			String option = options.get(i) == null ? "" : options.get(i).replaceAll("<[^>]*>", "").trim().toLowerCase();
-			if (option.startsWith("no"))
-			{
-				continue;
-			}
-			if (option.contains("store"))
+			if (!option.startsWith("no") && option.contains("store"))
 			{
 				return i;
 			}
-			if (yes < 0 && option.startsWith("yes"))
-			{
-				yes = i;
-			}
 		}
-		return yes;
+		return -1;
+	}
+
+	static final class EntranceStorage
+	{
+		private boolean bankFirst;
+		private int misses;
+
+		synchronized void reset()
+		{
+			bankFirst = false;
+			misses = 0;
+		}
+
+		synchronized void runStarted()
+		{
+			bankFirst = storageGivenUp(misses);
+		}
+
+		synchronized void stored()
+		{
+			misses = 0;
+		}
+
+		synchronized void missed()
+		{
+			bankFirst = true;
+			misses++;
+		}
+
+		synchronized boolean bankFirst()
+		{
+			return bankFirst;
+		}
+
+		synchronized boolean givenUp()
+		{
+			return storageGivenUp(misses);
+		}
 	}
 }
