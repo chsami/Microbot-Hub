@@ -7,12 +7,16 @@ import net.runelite.client.plugins.microbot.util.bank.Rs2Bank;
 import net.runelite.client.plugins.microbot.util.inventory.Rs2Inventory;
 import net.runelite.client.plugins.microbot.util.inventory.Rs2ItemModel;
 import org.junit.jupiter.api.Test;
+import org.mockito.ArgumentCaptor;
 import org.mockito.MockedStatic;
 
 import java.lang.reflect.Field;
+import java.util.function.Predicate;
 import java.util.stream.Stream;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyInt;
 import static org.mockito.ArgumentMatchers.startsWith;
@@ -27,6 +31,8 @@ class WildernessAgilityBankingTest {
     private static final int KNIFE_ID = 946;
     private static final int COINS_ID = 995;
     private static final int TELEPORT_ID = 24963;
+    private static final int PHOENIX_NECKLACE_ID = 11090;
+    private static final int RUNE_KITESHIELD_NOTED = 1202;
 
     @Test
     void missingLootingBagDoesNotBlockBanking() throws Exception {
@@ -64,7 +70,7 @@ class WildernessAgilityBankingTest {
 
             script.handleBanking();
 
-            bank.verify(Rs2Bank::depositAll, never());
+            bank.verify(() -> Rs2Bank.depositAllExcept(any(Predicate.class)), never());
             bank.verify(() -> Rs2Bank.withdrawOne(KNIFE_ID));
         }
     }
@@ -81,7 +87,45 @@ class WildernessAgilityBankingTest {
 
             script.handleBanking();
 
-            bank.verify(Rs2Bank::depositAll);
+            Predicate<Rs2ItemModel> kept = keptItems(bank);
+            assertFalse(kept.test(item(24592)));
+            assertTrue(kept.test(item(KNIFE_ID)));
+        }
+    }
+
+    @Test
+    void carriedPhoenixNecklaceIsNotDeposited() throws Exception {
+        WildernessAgilityScript script = bankingScript();
+
+        try (MockedStatic<Microbot> microbot = mockMicrobot();
+             MockedStatic<Rs2Bank> bank = mockStatic(Rs2Bank.class);
+             MockedStatic<Rs2Inventory> inventory = mockStatic(Rs2Inventory.class)) {
+            bank.when(Rs2Bank::isOpen).thenReturn(true);
+            inventory.when(Rs2Inventory::items).thenAnswer(i -> Stream.of(item(PHOENIX_NECKLACE_ID), item(RUNE_KITESHIELD_NOTED)));
+
+            script.handleBanking();
+
+            bank.verify(Rs2Bank::depositAll, never());
+            Predicate<Rs2ItemModel> kept = keptItems(bank);
+            assertTrue(kept.test(item(PHOENIX_NECKLACE_ID)));
+            assertFalse(kept.test(item(RUNE_KITESHIELD_NOTED)));
+        }
+    }
+
+    @Test
+    void onlyPhoenixNecklaceHeldSkipsDeposit() throws Exception {
+        WildernessAgilityScript script = bankingScript();
+
+        try (MockedStatic<Microbot> microbot = mockMicrobot();
+             MockedStatic<Rs2Bank> bank = mockStatic(Rs2Bank.class);
+             MockedStatic<Rs2Inventory> inventory = mockStatic(Rs2Inventory.class)) {
+            bank.when(Rs2Bank::isOpen).thenReturn(true);
+            inventory.when(Rs2Inventory::items).thenAnswer(i -> Stream.of(item(PHOENIX_NECKLACE_ID)));
+
+            script.handleBanking();
+
+            bank.verify(Rs2Bank::depositAll, never());
+            bank.verify(() -> Rs2Bank.depositAllExcept(any(Predicate.class)), never());
         }
     }
 
@@ -147,7 +191,7 @@ class WildernessAgilityBankingTest {
 
             script.handleBanking();
 
-            bank.verify(Rs2Bank::depositAll, never());
+            bank.verify(() -> Rs2Bank.depositAllExcept(any(Predicate.class)), never());
             bank.verify(() -> Rs2Bank.withdrawX(COINS_ID, 50000));
         }
     }
@@ -167,7 +211,9 @@ class WildernessAgilityBankingTest {
 
             script.handleBanking();
 
-            bank.verify(Rs2Bank::depositAll);
+            Predicate<Rs2ItemModel> kept = keptItems(bank);
+            assertFalse(kept.test(item(COINS_ID)));
+            assertTrue(kept.test(item(KNIFE_ID)));
         }
     }
 
@@ -183,8 +229,15 @@ class WildernessAgilityBankingTest {
 
             script.handleBanking();
 
-            bank.verify(Rs2Bank::depositAll);
+            assertFalse(keptItems(bank).test(item(TELEPORT_ID)));
         }
+    }
+
+    @SuppressWarnings({"unchecked", "rawtypes"})
+    private static Predicate<Rs2ItemModel> keptItems(MockedStatic<Rs2Bank> bank) {
+        ArgumentCaptor<Predicate> captor = ArgumentCaptor.forClass(Predicate.class);
+        bank.verify(() -> Rs2Bank.depositAllExcept(captor.capture()));
+        return captor.getValue();
     }
 
     private static MockedStatic<Microbot> mockMicrobot() {

@@ -97,6 +97,8 @@ Everything else is flexible depending on your personal preferences or available 
 - Phoenix Escape: if your Phoenix necklace is used up, the player equips a spare from the inventory if there is one, leaves the course, walks to Mage Bank, logs out and stops the script. The Player Monitor is turned on during the escape when "Enable Player Monitor?" is on
 - With Phoenix Escape on, the script will not start without a Phoenix necklace
 - If the escape cannot reach Mage Bank within 3 minutes, it logs out where you are and stops the script
+- If either escape would start while you are outside the Wilderness (for example at a bank after a death with "Run Back After Death" on), the script stops where you are instead of walking you to Mage Bank
+- Banking keeps a Phoenix necklace you carry in your inventory, and when the inventory is full the script only drops agility dispenser loot, never your own supplies
 
 ---
 

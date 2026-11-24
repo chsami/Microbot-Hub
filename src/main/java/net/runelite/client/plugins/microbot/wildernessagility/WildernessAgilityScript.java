@@ -15,6 +15,7 @@ import net.runelite.client.plugins.Plugin;
 import net.runelite.client.plugins.microbot.util.bank.Rs2Bank;
 import net.runelite.client.plugins.microbot.util.inventory.*;
 import net.runelite.client.plugins.microbot.util.player.Rs2Player;
+import net.runelite.client.plugins.microbot.util.player.Rs2Pvp;
 import net.runelite.client.plugins.microbot.util.walker.Rs2Walker;
 import net.runelite.client.plugins.microbot.util.equipment.Rs2Equipment;
 import net.runelite.client.plugins.microbot.util.widget.Rs2Widget;
@@ -155,13 +156,11 @@ public final class WildernessAgilityScript extends Script {
     private long phoenixEscapeStartTime = 0;
     private static final long PHOENIX_ESCAPE_TIMEOUT = 120000; // 2 minutes
     private static final int PHOENIX_NECKLACE_ID = 11090;
-    private static final Set<Integer> KEPT_ITEM_IDS = Set.of(
-        KNIFE_ID, TELEPORT_ID, COINS_ID, TICKET_ITEM_ID, PHOENIX_NECKLACE_ID,
-        LOOTING_BAG_CLOSED_ID, LOOTING_BAG_OPEN_ID,
-        FOOD_PRIMARY, FOOD_SECONDARY, FOOD_TERTIARY, FOOD_DROP
-    );
+    private static final Set<Integer> FOOD_SUPPLY_IDS = Set.of(FOOD_PRIMARY, FOOD_SECONDARY, FOOD_TERTIARY, FOOD_DROP);
     private String escapeStopReason = null;
     private boolean startCheckDone = false;
+    private boolean escapeTimedOut = false;
+    private boolean diedDuringRun = false;
 
     // Emergency Escape tracking
     private boolean emergencyEscapeTriggered = false;
@@ -226,7 +225,9 @@ public final class WildernessAgilityScript extends Script {
         this.config = config;
         forceStartAtCourse = false; // Always reset on run
         startCheckDone = false;
-        
+        escapeTimedOut = false;
+        diedDuringRun = false;
+
         // Initialize wilderness agility items for looting bag value tracking
         wildyItems = new WildernessAgilityItems(Microbot.getItemManager());
         
@@ -251,8 +252,13 @@ public final class WildernessAgilityScript extends Script {
         Microbot.log("[WildernessAgilityScript] startup called");
         mainScheduledFuture = scheduledExecutorService.scheduleWithFixedDelay(() -> {
             try {
-                if (!Microbot.isLoggedIn()) return;
-                
+                if (!Microbot.isLoggedIn()) {
+                    if (escapeTimedOut) {
+                        stopAfterEscapeTimeout();
+                    }
+                    return;
+                }
+
                 // Check for death via health percentage or chat message detection
                 if (Rs2Player.getHealthPercentage() <= 0 || deathDetected) {
                     if (deathDetected) {
@@ -303,9 +309,18 @@ public final class WildernessAgilityScript extends Script {
                 
                 // Check for Phoenix Escape trigger - Phoenix necklace missing
                 if (config.phoenixEscape() && !emergencyEscapeTriggered) {
+                    if (!startCheckDone && !itemContainersLoaded()) {
+                        return;
+                    }
                     if (!hasPhoenixNecklace()) {
                         if (!startCheckDone) {
                             stopWithReason("Stopped: Phoenix Escape is on but you have no Phoenix necklace. Wear or carry one, or turn off 'Phoenix Escape'.");
+                            return;
+                        }
+                        if (isOutsideWilderness()) {
+                            stopWithReason(diedDuringRun
+                                ? "Stopped instead of running back: you died and lost your Phoenix necklace, and 'Phoenix Escape' needs one. Get a new Phoenix necklace before you start again."
+                                : "Stopped: your Phoenix necklace is gone and you are not in the Wilderness, so the script stopped where you are. Wear or carry a new Phoenix necklace before you start again.");
                             return;
                         }
                         Microbot.log("[WildernessAgility] Phoenix necklace missing - triggering escape!");
@@ -318,6 +333,10 @@ public final class WildernessAgilityScript extends Script {
                 if (config.leaveAtHealthPercent() > 0 && !emergencyEscapeTriggered) {
                     if (Rs2Player.getHealthPercentage() <= config.leaveAtHealthPercent()) {
                         int healthPercent = (int) Rs2Player.getHealthPercentage();
+                        if (isOutsideWilderness()) {
+                            stopWithReason("Stopped: your health (" + healthPercent + "%) is at or below 'Leave at Health %' (" + config.leaveAtHealthPercent() + "%) and you are not in the Wilderness, so the script stopped where you are. Heal up and restock food, then start the script again.");
+                            return;
+                        }
                         Microbot.log("[WildernessAgility] Health dropped to " + healthPercent + "% - triggering emergency escape!");
                         triggerPhoenixEscape("Stopped at Mage Bank: your health dropped to " + healthPercent + "%, so the emergency escape logged you out. Heal up and restock food, then start the script again.");
                     }
@@ -427,6 +446,8 @@ public final class WildernessAgilityScript extends Script {
         escapeStep2StartTime = 0;
         escapeStopReason = null;
         startCheckDone = false;
+        escapeTimedOut = false;
+        diedDuringRun = false;
 
         // Reset location tracking variables
         lastPlayerLocation = null;
@@ -470,6 +491,8 @@ public final class WildernessAgilityScript extends Script {
             Microbot.stopPlugin(plugin);
             return;
         }
+        diedDuringRun = true;
+        emergencyEscapeTriggered = false;
         sleep(10000);
         Rs2Bank.walkToBank();
         bankingAttempts = 0;
@@ -1472,12 +1495,16 @@ public final class WildernessAgilityScript extends Script {
         
         // Check for timeout
         if (timeSinceStart > EMERGENCY_ESCAPE_TIMEOUT) {
-            Microbot.log("[WildernessAgility] Emergency Escape timed out after " + (EMERGENCY_ESCAPE_TIMEOUT/1000) + " seconds - logging out");
+            if (!escapeTimedOut) {
+                escapeTimedOut = true;
+                Microbot.log("[WildernessAgility] Emergency Escape timed out after " + (EMERGENCY_ESCAPE_TIMEOUT/1000) + " seconds - logging out");
+            } else {
+                Microbot.status = "Escape timed out: logging out as soon as you are out of combat";
+            }
             Rs2Player.logout();
             sleepUntil(() -> !Microbot.isLoggedIn(), 3000);
             if (!Microbot.isLoggedIn()) {
-                emergencyEscapeTriggered = false;
-                stopWithReason("Stopped: the emergency escape could not reach Mage Bank within 3 minutes, so it logged you out where you were. Check your character before you start again.");
+                stopAfterEscapeTimeout();
             }
             return;
         }
@@ -1582,10 +1609,28 @@ public final class WildernessAgilityScript extends Script {
         }
     }
 
+    private void stopAfterEscapeTimeout() {
+        escapeTimedOut = false;
+        emergencyEscapeTriggered = false;
+        stopWithReason("Stopped: the emergency escape could not reach Mage Bank within 3 minutes, so it logged you out where you were. Check your character before you start again.");
+    }
+
     private void stopWithReason(String reason) {
         Microbot.status = reason;
         Microbot.log("[WildernessAgility] " + reason);
         Microbot.stopPlugin(plugin);
+    }
+
+    private boolean isOutsideWilderness() {
+        WorldPoint loc = Rs2Player.getWorldLocation();
+        return loc != null && Rs2Pvp.getWildernessLevelFrom(loc) == 0;
+    }
+
+    private boolean itemContainersLoaded() {
+        return Microbot.getClientThread().runOnClientThreadOptional(() ->
+            Microbot.getClient().getItemContainer(net.runelite.api.gameval.InventoryID.WORN) != null
+                && Microbot.getClient().getItemContainer(net.runelite.api.gameval.InventoryID.INV) != null
+        ).orElse(false);
     }
 
 
@@ -1901,8 +1946,9 @@ public final class WildernessAgilityScript extends Script {
         if (config.withdrawVenomProtection().getItemId() != -1) {
             supplyIds.add(config.withdrawVenomProtection().getItemId());
         }
+        supplyIds.add(PHOENIX_NECKLACE_ID);
         if (!Rs2Inventory.items().allMatch(item -> supplyIds.contains(item.getId()))) {
-            Rs2Bank.depositAll();
+            Rs2Bank.depositAllExcept(item -> supplyIds.contains(item.getId()));
             sleep(getActionDelay());
         }
 
@@ -2085,8 +2131,7 @@ public final class WildernessAgilityScript extends Script {
             if (!itemHandled) {
                 // If no known food items can be eaten/dropped, try to drop any non-essential items
                 if (Rs2Inventory.count() >= config.maxInventorySize()) {
-                    int venomProtectionId = config.withdrawVenomProtection().getItemId();
-                    Rs2Inventory.items().filter(item -> !isKeptItem(item.getId(), venomProtectionId)).findFirst().ifPresent(item -> {
+                    Rs2Inventory.items().filter(item -> isDroppableLoot(item.getId(), item.getUnNotedId())).findFirst().ifPresent(item -> {
                         Rs2Inventory.interact(item, "Drop");
                         waitForInventoryChanges(800);
                     });
@@ -2099,8 +2144,11 @@ public final class WildernessAgilityScript extends Script {
             Microbot.log("clearInventoryIfNeeded() reached max attempts, breaking to prevent infinite loop");
         }
     }
-    static boolean isKeptItem(int itemId, int venomProtectionId) {
-        return KEPT_ITEM_IDS.contains(itemId) || (venomProtectionId != -1 && itemId == venomProtectionId);
+    static boolean isDroppableLoot(int itemId, int unnotedId) {
+        if (FOOD_SUPPLY_IDS.contains(itemId) || FOOD_SUPPLY_IDS.contains(unnotedId)) {
+            return false;
+        }
+        return WildernessAgilityItems.ITEM_IDS.contains(itemId) || WildernessAgilityItems.ITEM_IDS.contains(unnotedId);
     }
 
     public int getDispenserLoots() {
