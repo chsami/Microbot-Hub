@@ -155,7 +155,13 @@ public final class WildernessAgilityScript extends Script {
     private long phoenixEscapeStartTime = 0;
     private static final long PHOENIX_ESCAPE_TIMEOUT = 120000; // 2 minutes
     private static final int PHOENIX_NECKLACE_ID = 11090;
-    
+    private static final Set<Integer> KEPT_ITEM_IDS = Set.of(
+        KNIFE_ID, TELEPORT_ID, COINS_ID, TICKET_ITEM_ID, PHOENIX_NECKLACE_ID,
+        LOOTING_BAG_CLOSED_ID, LOOTING_BAG_OPEN_ID,
+        FOOD_PRIMARY, FOOD_SECONDARY, FOOD_TERTIARY, FOOD_DROP
+    );
+    private String escapeStopReason = null;
+
     // Emergency Escape tracking
     private boolean emergencyEscapeTriggered = false;
     private long emergencyEscapeStartTime = 0;
@@ -174,6 +180,7 @@ public final class WildernessAgilityScript extends Script {
     private static final WorldPoint NORTH_EAST_CORNER = new WorldPoint(3001, 3945, 0);
     private static final int ROCK_AREA_WIDTH = (NORTH_EAST_CORNER.getX() - SOUTH_WEST_CORNER.getX()) + 1;
     private static final int ROCK_AREA_HEIGHT = (NORTH_EAST_CORNER.getY() - SOUTH_WEST_CORNER.getY()) + 1;
+    private static final WorldArea COURSE_AREA = new WorldArea(new WorldPoint(2989, 3931, 0), 23, 36);
     
     // Location tracking for stuck detection
     private WorldPoint lastPlayerLocation = null;
@@ -295,16 +302,21 @@ public final class WildernessAgilityScript extends Script {
                 // Check for Phoenix Escape trigger - Phoenix necklace missing
                 if (config.phoenixEscape() && !emergencyEscapeTriggered) {
                     if (!hasPhoenixNecklace()) {
+                        if (currentState == ObstacleState.START) {
+                            stopWithReason("Stopped: Phoenix Escape is on but you have no Phoenix necklace. Wear or carry one, or turn off 'Phoenix Escape'.");
+                            return;
+                        }
                         Microbot.log("[WildernessAgility] Phoenix necklace missing - triggering escape!");
-                        triggerPhoenixEscape();
+                        triggerPhoenixEscape("Stopped at Mage Bank: your Phoenix necklace is gone, so the emergency escape logged you out. Wear or carry a new Phoenix necklace before you start again.");
                     }
                 }
-                
+
                 // Check for health percentage emergency escape
                 if (config.leaveAtHealthPercent() > 0 && !emergencyEscapeTriggered) {
                     if (Rs2Player.getHealthPercentage() <= config.leaveAtHealthPercent()) {
-                        Microbot.log("[WildernessAgility] Health dropped to " + (int)Rs2Player.getHealthPercentage() + "% - triggering emergency escape!");
-                        triggerPhoenixEscape();
+                        int healthPercent = (int) Rs2Player.getHealthPercentage();
+                        Microbot.log("[WildernessAgility] Health dropped to " + healthPercent + "% - triggering emergency escape!");
+                        triggerPhoenixEscape("Stopped at Mage Bank: your health dropped to " + healthPercent + "%, so the emergency escape logged you out.");
                     }
                 }
                 
@@ -410,7 +422,8 @@ public final class WildernessAgilityScript extends Script {
         hasClimbedRocks = false;
         hasOpenedGate = false;
         escapeStep2StartTime = 0;
-        
+        escapeStopReason = null;
+
         // Reset location tracking variables
         lastPlayerLocation = null;
         lastLocationChangeTime = 0;
@@ -1404,13 +1417,14 @@ public final class WildernessAgilityScript extends Script {
     /**
      * Triggers Phoenix Escape - enables player monitor and uses robust escape logic
      */
-    private void triggerPhoenixEscape() {
+    private void triggerPhoenixEscape(String stopReason) {
         if (emergencyEscapeTriggered) {
             return; // Already triggered
         }
-        
+
         emergencyEscapeTriggered = true;
         emergencyEscapeStartTime = System.currentTimeMillis();
+        escapeStopReason = stopReason;
         
         // Reset escape step tracking
         hasEquippedPhoenixNecklace = false;
@@ -1470,6 +1484,16 @@ public final class WildernessAgilityScript extends Script {
             return; // Wait for next loop iteration
         }
         
+        if (!hasClimbedRocks || !hasOpenedGate) {
+            WorldPoint escapeLoc = Rs2Player.getWorldLocation();
+            if (escapeLoc != null && !COURSE_AREA.contains(escapeLoc)) {
+                Microbot.log("[WildernessAgility] Emergency Escape: not on the course - skipping rocks and gate");
+                hasClimbedRocks = true;
+                hasOpenedGate = true;
+                escapeStep2StartTime = 0;
+            }
+        }
+
         // Step 2: Check if player is in rock area and climb if needed (Netoxic's approach)
         if (!hasClimbedRocks) {
             WorldPoint currentLoc = Rs2Player.getWorldLocation();
@@ -1545,9 +1569,16 @@ public final class WildernessAgilityScript extends Script {
             hasClimbedRocks = false;
             hasOpenedGate = false;
             escapeStep2StartTime = 0;
+            stopWithReason(escapeStopReason != null ? escapeStopReason : "Stopped at Mage Bank: the emergency escape logged you out.");
         }
     }
-    
+
+    private void stopWithReason(String reason) {
+        Microbot.status = reason;
+        Microbot.log("[WildernessAgility] " + reason);
+        Microbot.stopPlugin(plugin);
+    }
+
 
     /**
      * Attempts to hop to a world with retry logic and proper error handling
@@ -2045,13 +2076,8 @@ public final class WildernessAgilityScript extends Script {
             if (!itemHandled) {
                 // If no known food items can be eaten/dropped, try to drop any non-essential items
                 if (Rs2Inventory.count() >= config.maxInventorySize()) {
-                    // Drop any item that's not essential (not knife, teleport, coins, or tickets)
-                    Rs2Inventory.items().filter(item -> 
-                        item.getId() != KNIFE_ID && 
-                        item.getId() != TELEPORT_ID && 
-                        item.getId() != COINS_ID &&
-                        item.getId() != TICKET_ITEM_ID
-                    ).findFirst().ifPresent(item -> {
+                    int venomProtectionId = config.withdrawVenomProtection().getItemId();
+                    Rs2Inventory.items().filter(item -> !isKeptItem(item.getId(), venomProtectionId)).findFirst().ifPresent(item -> {
                         Rs2Inventory.interact(item, "Drop");
                         waitForInventoryChanges(800);
                     });
@@ -2064,6 +2090,10 @@ public final class WildernessAgilityScript extends Script {
             Microbot.log("clearInventoryIfNeeded() reached max attempts, breaking to prevent infinite loop");
         }
     }
+    static boolean isKeptItem(int itemId, int venomProtectionId) {
+        return KEPT_ITEM_IDS.contains(itemId) || (venomProtectionId != -1 && itemId == venomProtectionId);
+    }
+
     public int getDispenserLoots() {
         return dispenserLoots;
     }
@@ -2155,7 +2185,7 @@ public final class WildernessAgilityScript extends Script {
      */
     public void triggerPhoenixEscapeExternal() {
         if (config.phoenixEscape()) {
-            triggerPhoenixEscape();
+            triggerPhoenixEscape(null);
         }
     }
     
