@@ -93,8 +93,10 @@ Everything else is flexible depending on your personal preferences or available 
 
 ## Escape Settings
  
-- Leave course at Health % will force the player to the nearest bank when uner the threshold
-- If phoenix necklace expires  (and toggeled on) player will leave course, enable player monitor, and logout or world hop/bank
+- Leave at Health %: when your health drops below the threshold, the player leaves the course, walks to Mage Bank, logs out and stops the script
+- Phoenix Escape: if your Phoenix necklace is used up, the player equips a spare from the inventory if there is one, leaves the course, walks to Mage Bank, logs out and stops the script. The Player Monitor is turned on during the escape when "Enable Player Monitor?" is on
+- With Phoenix Escape on, the script will not start without a Phoenix necklace
+- If the escape cannot reach Mage Bank within 3 minutes, it logs out where you are and stops the script
 
 ---
 

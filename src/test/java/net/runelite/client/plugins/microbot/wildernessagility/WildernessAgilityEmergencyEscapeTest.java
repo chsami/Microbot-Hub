@@ -1,5 +1,6 @@
 package net.runelite.client.plugins.microbot.wildernessagility;
 
+import net.runelite.api.Client;
 import net.runelite.api.coords.WorldPoint;
 import net.runelite.client.plugins.Plugin;
 import net.runelite.client.plugins.microbot.Microbot;
@@ -15,6 +16,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.nullable;
+import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.mockStatic;
 import static org.mockito.Mockito.never;
 
@@ -81,6 +83,47 @@ class WildernessAgilityEmergencyEscapeTest {
         }
 
         assertFalse((boolean) get(script, "emergencyEscapeTriggered"));
+    }
+
+    @Test
+    void escapeTimeoutLogsOutAndStops() throws Exception {
+        WildernessAgilityScript script = escapingScript();
+        set(script, "emergencyEscapeStartTime", System.currentTimeMillis() - 181000L);
+
+        try (MockedStatic<Microbot> microbot = mockStatic(Microbot.class);
+             MockedStatic<Rs2Player> player = mockStatic(Rs2Player.class);
+             MockedStatic<Rs2Walker> walker = mockStatic(Rs2Walker.class)) {
+            microbot.when(Microbot::getClient).thenReturn(mock(Client.class));
+            microbot.when(Microbot::isLoggedIn).thenReturn(false);
+
+            assertDoesNotThrow(script::handleEmergencyEscape);
+
+            player.verify(Rs2Player::logout);
+            walker.verifyNoInteractions();
+            microbot.verify(() -> Microbot.stopPlugin(nullable(Plugin.class)));
+        }
+
+        assertFalse((boolean) get(script, "emergencyEscapeTriggered"));
+    }
+
+    @Test
+    void escapeTimeoutKeepsRetryingWhileStillLoggedIn() throws Exception {
+        WildernessAgilityScript script = escapingScript();
+        set(script, "emergencyEscapeStartTime", System.currentTimeMillis() - 181000L);
+
+        try (MockedStatic<Microbot> microbot = mockStatic(Microbot.class);
+             MockedStatic<Rs2Player> player = mockStatic(Rs2Player.class);
+             MockedStatic<Rs2Walker> walker = mockStatic(Rs2Walker.class)) {
+            microbot.when(Microbot::getClient).thenReturn(mock(Client.class));
+            microbot.when(Microbot::isLoggedIn).thenReturn(true);
+
+            assertDoesNotThrow(script::handleEmergencyEscape);
+
+            player.verify(Rs2Player::logout);
+            microbot.verify(() -> Microbot.stopPlugin(nullable(Plugin.class)), never());
+        }
+
+        assertTrue((boolean) get(script, "emergencyEscapeTriggered"));
     }
 
     @Test

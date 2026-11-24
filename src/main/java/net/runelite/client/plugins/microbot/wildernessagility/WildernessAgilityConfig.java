@@ -43,7 +43,7 @@ public interface WildernessAgilityConfig extends Config {
     @ConfigItem(
         keyName = "phoenixEscape",
         name = "Phoenix Escape",
-        description = "Robust emergency escape: equips Phoenix necklace, climbs rocks, opens gates, and escapes to Mage Bank when necklace is missing.",
+        description = "If your Phoenix necklace is used up: equips a spare from your inventory if you have one, leaves the course, walks to Mage Bank, logs out and stops the script. The script will not start without a Phoenix necklace while this is on.",
         position = 11,
         section = escapeSection
     )
@@ -52,7 +52,7 @@ public interface WildernessAgilityConfig extends Config {
     @ConfigItem(
         keyName = "leaveAtHealthPercent",
         name = "Leave at Health %",
-        description = "Emergency escape when health drops below this percentage. Uses same robust escape as Phoenix Escape. 0 = disabled.",
+        description = "Emergency escape when health drops below this percentage: leaves the course, walks to Mage Bank, logs out and stops the script. 0 = disabled.",
         position = 12,
         section = escapeSection
     )

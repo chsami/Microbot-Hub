@@ -161,6 +161,7 @@ public final class WildernessAgilityScript extends Script {
         FOOD_PRIMARY, FOOD_SECONDARY, FOOD_TERTIARY, FOOD_DROP
     );
     private String escapeStopReason = null;
+    private boolean startCheckDone = false;
 
     // Emergency Escape tracking
     private boolean emergencyEscapeTriggered = false;
@@ -224,6 +225,7 @@ public final class WildernessAgilityScript extends Script {
     public boolean run(WildernessAgilityConfig config) {
         this.config = config;
         forceStartAtCourse = false; // Always reset on run
+        startCheckDone = false;
         
         // Initialize wilderness agility items for looting bag value tracking
         wildyItems = new WildernessAgilityItems(Microbot.getItemManager());
@@ -302,7 +304,7 @@ public final class WildernessAgilityScript extends Script {
                 // Check for Phoenix Escape trigger - Phoenix necklace missing
                 if (config.phoenixEscape() && !emergencyEscapeTriggered) {
                     if (!hasPhoenixNecklace()) {
-                        if (currentState == ObstacleState.START) {
+                        if (!startCheckDone) {
                             stopWithReason("Stopped: Phoenix Escape is on but you have no Phoenix necklace. Wear or carry one, or turn off 'Phoenix Escape'.");
                             return;
                         }
@@ -310,13 +312,14 @@ public final class WildernessAgilityScript extends Script {
                         triggerPhoenixEscape("Stopped at Mage Bank: your Phoenix necklace is gone, so the emergency escape logged you out. Wear or carry a new Phoenix necklace before you start again.");
                     }
                 }
+                startCheckDone = true;
 
                 // Check for health percentage emergency escape
                 if (config.leaveAtHealthPercent() > 0 && !emergencyEscapeTriggered) {
                     if (Rs2Player.getHealthPercentage() <= config.leaveAtHealthPercent()) {
                         int healthPercent = (int) Rs2Player.getHealthPercentage();
                         Microbot.log("[WildernessAgility] Health dropped to " + healthPercent + "% - triggering emergency escape!");
-                        triggerPhoenixEscape("Stopped at Mage Bank: your health dropped to " + healthPercent + "%, so the emergency escape logged you out.");
+                        triggerPhoenixEscape("Stopped at Mage Bank: your health dropped to " + healthPercent + "%, so the emergency escape logged you out. Heal up and restock food, then start the script again.");
                     }
                 }
                 
@@ -423,6 +426,7 @@ public final class WildernessAgilityScript extends Script {
         hasOpenedGate = false;
         escapeStep2StartTime = 0;
         escapeStopReason = null;
+        startCheckDone = false;
 
         // Reset location tracking variables
         lastPlayerLocation = null;
@@ -1470,6 +1474,11 @@ public final class WildernessAgilityScript extends Script {
         if (timeSinceStart > EMERGENCY_ESCAPE_TIMEOUT) {
             Microbot.log("[WildernessAgility] Emergency Escape timed out after " + (EMERGENCY_ESCAPE_TIMEOUT/1000) + " seconds - logging out");
             Rs2Player.logout();
+            sleepUntil(() -> !Microbot.isLoggedIn(), 3000);
+            if (!Microbot.isLoggedIn()) {
+                emergencyEscapeTriggered = false;
+                stopWithReason("Stopped: the emergency escape could not reach Mage Bank within 3 minutes, so it logged you out where you were. Check your character before you start again.");
+            }
             return;
         }
         
