@@ -56,18 +56,27 @@ class VarrockCleanerScriptTest {
     void carriedGlovesAndBootsAreReportedAsNotWorn() {
         Set<String> carried = new HashSet<>(Arrays.asList("Rock pick", "Trowel", "Specimen brush", "Leather gloves", "Leather boots"));
 
-        assertEquals("Museum Cleaner stopped: you are not wearing Leather gloves, Leather boots. Equip them and start again.",
+        assertEquals("Museum Cleaner stopped: you are not wearing Leather gloves and Leather boots. Equip them and start again.",
                 VarrockCleanerScript.kitProblem(name -> false, carried::contains));
     }
 
     @Test
-    void missingAndNotWornItemsAreBothNamed() {
+    void severalMissingToolsAreJoinedWithAnd() {
+        Set<String> worn = new HashSet<>(Arrays.asList("Leather gloves", "Leather boots"));
+        Set<String> carried = new HashSet<>(Arrays.asList("Specimen brush"));
+
+        assertEquals("Museum Cleaner stopped: missing Rock pick and Trowel. Take them from the Tools rack and start again.",
+                VarrockCleanerScript.kitProblem(worn::contains, carried::contains));
+        assertEquals("A, B and C", VarrockCleanerScript.joinList(List.of("A", "B", "C")));
+    }
+
+    @Test
+    void missingAndNotWornItemsAreNamedInSeparateSentences() {
         Set<String> carried = new HashSet<>(Arrays.asList("Trowel", "Specimen brush", "Leather gloves"));
 
-        String reason = VarrockCleanerScript.kitProblem(name -> false, carried::contains);
-
-        assertTrue(reason.startsWith("Museum Cleaner stopped: missing Leather boots, Rock pick, and you are not wearing Leather gloves."));
-        assertTrue(reason.endsWith(VarrockCleanerScript.kitRefusedReason().substring(VarrockCleanerScript.kitRefusedReason().indexOf("Wear"))));
+        assertEquals("Museum Cleaner stopped: you are missing Leather boots and Rock pick. You are not wearing Leather gloves. "
+                        + "Wear leather gloves and boots, carry a rock pick, trowel and specimen brush from the Tools rack, then start again.",
+                VarrockCleanerScript.kitProblem(name -> false, carried::contains));
     }
 
     @Test
@@ -200,13 +209,27 @@ class VarrockCleanerScriptTest {
              MockedStatic<Rs2Inventory> inventory = mockStatic(Rs2Inventory.class)) {
             inventory.when(() -> Rs2Inventory.dropAllExcept(any(Predicate.class))).thenReturn(true);
             inventory.when(Rs2Inventory::isFull).thenReturn(true);
-            inventory.when(Rs2Inventory::items).thenAnswer(i -> Stream.of(item(1381, "Staff of air"), item(2347, "Hammer"), item(2347, "Hammer")));
+            inventory.when(Rs2Inventory::items).thenAnswer(i -> Stream.of(item(675, "Rock pick"), item(676, "Trowel"), item(670, "Specimen brush"),
+                    item(1381, "Staff of air"), item(2347, "Hammer"), item(2347, "Hammer")));
 
             script.dropUnwantedItems();
 
             micro.verify(() -> Microbot.stopPlugin(VarrockCleanerPlugin.class));
-            micro.verify(() -> Microbot.showMessage("Museum Cleaner stopped: your inventory has no free slots for Uncleaned finds. Kept items: Staff of air, Hammer. Bank or drop some of them and start again."));
+            micro.verify(() -> Microbot.showMessage("Museum Cleaner stopped: your inventory has no free slots for Uncleaned finds. Items taking space: Staff of air and Hammer x2. "
+                    + "Bank some of them (keep your rock pick, trowel and specimen brush) and start again."));
         }
+    }
+
+    @Test
+    void fullBagOfLampsLeadsWithTheLampCount() {
+        Stream.Builder<Rs2ItemModel> items = Stream.builder();
+        items.add(item(675, "Rock pick")).add(item(676, "Trowel")).add(item(670, "Specimen brush"));
+        for (int i = 0; i < 25; i++) {
+            items.add(item(4447, "Antique lamp"));
+        }
+
+        assertEquals("Museum Cleaner stopped: your inventory is full of Antique lamps (25). Rub or bank them, then start again.",
+                VarrockCleanerScript.fullInventoryReason(items.build()));
     }
 
     private static MockedStatic<Microbot> mockMicrobot(Rs2TileObjectCache cache) {

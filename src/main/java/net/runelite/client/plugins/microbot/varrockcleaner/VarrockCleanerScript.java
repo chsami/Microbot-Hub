@@ -12,7 +12,9 @@ import net.runelite.client.plugins.microbot.util.inventory.Rs2ItemModel;
 import org.slf4j.event.Level;
 
 import java.util.ArrayList;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.TimeUnit;
 import java.util.function.Predicate;
@@ -85,6 +87,7 @@ public class VarrockCleanerScript extends Script {
                 if (!Microbot.isLoggedIn() || !super.run()) return;
 
                 if (startingItemIds == null) {
+                    sleepUntil(() -> !Rs2Inventory.isEmpty(), 3000);
                     startingItemIds = broughtItemIds(Rs2Inventory.items());
                 }
 
@@ -139,13 +142,13 @@ public class VarrockCleanerScript extends Script {
         }
         if (missing.isEmpty() && notWorn.isEmpty()) return null;
         if (missing.isEmpty()) {
-            return STOPPED + "you are not wearing " + String.join(", ", notWorn) + ". Equip " + itOrThem(notWorn) + " and start again.";
+            return STOPPED + "you are not wearing " + joinList(notWorn) + ". Equip " + itOrThem(notWorn) + " and start again.";
         }
         if (notWorn.isEmpty() && !missingWorn) {
-            return STOPPED + "missing " + String.join(", ", missing) + ". Take " + itOrThem(missing) + " from the Tools rack and start again.";
+            return STOPPED + "missing " + joinList(missing) + ". Take " + itOrThem(missing) + " from the Tools rack and start again.";
         }
-        String notWearing = notWorn.isEmpty() ? "" : ", and you are not wearing " + String.join(", ", notWorn);
-        return STOPPED + "missing " + String.join(", ", missing) + notWearing + ". " + KIT_HINT;
+        String notWearing = notWorn.isEmpty() ? "" : " You are not wearing " + joinList(notWorn) + ".";
+        return STOPPED + "you are missing " + joinList(missing) + "." + notWearing + " " + KIT_HINT;
     }
 
     static String kitRefusedReason() {
@@ -153,11 +156,34 @@ public class VarrockCleanerScript extends Script {
     }
 
     static String crateFailedReason(List<String> finds) {
-        return STOPPED + "could not add your finds (" + String.join(", ", finds) + ") to the Storage crate. Add them yourself with Add finds on the crate, then start again.";
+        return STOPPED + "could not add your finds (" + joinList(finds) + ") to the Storage crate. Add them yourself with Add finds on the crate, then start again.";
     }
 
-    static String fullInventoryReason(List<String> kept) {
-        return STOPPED + "your inventory has no free slots for Uncleaned finds. Kept items: " + String.join(", ", kept) + ". Bank or drop some of them and start again.";
+    static String fullInventoryReason(Stream<Rs2ItemModel> items) {
+        Map<String, Integer> counts = new LinkedHashMap<>();
+        int[] lampCount = {0};
+        items.filter(item -> item.getName() != null && !nameIn(item.getName(), KIT_CARRIED) && !nameIn(item.getName(), KIT_WORN))
+                .forEach(item -> {
+                    int quantity = Math.max(1, item.getQuantity());
+                    if (ANTIQUE_LAMP.equalsIgnoreCase(item.getName())) {
+                        lampCount[0] += quantity;
+                    } else {
+                        counts.merge(item.getName(), quantity, Integer::sum);
+                    }
+                });
+        List<String> others = counts.entrySet().stream()
+                .map(entry -> entry.getValue() > 1 ? entry.getKey() + " x" + entry.getValue() : entry.getKey())
+                .collect(Collectors.toList());
+        if (lampCount[0] > 0) {
+            String rest = others.isEmpty() ? "" : " Other items taking space: " + joinList(others) + ".";
+            return STOPPED + "your inventory is full of Antique lamps (" + lampCount[0] + "). Rub or bank them, then start again." + rest;
+        }
+        return STOPPED + "your inventory has no free slots for Uncleaned finds. Items taking space: " + joinList(others) + ". Bank some of them (keep your rock pick, trowel and specimen brush) and start again.";
+    }
+
+    static String joinList(List<String> items) {
+        if (items.size() <= 1) return String.join("", items);
+        return String.join(", ", items.subList(0, items.size() - 1)) + " and " + items.get(items.size() - 1);
     }
 
     private static String itOrThem(List<String> items) {
@@ -254,8 +280,7 @@ public class VarrockCleanerScript extends Script {
         if (!Rs2Inventory.dropAllExcept(item -> keepsItem(item.getId(), item.getName(), startingItemIds))) return;
         sleepUntil(() -> !Rs2Inventory.isFull(), 1800);
         if (Rs2Inventory.isFull()) {
-            List<String> kept = Rs2Inventory.items().map(Rs2ItemModel::getName).distinct().collect(Collectors.toList());
-            stopWithReason(fullInventoryReason(kept));
+            stopWithReason(fullInventoryReason(Rs2Inventory.items()));
             return;
         }
         currentState = State.TAKE_UNCLEANED;
