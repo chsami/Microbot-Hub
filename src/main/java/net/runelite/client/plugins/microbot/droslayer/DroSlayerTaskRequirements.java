@@ -44,7 +44,7 @@ public final class DroSlayerTaskRequirements {
         }
     }
 
-    public static final String TROLLHEIM_ACCESS_LABEL = "Climbing boots or Trollheim teleport (tablet or runes) to reach God Wars";
+    public static final String TROLLHEIM_ACCESS_LABEL = "Climbing boots (or a Trollheim teleport tablet) to reach God Wars";
 
     public static boolean requiresTrollheimAccess(String locationName) {
         String location = normalize(locationName);

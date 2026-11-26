@@ -6,6 +6,8 @@ import java.util.Arrays;
 import java.util.List;
 import net.runelite.api.Quest;
 import net.runelite.api.QuestState;
+import net.runelite.api.gameval.ItemID;
+import net.runelite.client.plugins.microbot.droefficientwalker.TravelEquipment;
 import net.runelite.client.plugins.microbot.util.equipment.Rs2Equipment;
 import net.runelite.client.plugins.microbot.util.inventory.Rs2Inventory;
 import net.runelite.client.plugins.microbot.util.magic.Rs2Magic;
@@ -68,10 +70,13 @@ public class DroSlayerTrollheimAccessTest {
              var magic = mockStatic(Rs2Magic.class)) {
             assertEquals(false, satisfied.invoke(script, access));
 
-            equipment.when(() -> Rs2Equipment.isWearing("Climbing boots", true)).thenReturn(false);
-            equipment.when(() -> Rs2Equipment.isWearing("Climbing boots", false)).thenReturn(true);
+            equipment.when(() -> Rs2Equipment.isWearing(any(int[].class))).thenAnswer(wearing(ItemID.CLIMBING_BOOTS_G));
             assertEquals(true, satisfied.invoke(script, access));
-            equipment.when(() -> Rs2Equipment.isWearing("Climbing boots", false)).thenReturn(false);
+            equipment.when(() -> Rs2Equipment.isWearing(any(int[].class))).thenAnswer(wearing(ItemID.DEATH_CLIMBINGBOOTS));
+            assertEquals(true, satisfied.invoke(script, access));
+            equipment.when(() -> Rs2Equipment.isWearing(any(int[].class))).thenAnswer(wearing(ItemID.LEATHER_BOOTS));
+            assertEquals(false, satisfied.invoke(script, access));
+            equipment.when(() -> Rs2Equipment.isWearing(any(int[].class))).thenReturn(false);
 
             inventory.when(() -> Rs2Inventory.itemQuantity("Trollheim teleport", false)).thenReturn(1);
             assertEquals(true, satisfied.invoke(script, access));
@@ -83,6 +88,48 @@ public class DroSlayerTrollheimAccessTest {
             player.when(() -> Rs2Player.getQuestState(Quest.EADGARS_RUSE)).thenReturn(QuestState.FINISHED);
             assertEquals(true, satisfied.invoke(script, access));
         }
+    }
+
+    @Test public void efficientWalkerAcceptsTheSameClimbingBootsDroSlayerCountsAsAccess() throws Exception {
+        DroSlayerScript script = script(DroSlayerMaster.DURADEL);
+        DroSlayerTaskRequirements.Requirement access = DroSlayerTaskRequirements.trollheimAccessRequirement();
+        Method satisfied = DroSlayerScript.class.getDeclaredMethod("isTaskRequirementSatisfied",
+                DroSlayerTaskRequirements.Requirement.class);
+        satisfied.setAccessible(true);
+        List<Class<?>> catalogs = List.of(
+                Class.forName("net.runelite.client.plugins.microbot.droefficientwalker.TransportCatalog"),
+                Class.forName("net.runelite.client.plugins.microbot.droefficientwalker.engine.TransportCatalog"));
+        for (int boots : new int[]{ItemID.DEATH_CLIMBINGBOOTS, ItemID.CLIMBING_BOOTS_G, ItemID.LEATHER_BOOTS}) {
+            try (var equipment = mockStatic(Rs2Equipment.class);
+                 var travel = mockStatic(TravelEquipment.class);
+                 var inventory = mockStatic(Rs2Inventory.class);
+                 var player = mockStatic(Rs2Player.class);
+                 var magic = mockStatic(Rs2Magic.class)) {
+                equipment.when(() -> Rs2Equipment.isWearing(any(int[].class))).thenAnswer(wearing(boots));
+                travel.when(() -> TravelEquipment.isWearing(any(int[].class))).thenAnswer(wearing(boots));
+                inventory.when(() -> Rs2Inventory.hasItem(any(int[].class))).thenAnswer(wearing(boots));
+                inventory.when(() -> Rs2Inventory.wield(any(int[].class))).thenAnswer(wearing(boots));
+                boolean slayerAccepts = (boolean) satisfied.invoke(script, access);
+                assertEquals(boots != ItemID.LEATHER_BOOTS, slayerAccepts, "boots " + boots);
+                for (Class<?> catalog : catalogs) {
+                    String name = catalog.getName() + " boots " + boots;
+                    assertEquals(slayerAccepts, staticCall(catalog, "hasEquippedSpecialItemRequirement",
+                            new Class<?>[]{String.class, int.class}, "CLIMBING_BOOTS", 1), name);
+                    assertEquals(slayerAccepts, staticCall(catalog, "hasInventoryEquipmentRequirement",
+                            new Class<?>[]{String.class}, "CLIMBING_BOOTS"), name);
+                    assertEquals(slayerAccepts, staticCall(catalog, "equipRequirement",
+                            new Class<?>[]{String.class}, "CLIMBING_BOOTS"), name);
+                }
+            }
+        }
+    }
+
+    private static org.mockito.stubbing.Answer<Boolean> wearing(int id) {
+        return invocation -> Arrays.stream((int[]) invocation.getRawArguments()[0]).anyMatch(value -> value == id);
+    }
+
+    private static Object staticCall(Class<?> type, String name, Class<?>[] parameters, Object... args) throws Exception {
+        Method m = type.getDeclaredMethod(name, parameters); m.setAccessible(true); return m.invoke(null, args);
     }
 
     private static long accessCount(List<DroSlayerTaskRequirements.Requirement> requirements) {
