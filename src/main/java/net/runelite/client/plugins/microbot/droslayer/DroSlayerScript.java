@@ -3614,6 +3614,9 @@ public class DroSlayerScript extends Script {
             bankRequirements.add(DroSlayerTaskRequirements.Requirement.inventory(
                     "Brimhaven travel tablet", "Brimhaven teleport", 1, "Brimhaven teleport"));
         }
+        if (DroSlayerTaskRequirements.requiresTrollheimAccess(taskLocationName)) {
+            bankRequirements.add(DroSlayerTaskRequirements.trollheimAccessRequirement());
+        }
         return bankRequirements;
     }
 
@@ -3850,6 +3853,9 @@ public class DroSlayerScript extends Script {
                 && (Rs2Equipment.isWearing("Bruma torch", false)
                     || Rs2Equipment.isWearing("Kandarin headgear", false))) return true;
 
+        if (DroSlayerTaskRequirements.TROLLHEIM_ACCESS_LABEL.equals(requirement.getLabel())
+                && (Rs2Equipment.isWearing("Climbing boots", true) || canCastTrollheimTeleport())) return true;
+
         // Kourend & Kebos Elite permanently removes Karuulm's protective-boot requirement.
         if (requirement.getLabel() != null
                 && requirement.getLabel().toLowerCase().contains("karuulm")
@@ -3881,6 +3887,11 @@ public class DroSlayerScript extends Script {
             }
         }
         return false;
+    }
+
+    private static boolean canCastTrollheimTeleport() {
+        return Rs2Player.getQuestState(net.runelite.api.Quest.EADGARS_RUSE) == net.runelite.api.QuestState.FINISHED
+                && Rs2Magic.canCast(net.runelite.client.plugins.microbot.util.magic.Rs2Spells.TROLLHEIM_TELEPORT);
     }
 
     private String findBankItemForRequirement(DroSlayerTaskRequirements.Requirement requirement) {

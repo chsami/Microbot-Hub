@@ -44,6 +44,18 @@ public final class DroSlayerTaskRequirements {
         }
     }
 
+    public static final String TROLLHEIM_ACCESS_LABEL = "Climbing boots or Trollheim teleport for God Wars";
+
+    public static boolean requiresTrollheimAccess(String locationName) {
+        String location = normalize(locationName);
+        return location.contains("god wars") && !location.contains("wilderness");
+    }
+
+    public static Requirement trollheimAccessRequirement() {
+        return Requirement.inventory(TROLLHEIM_ACCESS_LABEL, "Climbing boots", 1,
+                "Climbing boots", "Trollheim teleport");
+    }
+
     public static List<Requirement> forTask(String taskName, String locationName) {
         return forTask(taskName, locationName, false, false, false);
     }
