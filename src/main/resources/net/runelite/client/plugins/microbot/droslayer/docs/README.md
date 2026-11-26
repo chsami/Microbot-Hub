@@ -35,6 +35,7 @@ With **Auto Travel** off, walk to the task yourself. The script starts fighting 
 
 - **Tasks:** asks the master for a task, and can skip or block tasks from your lists once you have the points you set.
 - **Travel:** [Dro] Efficient Walker plans routes with teleports, fairy rings, spirit trees and other transports. AIO Slayer handles the scripted entrances to Slayer dungeons.
+- **God Wars:** the walk to the God Wars Dungeon crosses the Death Plateau rocks, which need Climbing boots. Unless you already wear Climbing boots, carry a Trollheim teleport tablet or can cast Trollheim Teleport, the script takes Climbing boots from the bank, and stops if there are none. If you rely on the tablet or the spell, keep teleports enabled in [Dro] Efficient Walker, or bring Climbing boots.
 - **Combat:** attacks task monsters within the attack radius and prioritises superiors. It eats and drinks at your thresholds, uses protection and offensive prayers, dodges area attacks and can hop when crashed.
 - **Cannon:** sets up and refills a dwarf multicannon on the task you allow, and can buy cannonballs at the Grand Exchange.
 - **Banking and POH:** banks for food, potions and cannonballs, and can restore at your house pool before or after tasks.

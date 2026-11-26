@@ -68,9 +68,10 @@ public class DroSlayerTrollheimAccessTest {
              var magic = mockStatic(Rs2Magic.class)) {
             assertEquals(false, satisfied.invoke(script, access));
 
-            equipment.when(() -> Rs2Equipment.isWearing("Climbing boots", true)).thenReturn(true);
-            assertEquals(true, satisfied.invoke(script, access));
             equipment.when(() -> Rs2Equipment.isWearing("Climbing boots", true)).thenReturn(false);
+            equipment.when(() -> Rs2Equipment.isWearing("Climbing boots", false)).thenReturn(true);
+            assertEquals(true, satisfied.invoke(script, access));
+            equipment.when(() -> Rs2Equipment.isWearing("Climbing boots", false)).thenReturn(false);
 
             inventory.when(() -> Rs2Inventory.itemQuantity("Trollheim teleport", false)).thenReturn(1);
             assertEquals(true, satisfied.invoke(script, access));

@@ -3854,7 +3854,7 @@ public class DroSlayerScript extends Script {
                     || Rs2Equipment.isWearing("Kandarin headgear", false))) return true;
 
         if (DroSlayerTaskRequirements.TROLLHEIM_ACCESS_LABEL.equals(requirement.getLabel())
-                && (Rs2Equipment.isWearing("Climbing boots", true) || canCastTrollheimTeleport())) return true;
+                && (Rs2Equipment.isWearing("Climbing boots", false) || canCastTrollheimTeleport())) return true;
 
         // Kourend & Kebos Elite permanently removes Karuulm's protective-boot requirement.
         if (requirement.getLabel() != null
