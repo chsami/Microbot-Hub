@@ -17,10 +17,11 @@ import java.util.Set;
 import java.util.concurrent.TimeUnit;
 import java.util.function.Predicate;
 import java.util.stream.Collectors;
+import java.util.stream.Stream;
 
 public class VarrockCleanerScript extends Script {
 
-    private enum State {
+    enum State {
         TAKE_UNCLEANED,
         CLEAN_FIND,
         STORAGE_CRATE,
@@ -30,7 +31,10 @@ public class VarrockCleanerScript extends Script {
     static final String[] KIT_WORN = {"Leather gloves", "Leather boots"};
     static final String[] KIT_CARRIED = {"Rock pick", "Trowel", "Specimen brush"};
     static final int MAX_CRATE_ATTEMPTS = 3;
+    private static final String STOPPED = "Museum Cleaner stopped: ";
+    private static final String KIT_HINT = "Wear leather gloves and boots, carry a rock pick, trowel and specimen brush from the Tools rack, then start again.";
     private static final String KIT_REFUSED_TEXT = "full archaeology kit";
+    private static final String UNCLEANED_FIND = "Uncleaned find";
     private static final String ANTIQUE_LAMP = "Antique lamp";
     private static final String[] RARE_ITEMS = {
             "Old symbol",
@@ -43,8 +47,28 @@ public class VarrockCleanerScript extends Script {
             "Old chipped vase",
             "Arrowheads"
     };
+    private static final String[] CLEANING_JUNK = {
+            "Bones",
+            "Big bones",
+            "Bowl",
+            "Pot",
+            "Broken arrow",
+            "Broken glass",
+            "Iron dagger",
+            "Iron arrowtips",
+            "Iron bolts",
+            "Iron knife",
+            "Bronze limbs",
+            "Uncut jade",
+            "Uncut opal",
+            "Tin ore",
+            "Copper ore",
+            "Iron ore",
+            "Mithril ore",
+            "Coal"
+    };
 
-    private State currentState = State.TAKE_UNCLEANED;
+    State currentState = State.TAKE_UNCLEANED;
     private volatile boolean kitRefused;
     private int crateAttempts;
     private Set<Integer> startingItemIds;
@@ -61,7 +85,7 @@ public class VarrockCleanerScript extends Script {
                 if (!Microbot.isLoggedIn() || !super.run()) return;
 
                 if (startingItemIds == null) {
-                    startingItemIds = Rs2Inventory.items().map(Rs2ItemModel::getId).collect(Collectors.toSet());
+                    startingItemIds = broughtItemIds(Rs2Inventory.items());
                 }
 
                 switch (currentState) {
@@ -97,43 +121,78 @@ public class VarrockCleanerScript extends Script {
         return message.toLowerCase().contains(KIT_REFUSED_TEXT);
     }
 
-    static List<String> missingKit(Predicate<String> isWorn, Predicate<String> isCarried) {
+    static String kitProblem(Predicate<String> isWorn, Predicate<String> isCarried) {
+        List<String> notWorn = new ArrayList<>();
         List<String> missing = new ArrayList<>();
+        boolean missingWorn = false;
         for (String item : KIT_WORN) {
-            if (!isWorn.test(item)) missing.add(item);
+            if (isWorn.test(item)) continue;
+            if (isCarried.test(item)) {
+                notWorn.add(item);
+            } else {
+                missing.add(item);
+                missingWorn = true;
+            }
         }
         for (String item : KIT_CARRIED) {
             if (!isCarried.test(item)) missing.add(item);
         }
-        return missing;
+        if (missing.isEmpty() && notWorn.isEmpty()) return null;
+        if (missing.isEmpty()) {
+            return STOPPED + "you are not wearing " + String.join(", ", notWorn) + ". Equip " + itOrThem(notWorn) + " and start again.";
+        }
+        if (notWorn.isEmpty() && !missingWorn) {
+            return STOPPED + "missing " + String.join(", ", missing) + ". Take " + itOrThem(missing) + " from the Tools rack and start again.";
+        }
+        String notWearing = notWorn.isEmpty() ? "" : ", and you are not wearing " + String.join(", ", notWorn);
+        return STOPPED + "missing " + String.join(", ", missing) + notWearing + ". " + KIT_HINT;
     }
 
-    static String missingKitReason(List<String> missing) {
-        return "Museum Cleaner stopped: missing " + String.join(", ", missing)
-                + ". Wear leather gloves and boots and carry a rock pick, trowel and specimen brush (Take them from the Tools rack).";
+    static String kitRefusedReason() {
+        return STOPPED + "the game needs a full archaeology kit to clean finds. " + KIT_HINT;
+    }
+
+    static String crateFailedReason(List<String> finds) {
+        return STOPPED + "could not add your finds (" + String.join(", ", finds) + ") to the Storage crate. Add them yourself with Add finds on the crate, then start again.";
+    }
+
+    static String fullInventoryReason(List<String> kept) {
+        return STOPPED + "your inventory has no free slots for Uncleaned finds. Kept items: " + String.join(", ", kept) + ". Bank or drop some of them and start again.";
+    }
+
+    private static String itOrThem(List<String> items) {
+        return items.size() == 1 ? "it" : "them";
+    }
+
+    private static boolean nameIn(String name, String[] names) {
+        if (name == null) return false;
+        for (String candidate : names) {
+            if (name.equalsIgnoreCase(candidate)) return true;
+        }
+        return false;
+    }
+
+    static boolean isMuseumItem(String name) {
+        return UNCLEANED_FIND.equalsIgnoreCase(name) || nameIn(name, RARE_ITEMS) || nameIn(name, CLEANING_JUNK);
+    }
+
+    static Set<Integer> broughtItemIds(Stream<Rs2ItemModel> items) {
+        return items.filter(item -> !isMuseumItem(item.getName())).map(Rs2ItemModel::getId).collect(Collectors.toSet());
     }
 
     static boolean keepsItem(int id, String name, Set<Integer> startingItemIds) {
         if (startingItemIds != null && startingItemIds.contains(id)) return true;
-        if (name == null) return false;
-        if (name.equalsIgnoreCase(ANTIQUE_LAMP)) return true;
-        for (String item : KIT_CARRIED) {
-            if (name.equalsIgnoreCase(item)) return true;
-        }
-        for (String item : KIT_WORN) {
-            if (name.equalsIgnoreCase(item)) return true;
-        }
-        return false;
+        return ANTIQUE_LAMP.equalsIgnoreCase(name) || nameIn(name, KIT_CARRIED) || nameIn(name, KIT_WORN);
     }
 
     private boolean hasFullKit() {
-        List<String> missing = missingKit(name -> Rs2Equipment.isWearing(name, true), name -> Rs2Inventory.contains(name));
-        if (missing.isEmpty()) return true;
-        stopWithReason(missingKitReason(missing));
+        String problem = kitProblem(name -> Rs2Equipment.isWearing(name, true), name -> Rs2Inventory.contains(name));
+        if (problem == null) return true;
+        stopWithReason(problem);
         return false;
     }
 
-    private void takeUncleanedFinds() {
+    void takeUncleanedFinds() {
         if (!hasFullKit()) return;
         if (Rs2Inventory.isFull()) {
             currentState = State.CLEAN_FIND;
@@ -147,20 +206,20 @@ public class VarrockCleanerScript extends Script {
         }
     }
 
-    private void cleanFinds() {
+    void cleanFinds() {
         if (!hasFullKit()) return;
-        if (!Rs2Inventory.contains("Uncleaned find")) {
+        if (!Rs2Inventory.contains(UNCLEANED_FIND)) {
             currentState = State.STORAGE_CRATE;
             return;
         }
         kitRefused = false;
         if (Microbot.getRs2TileObjectCache().query().interact(ObjectID.SPECIMEN_TABLE_24556, "Clean")) {
-            sleepUntil(() -> kitRefused || !Rs2Inventory.contains("Uncleaned find"), 30000);
+            sleepUntil(() -> kitRefused || !Rs2Inventory.contains(UNCLEANED_FIND), 30000);
             if (kitRefused) {
-                stopWithReason("Museum Cleaner stopped: the game needs a full archaeology kit to clean finds. Wear leather gloves and boots and carry a rock pick, trowel and specimen brush (Take them from the Tools rack).");
+                stopWithReason(kitRefusedReason());
                 return;
             }
-            if (!Rs2Inventory.contains("Uncleaned find")) {
+            if (!Rs2Inventory.contains(UNCLEANED_FIND)) {
                 currentState = State.STORAGE_CRATE;
             }
         }
@@ -170,14 +229,15 @@ public class VarrockCleanerScript extends Script {
         return Rs2Inventory.contains(RARE_ITEMS);
     }
 
-    private void storeFindsInCrate() {
+    void storeFindsInCrate() {
         if (!hasRareItems()) {
             crateAttempts = 0;
             currentState = State.DROP_ITEMS;
             return;
         }
         if (crateAttempts >= MAX_CRATE_ATTEMPTS) {
-            stopWithReason("Museum Cleaner stopped: could not add finds to the Storage crate after " + MAX_CRATE_ATTEMPTS + " tries.");
+            List<String> finds = Rs2Inventory.items().map(Rs2ItemModel::getName).filter(name -> nameIn(name, RARE_ITEMS)).distinct().collect(Collectors.toList());
+            stopWithReason(crateFailedReason(finds));
             return;
         }
         crateAttempts++;
@@ -190,14 +250,15 @@ public class VarrockCleanerScript extends Script {
         }
     }
 
-    private void dropUnwantedItems() {
-        if (Rs2Inventory.dropAllExcept(item -> keepsItem(item.getId(), item.getName(), startingItemIds))) {
-            if (Rs2Inventory.isFull()) {
-                stopWithReason("Museum Cleaner stopped: the inventory is full of items you brought. Free some slots for Uncleaned finds.");
-                return;
-            }
-            currentState = State.TAKE_UNCLEANED;
+    void dropUnwantedItems() {
+        if (!Rs2Inventory.dropAllExcept(item -> keepsItem(item.getId(), item.getName(), startingItemIds))) return;
+        sleepUntil(() -> !Rs2Inventory.isFull(), 1800);
+        if (Rs2Inventory.isFull()) {
+            List<String> kept = Rs2Inventory.items().map(Rs2ItemModel::getName).distinct().collect(Collectors.toList());
+            stopWithReason(fullInventoryReason(kept));
+            return;
         }
+        currentState = State.TAKE_UNCLEANED;
     }
 
     private void stopWithReason(String reason) {

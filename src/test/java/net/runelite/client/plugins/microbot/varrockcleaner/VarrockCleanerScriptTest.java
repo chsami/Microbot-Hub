@@ -1,16 +1,35 @@
 package net.runelite.client.plugins.microbot.varrockcleaner;
 
 import net.runelite.api.ChatMessageType;
+import net.runelite.api.Client;
+import net.runelite.api.ObjectID;
+import net.runelite.client.plugins.microbot.Microbot;
+import net.runelite.client.plugins.microbot.api.tileobject.Rs2TileObjectCache;
+import net.runelite.client.plugins.microbot.util.equipment.Rs2Equipment;
+import net.runelite.client.plugins.microbot.util.inventory.Rs2Inventory;
+import net.runelite.client.plugins.microbot.util.inventory.Rs2ItemModel;
 import org.junit.jupiter.api.Test;
+import org.mockito.MockedStatic;
 
 import java.util.Arrays;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
+import java.util.function.Predicate;
+import java.util.stream.Stream;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.RETURNS_DEEP_STUBS;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.mockStatic;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.when;
 
 class VarrockCleanerScriptTest {
 
@@ -21,27 +40,34 @@ class VarrockCleanerScriptTest {
         Set<String> worn = new HashSet<>(Arrays.asList("Leather gloves", "Leather boots"));
         Set<String> carried = new HashSet<>(Arrays.asList("Trowel", "Specimen brush", "Antique lamp"));
 
-        List<String> missing = VarrockCleanerScript.missingKit(worn::contains, carried::contains);
-
-        assertEquals(List.of("Rock pick"), missing);
-        assertTrue(VarrockCleanerScript.missingKitReason(missing).contains("Rock pick"));
+        assertEquals("Museum Cleaner stopped: missing Rock pick. Take it from the Tools rack and start again.",
+                VarrockCleanerScript.kitProblem(worn::contains, carried::contains));
     }
 
     @Test
-    void fullKitHasNothingMissing() {
+    void fullKitHasNoProblem() {
         Set<String> worn = new HashSet<>(Arrays.asList("Leather gloves", "Leather boots"));
         Set<String> carried = new HashSet<>(Arrays.asList("Rock pick", "Trowel", "Specimen brush"));
 
-        assertTrue(VarrockCleanerScript.missingKit(worn::contains, carried::contains).isEmpty());
+        assertNull(VarrockCleanerScript.kitProblem(worn::contains, carried::contains));
     }
 
     @Test
-    void unwornGlovesAndBootsAreReported() {
+    void carriedGlovesAndBootsAreReportedAsNotWorn() {
         Set<String> carried = new HashSet<>(Arrays.asList("Rock pick", "Trowel", "Specimen brush", "Leather gloves", "Leather boots"));
 
-        List<String> missing = VarrockCleanerScript.missingKit(name -> false, carried::contains);
+        assertEquals("Museum Cleaner stopped: you are not wearing Leather gloves, Leather boots. Equip them and start again.",
+                VarrockCleanerScript.kitProblem(name -> false, carried::contains));
+    }
 
-        assertEquals(List.of("Leather gloves", "Leather boots"), missing);
+    @Test
+    void missingAndNotWornItemsAreBothNamed() {
+        Set<String> carried = new HashSet<>(Arrays.asList("Trowel", "Specimen brush", "Leather gloves"));
+
+        String reason = VarrockCleanerScript.kitProblem(name -> false, carried::contains);
+
+        assertTrue(reason.startsWith("Museum Cleaner stopped: missing Leather boots, Rock pick, and you are not wearing Leather gloves."));
+        assertTrue(reason.endsWith(VarrockCleanerScript.kitRefusedReason().substring(VarrockCleanerScript.kitRefusedReason().indexOf("Wear"))));
     }
 
     @Test
@@ -72,8 +98,134 @@ class VarrockCleanerScriptTest {
     }
 
     @Test
-    void cleanedJunkIsDroppedWithoutSnapshot() {
-        assertFalse(VarrockCleanerScript.keepsItem(526, "Bones", null));
-        assertTrue(VarrockCleanerScript.keepsItem(676, "Trowel", null));
+    void cleaningResultsInTheBagAtStartAreNotTreatedAsBrought() {
+        Set<Integer> brought = VarrockCleanerScript.broughtItemIds(Stream.of(
+                item(1381, "Staff of air"),
+                item(2347, "Hammer"),
+                item(1275, "Rune pickaxe"),
+                item(526, "Bones"),
+                item(1469, "Broken glass"),
+                item(1203, "Iron dagger"),
+                item(440, "Iron ore"),
+                item(11175, "Uncleaned find"),
+                item(11179, "Old coin")));
+
+        assertEquals(new HashSet<>(Arrays.asList(1381, 2347, 1275)), brought);
+        assertFalse(VarrockCleanerScript.keepsItem(526, "Bones", brought));
+        assertTrue(VarrockCleanerScript.keepsItem(1275, "Rune pickaxe", brought));
+    }
+
+    @Test
+    void cleanStopsWhenTheGameRefusesTheKit() {
+        VarrockCleanerScript script = new VarrockCleanerScript();
+        script.currentState = VarrockCleanerScript.State.CLEAN_FIND;
+        Rs2TileObjectCache cache = mock(Rs2TileObjectCache.class, RETURNS_DEEP_STUBS);
+        when(cache.query().interact(ObjectID.SPECIMEN_TABLE_24556, "Clean")).thenAnswer(i -> {
+            script.onKitRefused();
+            return true;
+        });
+        try (MockedStatic<Microbot> micro = mockMicrobot(cache);
+             MockedStatic<Rs2Equipment> equipment = mockStatic(Rs2Equipment.class);
+             MockedStatic<Rs2Inventory> inventory = mockStatic(Rs2Inventory.class)) {
+            equipment.when(() -> Rs2Equipment.isWearing(anyString(), eq(true))).thenReturn(true);
+            stubContains(inventory, name -> true);
+
+            script.cleanFinds();
+
+            micro.verify(() -> Microbot.stopPlugin(VarrockCleanerPlugin.class));
+            micro.verify(() -> Microbot.showMessage(VarrockCleanerScript.kitRefusedReason()));
+            assertEquals(VarrockCleanerScript.State.CLEAN_FIND, script.currentState);
+        }
+    }
+
+    @Test
+    void cleanWithNoFindsMovesToTheCrate() {
+        VarrockCleanerScript script = new VarrockCleanerScript();
+        script.currentState = VarrockCleanerScript.State.CLEAN_FIND;
+        try (MockedStatic<Microbot> micro = mockMicrobot(mock(Rs2TileObjectCache.class, RETURNS_DEEP_STUBS));
+             MockedStatic<Rs2Equipment> equipment = mockStatic(Rs2Equipment.class);
+             MockedStatic<Rs2Inventory> inventory = mockStatic(Rs2Inventory.class)) {
+            equipment.when(() -> Rs2Equipment.isWearing(anyString(), eq(true))).thenReturn(true);
+            stubContains(inventory, name -> !name.equals("Uncleaned find"));
+
+            script.cleanFinds();
+
+            assertEquals(VarrockCleanerScript.State.STORAGE_CRATE, script.currentState);
+            micro.verify(() -> Microbot.stopPlugin(VarrockCleanerPlugin.class), never());
+        }
+    }
+
+    @Test
+    void crateStopsAfterThreeFailedTriesAndNamesTheFinds() {
+        VarrockCleanerScript script = new VarrockCleanerScript();
+        script.currentState = VarrockCleanerScript.State.STORAGE_CRATE;
+        try (MockedStatic<Microbot> micro = mockMicrobot(mock(Rs2TileObjectCache.class, RETURNS_DEEP_STUBS));
+             MockedStatic<Rs2Inventory> inventory = mockStatic(Rs2Inventory.class)) {
+            stubContains(inventory, name -> true);
+            inventory.when(Rs2Inventory::items).thenAnswer(i -> Stream.of(item(11179, "Old coin"), item(11185, "Pottery"), item(11179, "Old coin"), item(526, "Bones")));
+
+            for (int i = 0; i < VarrockCleanerScript.MAX_CRATE_ATTEMPTS; i++) {
+                script.storeFindsInCrate();
+            }
+            micro.verify(() -> Microbot.stopPlugin(VarrockCleanerPlugin.class), never());
+
+            script.storeFindsInCrate();
+
+            micro.verify(() -> Microbot.stopPlugin(VarrockCleanerPlugin.class));
+            micro.verify(() -> Microbot.showMessage(VarrockCleanerScript.crateFailedReason(List.of("Old coin", "Pottery"))));
+        }
+    }
+
+    @Test
+    void dropWaitsForTheInventoryToUpdateBeforeStopping() {
+        VarrockCleanerScript script = new VarrockCleanerScript();
+        script.currentState = VarrockCleanerScript.State.DROP_ITEMS;
+        try (MockedStatic<Microbot> micro = mockMicrobot(mock(Rs2TileObjectCache.class, RETURNS_DEEP_STUBS));
+             MockedStatic<Rs2Inventory> inventory = mockStatic(Rs2Inventory.class)) {
+            inventory.when(() -> Rs2Inventory.dropAllExcept(any(Predicate.class))).thenReturn(true);
+            inventory.when(Rs2Inventory::isFull).thenReturn(true, true, false);
+
+            script.dropUnwantedItems();
+
+            assertEquals(VarrockCleanerScript.State.TAKE_UNCLEANED, script.currentState);
+            micro.verify(() -> Microbot.stopPlugin(VarrockCleanerPlugin.class), never());
+        }
+    }
+
+    @Test
+    void dropStopsAndNamesKeptItemsWhenTheBagStaysFull() {
+        VarrockCleanerScript script = new VarrockCleanerScript();
+        script.currentState = VarrockCleanerScript.State.DROP_ITEMS;
+        try (MockedStatic<Microbot> micro = mockMicrobot(mock(Rs2TileObjectCache.class, RETURNS_DEEP_STUBS));
+             MockedStatic<Rs2Inventory> inventory = mockStatic(Rs2Inventory.class)) {
+            inventory.when(() -> Rs2Inventory.dropAllExcept(any(Predicate.class))).thenReturn(true);
+            inventory.when(Rs2Inventory::isFull).thenReturn(true);
+            inventory.when(Rs2Inventory::items).thenAnswer(i -> Stream.of(item(1381, "Staff of air"), item(2347, "Hammer"), item(2347, "Hammer")));
+
+            script.dropUnwantedItems();
+
+            micro.verify(() -> Microbot.stopPlugin(VarrockCleanerPlugin.class));
+            micro.verify(() -> Microbot.showMessage("Museum Cleaner stopped: your inventory has no free slots for Uncleaned finds. Kept items: Staff of air, Hammer. Bank or drop some of them and start again."));
+        }
+    }
+
+    private static MockedStatic<Microbot> mockMicrobot(Rs2TileObjectCache cache) {
+        MockedStatic<Microbot> micro = mockStatic(Microbot.class);
+        Client client = mock(Client.class);
+        micro.when(Microbot::getClient).thenReturn(client);
+        micro.when(Microbot::getRs2TileObjectCache).thenReturn(cache);
+        return micro;
+    }
+
+    private static void stubContains(MockedStatic<Rs2Inventory> inventory, Predicate<String> held) {
+        inventory.when(() -> Rs2Inventory.contains(any(String[].class))).thenAnswer(i ->
+                Arrays.stream((String[]) i.getRawArguments()[0]).anyMatch(held));
+    }
+
+    private static Rs2ItemModel item(int id, String name) {
+        Rs2ItemModel item = mock(Rs2ItemModel.class);
+        when(item.getId()).thenReturn(id);
+        when(item.getName()).thenReturn(name);
+        return item;
     }
 }
