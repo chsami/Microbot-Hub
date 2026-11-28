@@ -272,7 +272,7 @@
             "money making",
             "skilling"
         ],
-        "version": "1.10.40",
+        "version": "1.10.42",
         "minClientVersion": "2.6.59",
         "authors": [
             "Mocrosoft"
@@ -281,8 +281,8 @@
         "cardUrl": "https://chsami.github.io/Microbot-Hub/AutoFarmerPlugin/assets/card.jpg",
         "disable": false,
         "addedAt": "2026-11-21T21:37:40Z",
-        "sha256": "afe2f9876e3b6c4dd21175caea901a784b7b6d1cac9b7c173b479f9084ae38dd",
-        "url": "https://github.com/chsami/Microbot-Hub/releases/download/latest-release/autofarmerplugin-1.10.40.jar"
+        "sha256": "f77150de99b43987f9057c547fb7a881287d18483567e7ad5f2f9a8657eba1af",
+        "url": "https://github.com/chsami/Microbot-Hub/releases/download/latest-release/autofarmerplugin-1.10.42.jar"
     },
     {
         "internalName": "FourtifysBarrowsPlugin",
@@ -2613,7 +2613,7 @@
             "microbot",
             "skilling"
         ],
-        "version": "1.1.8",
+        "version": "1.1.9",
         "minClientVersion": "2.6.43",
         "authors": [
             "George"
@@ -2622,8 +2622,8 @@
         "cardUrl": "https://chsami.github.io/Microbot-Hub/AutoCookingPlugin/assets/card.jpg",
         "disable": false,
         "addedAt": "2025-09-13T21:26:13Z",
-        "sha256": "655d4810f66856436c35671c93ed6a80f34f8d72418947607bd233cd3edc5629",
-        "url": "https://github.com/chsami/Microbot-Hub/releases/download/latest-release/autocookingplugin-1.1.8.jar"
+        "sha256": "fc906a5a4e21e38059e69c80e4d1e7b68b39373f72d742fb0d4dc708352808db",
+        "url": "https://github.com/chsami/Microbot-Hub/releases/download/latest-release/autocookingplugin-1.1.9.jar"
     },
     {
         "internalName": "MoonsOfPerilPlugin",
@@ -2871,7 +2871,7 @@
             "pathfinding",
             "microbot"
         ],
-        "version": "1.12.73",
+        "version": "1.12.74",
         "minClientVersion": "2.6.55",
         "authors": [
             "droplugins"
@@ -2880,8 +2880,8 @@
         "cardUrl": "https://chsami.github.io/Microbot-Hub/EfficientWalkerPlugin/assets/card.png",
         "disable": false,
         "addedAt": "2026-11-14T21:25:20Z",
-        "sha256": "17309f41d696d5bfa01ecdd9daeb3a7143c40df8331d5c7f0b843ff16f526371",
-        "url": "https://github.com/chsami/Microbot-Hub/releases/download/latest-release/efficientwalkerplugin-1.12.73.jar"
+        "sha256": "e4d56adb36124a749feef79c59602e9d2e584098cc27a749f58690cfbd1cf008",
+        "url": "https://github.com/chsami/Microbot-Hub/releases/download/latest-release/efficientwalkerplugin-1.12.74.jar"
     },
     {
         "internalName": "GiantSeaweedFarmerPlugin",
@@ -4006,7 +4006,7 @@
             "solver",
             "automation"
         ],
-        "version": "1.0.12",
+        "version": "1.0.13",
         "minClientVersion": "2.0.7",
         "authors": [
             "unknown"
@@ -4015,8 +4015,8 @@
         "cardUrl": "https://chsami.github.io/Microbot-Hub/ClueSolverPlugin/assets/card.png",
         "disable": false,
         "addedAt": "2025-09-13T21:26:13Z",
-        "sha256": "c9b09d419f4cc4d5b4675cb901127244283795818c3fea0d5ba47fbddace53ab",
-        "url": "https://github.com/chsami/Microbot-Hub/releases/download/latest-release/cluesolverplugin-1.0.12.jar"
+        "sha256": "565496c46a6913347640c0a74fe286d92623ed2d56356c34ecaa7552edb0fd86",
+        "url": "https://github.com/chsami/Microbot-Hub/releases/download/latest-release/cluesolverplugin-1.0.13.jar"
     },
     {
         "internalName": "DroSlayerPlugin",
