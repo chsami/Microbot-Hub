@@ -24,6 +24,7 @@ import java.util.concurrent.Callable;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.atomic.AtomicReference;
 
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -35,6 +36,7 @@ import static org.mockito.Mockito.when;
 class CrypticClueTaskTest {
 
     private static final WorldPoint LOCATION = new WorldPoint(3285, 3934, 0);
+    private static final WorldPoint FAR_LOCATION = new WorldPoint(3200, 3200, 0);
 
     private final AtomicBoolean onClientThread = new AtomicBoolean(false);
     private MockedStatic<Microbot> microbot;
@@ -97,6 +99,50 @@ class CrypticClueTaskTest {
         task.onGameTick(new GameTick());
         assertTrue(result.isDone());
         assertTrue(result.join());
+    }
+
+    @Test
+    void locationMissingForTenTicksFailsTheTask() {
+        AtomicReference<WorldPoint> location = new AtomicReference<>(LOCATION);
+        when(clue.getLocation(clueScrollPlugin)).thenAnswer(invocation -> location.get());
+
+        CrypticClueTask task = newTask();
+        CompletableFuture<Boolean> result = start(task);
+
+        location.set(null);
+        tick(task, 9);
+        assertFalse(result.isDone());
+
+        tick(task, 1);
+        assertTrue(result.isDone());
+        assertFalse(result.join());
+    }
+
+    @Test
+    void locationReturningResetsTheMissingCount() {
+        AtomicReference<WorldPoint> location = new AtomicReference<>(FAR_LOCATION);
+        when(clue.getLocation(clueScrollPlugin)).thenAnswer(invocation -> location.get());
+
+        CrypticClueTask task = newTask();
+        CompletableFuture<Boolean> result = start(task);
+
+        location.set(null);
+        tick(task, 9);
+        location.set(FAR_LOCATION);
+        tick(task, 1);
+        location.set(null);
+        tick(task, 9);
+        assertFalse(result.isDone());
+
+        tick(task, 1);
+        assertTrue(result.isDone());
+        assertFalse(result.join());
+    }
+
+    private void tick(CrypticClueTask task, int count) {
+        for (int i = 0; i < count; i++) {
+            task.onGameTick(new GameTick());
+        }
     }
 
     private CrypticClueTask newTask() {

@@ -19,7 +19,9 @@ import java.util.concurrent.Future;
 
 @Slf4j
 public class CrypticClueTask extends ClueTask {
+    private static final int MAX_MISSING_LOCATION_TICKS = 10;
     private Future<?> currentTask;
+    private int missingLocationTicks;
     private final CrypticClue clue;
     private final EventBus eventBus;
     private final ExecutorService backgroundExecutor;
@@ -101,9 +103,15 @@ public class CrypticClueTask extends ClueTask {
             case WALKING_TO_LOCATION:
                 WorldPoint clueLocation = getClueLocationSafe();
                 if (clueLocation == null) {
+                    if (++missingLocationTicks >= MAX_MISSING_LOCATION_TICKS) {
+                        log.warn("Cryptic clue: can't find where this clue's location is. Read the clue and go there yourself, the solver will continue with your next clue.");
+                        completeTask(false);
+                        return;
+                    }
                     log.debug("Clue location unavailable; will retry next tick");
                     return;
                 }
+                missingLocationTicks = 0;
                 if (isWithinRadius(clueLocation, playerLocation, 30)) {
                     log.info("Arrived at clue location.");
                     transitionToNextState();
