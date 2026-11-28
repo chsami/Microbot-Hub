@@ -99,6 +99,7 @@ class CrypticClueTaskTest {
         task.onGameTick(new GameTick());
         assertTrue(result.isDone());
         assertTrue(result.join());
+        assertFalse(task.hasUnknownLocation());
     }
 
     @Test
@@ -116,6 +117,20 @@ class CrypticClueTaskTest {
         tick(task, 1);
         assertTrue(result.isDone());
         assertFalse(result.join());
+        assertTrue(task.hasUnknownLocation());
+    }
+
+    @Test
+    void locationUnknownAtStartFailsWithUnknownLocation() {
+        when(clue.getLocation(clueScrollPlugin)).thenReturn(null);
+
+        CrypticClueTask task = newTask();
+        CompletableFuture<Boolean> result = start(task);
+
+        assertTrue(result.isDone());
+        assertFalse(result.join());
+        assertTrue(task.hasUnknownLocation());
+        walker.verifyNoInteractions();
     }
 
     @Test
