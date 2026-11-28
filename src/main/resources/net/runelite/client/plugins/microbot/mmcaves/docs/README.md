@@ -85,6 +85,11 @@ targets apply. Unmapped selections intentionally stop before moving.
 ---
 
 ## Changelog
+### 1.0.5
+- Hole 2: the route now jumps the gap, swings on the vine, walks across the second vine and the log balance. Before, it stopped at the gap and left you standing in the dungeon. These crossings follow the recorded route but have not been run in game yet, so watch your first run.
+- The overlay's "Next action" now names every crossing (for example "Jump-across gap"), and the waiting message names the obstacle instead of an object id.
+- If you fall during a crossing (for example "You missed the rope!" on the vine), the plugin tells you and walks back to the Kruk's Dungeon entrance to start the route again. If it gets no closer to the entrance for 60 seconds, it stops and asks you to walk out yourself.
+
 ### 1.0.4
 - Kandarin headgear (any tier) and the Abyssal lantern now count as a light source.
 - Torches and candles must be lit: an unlit Torch or Candle no longer counts, so light it before you start.

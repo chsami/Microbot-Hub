@@ -14,12 +14,12 @@ class DungeonRouteTest {
         DungeonRoute route = DungeonRoute.HOLE_2;
         assertEquals(new WorldPoint(2521, 9155, 1), route.squeezeHoleForWaypoint(10));
         assertEquals(new WorldPoint(2524, 9155, 1), route.waypoints().get(10));
-        assertEquals(new WorldPoint(2555, 9152, 1), route.squeezeHoleForWaypoint(18));
-        assertEquals(new WorldPoint(2558, 9152, 1), route.waypoints().get(18));
+        assertEquals(new WorldPoint(2555, 9152, 1), route.squeezeHoleForWaypoint(17));
+        assertEquals(new WorldPoint(2558, 9152, 1), route.waypoints().get(17));
         assertTrue(route.isObstacleWaypoint(10));
-        assertTrue(route.isObstacleWaypoint(18));
-        assertTrue(route.isObstacleWaypoint(21));
-        assertFalse(route.isObstacleWaypoint(17));
+        assertTrue(route.isObstacleWaypoint(17));
+        assertTrue(route.isObstacleWaypoint(19));
+        assertFalse(route.isObstacleWaypoint(16));
     }
 
     @Test
@@ -29,25 +29,64 @@ class DungeonRouteTest {
         assertEquals(new WorldPoint(2518, 9148, 1), route.waypoints().get(8));
         assertEquals(new WorldPoint(2519, 9150, 1), route.pressurePadForWaypoint(9));
         assertEquals(new WorldPoint(2519, 9151, 1), route.waypoints().get(9));
-        assertEquals(new WorldPoint(2574, 9165, 1), route.pressurePadForWaypoint(21));
-        assertEquals(new WorldPoint(2574, 9166, 1), route.waypoints().get(21));
+        assertEquals(new WorldPoint(2574, 9165, 1), route.pressurePadForWaypoint(19));
+        assertEquals(new WorldPoint(2574, 9166, 1), route.waypoints().get(19));
         assertEquals(null, route.pressurePadForWaypoint(7));
         assertEquals(null, route.pressurePadForWaypoint(10));
     }
 
     @Test
-    void gapAndVineAreObstaclesOnTheirRecordedLandingTiles() {
+    void agilityCrossingsAreObstaclesOnTheirRecordedLandingTiles() {
         DungeonRoute route = DungeonRoute.HOLE_2;
-        assertEquals(new WorldPoint(2527, 9160, 1), route.waypoints().get(11));
-        assertEquals(new WorldPoint(2539, 9165, 1), route.waypoints().get(13));
-        assertTrue(route.isGapWaypoint(11));
-        assertTrue(route.isVineWaypoint(13));
-        assertTrue(route.isObstacleWaypoint(11));
-        assertTrue(route.isObstacleWaypoint(13));
+        assertObstacle(route, 11, new WorldPoint(2527, 9160, 1), 28766, "Jump-across", "gap");
+        assertObstacle(route, 13, new WorldPoint(2539, 9165, 1), 28754, "Swing", "vine");
+        assertObstacle(route, 15, new WorldPoint(2549, 9154, 1), 28755, "Walk on", "vine");
+        assertObstacle(route, 18, new WorldPoint(2567, 9156, 1), 28763, "Walk-on", "log");
         assertFalse(route.isObstacleWaypoint(12));
-        assertFalse(route.isGapWaypoint(13));
-        assertFalse(route.isVineWaypoint(11));
-        assertFalse(DungeonRoute.HOLE_1.isGapWaypoint(11));
+        assertFalse(route.isObstacleWaypoint(14));
+        assertEquals(null, DungeonRoute.HOLE_1.obstacleForWaypoint(11));
+    }
+
+    @Test
+    void routeHasNoWaypointsOnTheVineOrLogItself() {
+        DungeonRoute route = DungeonRoute.HOLE_2;
+        assertFalse(route.waypoints().contains(new WorldPoint(2549, 9159, 1)));
+        assertFalse(route.waypoints().contains(new WorldPoint(2562, 9156, 1)));
+        assertEquals(new WorldPoint(2547, 9163, 1), route.waypoints().get(14));
+        assertEquals(new WorldPoint(2558, 9152, 1), route.waypoints().get(17));
+    }
+
+    @Test
+    void longCrossingsWaitLongerThanTheRecordedWalk() {
+        DungeonRoute route = DungeonRoute.HOLE_2;
+        assertTrue(route.obstacleForWaypoint(15).landingTimeoutMs > 11500);
+        assertTrue(route.obstacleForWaypoint(18).landingTimeoutMs > 11500);
+        assertEquals(0, route.obstacleForWaypoint(8).objectRange);
+        assertEquals("pressure pad", route.obstacleForWaypoint(8).name);
+        assertEquals("hole", route.obstacleForWaypoint(10).name);
+    }
+
+    @Test
+    void obstacleSearchCoversTheRecordedCrossing() {
+        DungeonRoute route = DungeonRoute.HOLE_2;
+        assertWithinSearch(route.obstacleForWaypoint(13), new WorldPoint(2534, 9165, 1), new WorldPoint(2539, 9165, 1));
+        assertWithinSearch(route.obstacleForWaypoint(15), new WorldPoint(2549, 9161, 1), new WorldPoint(2549, 9154, 1));
+        assertWithinSearch(route.obstacleForWaypoint(18), new WorldPoint(2560, 9156, 1), new WorldPoint(2567, 9156, 1));
+    }
+
+    private static void assertObstacle(DungeonRoute route, int index, WorldPoint landing,
+                                       int objectId, String action, String name) {
+        assertEquals(landing, route.waypoints().get(index));
+        DungeonRoute.Obstacle obstacle = route.obstacleForWaypoint(index);
+        assertTrue(route.isObstacleWaypoint(index));
+        assertEquals(objectId, obstacle.objectId);
+        assertEquals(action, obstacle.action);
+        assertEquals(name, obstacle.name);
+    }
+
+    private static void assertWithinSearch(DungeonRoute.Obstacle obstacle, WorldPoint start, WorldPoint end) {
+        assertTrue(obstacle.objectTile.distanceTo(start) <= obstacle.objectRange);
+        assertTrue(obstacle.objectTile.distanceTo(end) <= obstacle.objectRange);
     }
 
     @Test
@@ -67,6 +106,10 @@ class DungeonRouteTest {
         assertTrue(route.hasLanded(13, new WorldPoint(2539, 9165, 1)));
         assertFalse(route.hasLanded(13, new WorldPoint(2534, 9165, 1)));
         assertFalse(route.hasLanded(13, new WorldPoint(2342, 9165, 1)));
+        assertTrue(route.hasLanded(15, new WorldPoint(2549, 9154, 1)));
+        assertFalse(route.hasLanded(15, new WorldPoint(2549, 9158, 1)));
+        assertTrue(route.hasLanded(18, new WorldPoint(2567, 9156, 1)));
+        assertFalse(route.hasLanded(18, new WorldPoint(2563, 9156, 1)));
         assertTrue(route.hasLanded(10, new WorldPoint(2524, 9155, 1)));
         assertFalse(route.hasLanded(10, new WorldPoint(2523, 9155, 1)));
         assertFalse(route.hasLanded(-1, new WorldPoint(2524, 9155, 1)));

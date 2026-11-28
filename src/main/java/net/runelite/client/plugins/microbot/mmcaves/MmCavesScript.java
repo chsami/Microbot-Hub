@@ -66,6 +66,7 @@ public class MmCavesScript extends Script {
     private int readySamples = 0;
     private int unreadySamples = 0;
     private final MmCavesHoverTracker hoverTracker = new MmCavesHoverTracker();
+    private final MmCavesFallRecovery fallRecovery = new MmCavesFallRecovery();
     private volatile int routeWaypointIndex;
     private long lastRouteProgressTime;
     private long lastRouteClickTime;
@@ -157,6 +158,7 @@ public class MmCavesScript extends Script {
         routeWaypointIndex = 0;
         lastRouteProgressTime = System.currentTimeMillis();
         lastRouteClickTime = 0;
+        fallRecovery.clear();
         hoverTracker.stop();
         Rs2Antiban.setActivityIntensity(ActivityIntensity.MODERATE);
         mainScheduledFuture = scheduledExecutorService.scheduleWithFixedDelay(() -> {
@@ -313,6 +315,13 @@ public class MmCavesScript extends Script {
     }
 
     private void handleWalkToEntrance() {
+        if (fallRecovery.shouldGiveUp(plugin.getMyWorldPoint().distanceTo2D(DUNGEON_ENTRANCE), System.currentTimeMillis())) {
+            Microbot.log("Could not find a way back to the Kruk's Dungeon entrance after the fall. "
+                    + "Walk out manually, then start MM Caves again.");
+            fallRecovery.clear();
+            Microbot.stopPlugin(plugin);
+            return;
+        }
         Microbot.log("Walking to Kruk's Dungeon entrance");
         Rs2Walker.walkTo(DUNGEON_ENTRANCE, 2);
         sleepUntil(() -> plugin.getMyWorldPoint() != null
@@ -320,6 +329,7 @@ public class MmCavesScript extends Script {
     }
 
     private void handleEnterDungeon() {
+        fallRecovery.clear();
         // Resume an entry confirmation already open when the plugin starts.
         if (hasDungeonEntryConfirmation()) {
             confirmDungeonEntry();
@@ -357,6 +367,7 @@ public class MmCavesScript extends Script {
     }
 
     private void handleFollowRoute() {
+        fallRecovery.clear();
         Rs2Prayer.toggle(Rs2PrayerEnum.PROTECT_MELEE, true);
         WorldPoint current = plugin.getMyWorldPoint();
         List<WorldPoint> waypoints = route.waypoints();
@@ -395,22 +406,9 @@ public class MmCavesScript extends Script {
             return;
         }
         if (now - lastRouteClickTime >= 1800) {
-            WorldPoint padTile = route.pressurePadForWaypoint(routeWaypointIndex);
-            if (padTile != null) {
-                crossRouteObstacle(28758, "Pass", padTile, 0);
-                return;
-            }
-            WorldPoint holeTile = route.squeezeHoleForWaypoint(routeWaypointIndex);
-            if (holeTile != null) {
-                crossRouteObstacle(28764, "Squeeze-through", holeTile, 0);
-                return;
-            }
-            if (route.isGapWaypoint(routeWaypointIndex)) {
-                crossRouteObstacle(28766, "Jump-across", waypoints.get(routeWaypointIndex), 3);
-                return;
-            }
-            if (route.isVineWaypoint(routeWaypointIndex)) {
-                crossRouteObstacle(28754, "Swing", waypoints.get(routeWaypointIndex), 5);
+            DungeonRoute.Obstacle obstacle = route.obstacleForWaypoint(routeWaypointIndex);
+            if (obstacle != null) {
+                crossRouteObstacle(obstacle);
                 return;
             }
             if (Rs2Walker.walkFastCanvas(waypoints.get(routeWaypointIndex), true)) {
@@ -419,27 +417,40 @@ public class MmCavesScript extends Script {
         }
     }
 
-    private void crossRouteObstacle(int objectId, String action, WorldPoint objectTile, int objectRange) {
+    private void crossRouteObstacle(DungeonRoute.Obstacle obstacle) {
         if (Rs2Player.isAnimating()) return;
         int index = routeWaypointIndex;
-        Rs2TileObjectModel obstacle = Microbot.getRs2TileObjectCache().query()
-                .withId(objectId)
-                .where(object -> object.getWorldLocation() != null
-                        && objectTile.distanceTo(object.getWorldLocation()) <= objectRange)
+        Rs2TileObjectModel object = Microbot.getRs2TileObjectCache().query()
+                .withId(obstacle.objectId)
+                .where(candidate -> candidate.getWorldLocation() != null
+                        && obstacle.objectTile.distanceTo(candidate.getWorldLocation()) <= obstacle.objectRange)
                 .nearest();
-        if (obstacle == null) {
-            Microbot.log("Route obstacle " + objectId + " not loaded at " + objectTile + "; waiting");
-            lastRouteClickTime = System.currentTimeMillis();
+        lastRouteClickTime = System.currentTimeMillis();
+        if (object == null) {
+            Microbot.log("Waiting for the " + obstacle.name + " to load before " + obstacle.crossing + " it");
             return;
         }
-        lastRouteClickTime = System.currentTimeMillis();
-        if (!obstacle.click(action)) return;
-        if (sleepUntil(() -> route.hasLanded(index, plugin.getMyWorldPoint()) && !Rs2Player.isAnimating(), 7000)) {
+        if (!object.click(obstacle.action)) return;
+        sleepUntil(() -> hasLandedAfterObstacle(index) || hasFallenOffRoute(), obstacle.landingTimeoutMs);
+        if (hasLandedAfterObstacle(index)) {
             routeWaypointIndex++;
             lastRouteProgressTime = System.currentTimeMillis();
+        } else if (hasFallenOffRoute()) {
+            Microbot.log("Fell while " + obstacle.crossing + " the " + obstacle.name
+                    + ". Walking back to the Kruk's Dungeon entrance to start " + route + " again.");
+            routeWaypointIndex = 0;
+            fallRecovery.start(System.currentTimeMillis());
         } else {
-            Microbot.log(action + " crossing not confirmed at " + objectTile);
+            Microbot.log("Could not confirm " + obstacle.crossing + " the " + obstacle.name + "; trying again");
         }
+    }
+
+    private boolean hasLandedAfterObstacle(int index) {
+        return route.hasLanded(index, plugin.getMyWorldPoint()) && !Rs2Player.isAnimating();
+    }
+
+    private boolean hasFallenOffRoute() {
+        return plugin.getMyWorldPoint() != null && !isUpperDungeon() && !isDownstairs();
     }
 
     private void handleCheckEmptyCave() {
