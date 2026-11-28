@@ -212,14 +212,20 @@ public class ClueSolverScript extends Script {
                 return false;
             } finally {
                 if (task instanceof HotColdClueTask && ((HotColdClueTask) task).hasFailedWithError()) {
-                    failedClue = currentClue;
-                    currentClue = null;
-                    overlay.updateTaskStatus(HotColdClueTask.STATUS_STOPPED_AFTER_ERROR);
+                    parkCurrentClue(HotColdClueTask.STATUS_STOPPED_AFTER_ERROR);
+                } else if (task instanceof CrypticClueTask && ((CrypticClueTask) task).hasUnknownLocation()) {
+                    parkCurrentClue(CrypticClueTask.STATUS_LOCATION_UNKNOWN);
                 } else {
                     resetCurrentClue();
                 }
             }
         });
+    }
+
+    private void parkCurrentClue(String status) {
+        failedClue = currentClue;
+        currentClue = null;
+        overlay.updateTaskStatus(status);
     }
 
     private void resetCurrentClue() {
