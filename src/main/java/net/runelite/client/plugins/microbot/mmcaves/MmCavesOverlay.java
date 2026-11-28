@@ -57,7 +57,7 @@ public class MmCavesOverlay extends OverlayPanel {
             line("Waypoint", Math.min(index + 1, route.waypoints().size()) + " / "
                     + route.waypoints().size(), Color.WHITE);
             DungeonRoute.Obstacle obstacle = route.obstacleForWaypoint(index);
-            line("Next action", obstacle != null ? obstacle.action + " " + obstacle.name : "Walk", ACCENT);
+            line("Next action", obstacle != null ? obstacle.nextAction() : "Walk", ACCENT);
         }
         if (state == State.FIGHT && config.combatStyle() == CombatStyle.RANGING) {
             line("Stack action", config.clickRangedAttackTargets() ? "Explicit attacks enabled"

@@ -75,23 +75,28 @@ public enum DungeonRoute {
     public Obstacle obstacleForWaypoint(int index) {
         WorldPoint padTile = pressurePadForWaypoint(index);
         if (padTile != null) {
-            return new Obstacle(28758, "Pass", "pressure pad", "passing", padTile, 0, SHORT_CROSSING_MS);
+            return new Obstacle(28758, "Pass", "pressure pad", "pass", "passing", padTile, 0, SHORT_CROSSING_MS);
         }
         WorldPoint holeTile = squeezeHoleForWaypoint(index);
         if (holeTile != null) {
-            return new Obstacle(28764, "Squeeze-through", "hole", "squeezing through", holeTile, 0, SHORT_CROSSING_MS);
+            return new Obstacle(28764, "Squeeze-through", "hole", "squeeze through", "squeezing through",
+                    holeTile, 0, SHORT_CROSSING_MS);
         }
         if (isGapWaypoint(index)) {
-            return new Obstacle(28766, "Jump-across", "gap", "jumping across", tile(2527, 9160), 3, SHORT_CROSSING_MS);
+            return new Obstacle(28766, "Jump-across", "gap", "jump across", "jumping across",
+                    tile(2527, 9160), 3, SHORT_CROSSING_MS);
         }
         if (isLanding(index, tile(2539, 9165))) {
-            return new Obstacle(28754, "Swing", "vine", "swinging on", tile(2536, 9165), 5, SHORT_CROSSING_MS);
+            return new Obstacle(28754, "Swing", "vine", "swing on", "swinging on",
+                    tile(2536, 9165), 5, SHORT_CROSSING_MS);
         }
         if (isLanding(index, tile(2549, 9154))) {
-            return new Obstacle(28755, "Walk on", "vine", "walking across", tile(2549, 9158), 5, LONG_CROSSING_MS);
+            return new Obstacle(28755, "Walk on", "vine", "walk across", "walking across",
+                    tile(2549, 9158), 5, LONG_CROSSING_MS);
         }
         if (isLanding(index, tile(2567, 9156))) {
-            return new Obstacle(28763, "Walk-on", "log", "walking across", tile(2563, 9156), 5, LONG_CROSSING_MS);
+            return new Obstacle(28763, "Walk-on", "log", "walk across", "walking across",
+                    tile(2563, 9156), 5, LONG_CROSSING_MS);
         }
         return null;
     }
@@ -127,20 +132,26 @@ public enum DungeonRoute {
         public final int objectId;
         public final String action;
         public final String name;
+        public final String verb;
         public final String crossing;
         public final WorldPoint objectTile;
         public final int objectRange;
         public final int landingTimeoutMs;
 
-        Obstacle(int objectId, String action, String name, String crossing,
+        Obstacle(int objectId, String action, String name, String verb, String crossing,
                  WorldPoint objectTile, int objectRange, int landingTimeoutMs) {
             this.objectId = objectId;
             this.action = action;
             this.name = name;
+            this.verb = verb;
             this.crossing = crossing;
             this.objectTile = objectTile;
             this.objectRange = objectRange;
             this.landingTimeoutMs = landingTimeoutMs;
+        }
+
+        public String nextAction() {
+            return Character.toUpperCase(verb.charAt(0)) + verb.substring(1) + " " + name;
         }
     }
 }

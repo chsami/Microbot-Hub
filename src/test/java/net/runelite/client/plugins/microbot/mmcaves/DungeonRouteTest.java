@@ -48,6 +48,17 @@ class DungeonRouteTest {
     }
 
     @Test
+    void nextActionReadsAsPlainWords() {
+        DungeonRoute route = DungeonRoute.HOLE_2;
+        assertEquals("Pass pressure pad", route.obstacleForWaypoint(8).nextAction());
+        assertEquals("Squeeze through hole", route.obstacleForWaypoint(10).nextAction());
+        assertEquals("Jump across gap", route.obstacleForWaypoint(11).nextAction());
+        assertEquals("Swing on vine", route.obstacleForWaypoint(13).nextAction());
+        assertEquals("Walk across vine", route.obstacleForWaypoint(15).nextAction());
+        assertEquals("Walk across log", route.obstacleForWaypoint(18).nextAction());
+    }
+
+    @Test
     void routeHasNoWaypointsOnTheVineOrLogItself() {
         DungeonRoute route = DungeonRoute.HOLE_2;
         assertFalse(route.waypoints().contains(new WorldPoint(2549, 9159, 1)));

@@ -1,15 +1,21 @@
 package net.runelite.client.plugins.microbot.mmcaves;
 
+import net.runelite.api.coords.WorldPoint;
+
 final class MmCavesFallRecovery {
     static final long GIVE_UP_MS = 60000;
+    static final int MAX_FALLS_IN_A_ROW = 3;
 
     private boolean active;
-    private int bestDistance;
+    private WorldPoint lastLocation;
     private long lastProgressTime;
+    private int falls;
 
     void start(long now) {
+        if (active) return;
         active = true;
-        bestDistance = Integer.MAX_VALUE;
+        falls++;
+        lastLocation = null;
         lastProgressTime = now;
     }
 
@@ -17,10 +23,27 @@ final class MmCavesFallRecovery {
         active = false;
     }
 
-    boolean shouldGiveUp(int distanceToEntrance, long now) {
+    void reset() {
+        active = false;
+        falls = 0;
+    }
+
+    void routeCompleted() {
+        falls = 0;
+    }
+
+    int falls() {
+        return falls;
+    }
+
+    boolean tooManyFalls() {
+        return falls >= MAX_FALLS_IN_A_ROW;
+    }
+
+    boolean shouldGiveUp(WorldPoint location, long now) {
         if (!active) return false;
-        if (distanceToEntrance < bestDistance) {
-            bestDistance = distanceToEntrance;
+        if (location != null && !location.equals(lastLocation)) {
+            lastLocation = location;
             lastProgressTime = now;
             return false;
         }

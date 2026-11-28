@@ -87,8 +87,10 @@ targets apply. Unmapped selections intentionally stop before moving.
 ## Changelog
 ### 1.0.5
 - Hole 2: the route now jumps the gap, swings on the vine, walks across the second vine and the log balance. Before, it stopped at the gap and left you standing in the dungeon. These crossings follow the recorded route but have not been run in game yet, so watch your first run.
-- The overlay's "Next action" now names every crossing (for example "Jump-across gap"), and the waiting message names the obstacle instead of an object id.
-- If you fall during a crossing (for example "You missed the rope!" on the vine), the plugin tells you and walks back to the Kruk's Dungeon entrance to start the route again. If it gets no closer to the entrance for 60 seconds, it stops and asks you to walk out yourself.
+- The overlay's "Next action" now names every crossing in plain words (for example "Jump across gap" or "Walk across log"), and the waiting message names the obstacle once instead of repeating an object id.
+- A crossing that is not confirmed is tried up to 3 times, each with its own wait, before the plugin stops with a plain message such as "Stopped: could not walk across the vine on Hole 2 - middle route. Cross it yourself, then start MM Caves again."
+- If you fall during a crossing (for example "You missed the rope!" on the vine), the plugin tells you and walks back to the Kruk's Dungeon entrance to start the route again. If you stand still for 60 seconds on the way back, or fall 3 times in a row, it stops.
+- When the route gets stuck, a crossing keeps failing or the walk back after a fall gives up, the plugin keeps Protect from Melee on, drinks a prayer potion when needed and logs you out, instead of leaving you standing among the monkeys.
 
 ### 1.0.4
 - Kandarin headgear (any tier) and the Abyssal lantern now count as a light source.

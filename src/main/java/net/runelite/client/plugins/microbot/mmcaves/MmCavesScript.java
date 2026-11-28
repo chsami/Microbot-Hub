@@ -70,6 +70,8 @@ public class MmCavesScript extends Script {
     private volatile int routeWaypointIndex;
     private long lastRouteProgressTime;
     private long lastRouteClickTime;
+    private int crossingAttempts;
+    private int loadWaitLoggedIndex = -1;
 
     void onClientTick() {
         if (state != State.FIGHT) {
@@ -119,6 +121,9 @@ public class MmCavesScript extends Script {
     private static final WorldPoint JUNGLE_GRASS_TILE = new WorldPoint(2714, 2788, 0);
     private static final int JUNGLE_GRASS_ID = 28810;
     private static final int ROUTE_STALL_MS = 15000;
+    private static final int MAX_CROSSING_ATTEMPTS = 3;
+    private static final int UNDERGROUND_MIN_Y = 6400;
+    private static final long SAFE_LOGOUT_MS = 30000;
     // The recorder shows clicks into the wall, with the player stopping one tile short.
     private final WorldPoint FIGHTING_TILE_A = new WorldPoint(2449, 9172, 1);
     private final WorldPoint FIGHTING_TILE_B = new WorldPoint(2448, 9173, 1);
@@ -158,7 +163,9 @@ public class MmCavesScript extends Script {
         routeWaypointIndex = 0;
         lastRouteProgressTime = System.currentTimeMillis();
         lastRouteClickTime = 0;
-        fallRecovery.clear();
+        crossingAttempts = 0;
+        loadWaitLoggedIndex = -1;
+        fallRecovery.reset();
         hoverTracker.stop();
         Rs2Antiban.setActivityIntensity(ActivityIntensity.MODERATE);
         mainScheduledFuture = scheduledExecutorService.scheduleWithFixedDelay(() -> {
@@ -314,12 +321,16 @@ public class MmCavesScript extends Script {
         return region == 10126 || region == 10127 || region == 10383;
     }
 
+    private boolean isUnderground() {
+        WorldPoint location = plugin.getMyWorldPoint();
+        return location != null && location.getY() >= UNDERGROUND_MIN_Y;
+    }
+
     private void handleWalkToEntrance() {
-        if (fallRecovery.shouldGiveUp(plugin.getMyWorldPoint().distanceTo2D(DUNGEON_ENTRANCE), System.currentTimeMillis())) {
-            Microbot.log("Could not find a way back to the Kruk's Dungeon entrance after the fall. "
+        if (routeWaypointIndex > 0 && leaveRoute(null)) return;
+        if (fallRecovery.shouldGiveUp(plugin.getMyWorldPoint(), System.currentTimeMillis())) {
+            stopSafely("Could not find a way back to the Kruk's Dungeon entrance after the fall. "
                     + "Walk out manually, then start MM Caves again.");
-            fallRecovery.clear();
-            Microbot.stopPlugin(plugin);
             return;
         }
         Microbot.log("Walking to Kruk's Dungeon entrance");
@@ -395,18 +406,19 @@ public class MmCavesScript extends Script {
                     : current.distanceTo(waypoints.get(routeWaypointIndex)) <= 1)) {
             routeWaypointIndex++;
             lastRouteProgressTime = System.currentTimeMillis();
+            crossingAttempts = 0;
         }
         if (routeWaypointIndex >= waypoints.size()) return;
 
+        DungeonRoute.Obstacle obstacle = route.obstacleForWaypoint(routeWaypointIndex);
         long now = System.currentTimeMillis();
         if (now - lastRouteProgressTime > ROUTE_STALL_MS) {
-            Microbot.log("Stopped: " + route + " stalled before waypoint " + (routeWaypointIndex + 1)
-                    + " at " + waypoints.get(routeWaypointIndex));
-            Microbot.stopPlugin(plugin);
+            stopSafely(obstacle != null ? cannotCrossMessage(obstacle)
+                    : "Stopped: " + route + " got stuck before waypoint " + (routeWaypointIndex + 1)
+                    + " of " + waypoints.size() + ". Walk back to the Kruk's Dungeon entrance, then start MM Caves again.");
             return;
         }
         if (now - lastRouteClickTime >= 1800) {
-            DungeonRoute.Obstacle obstacle = route.obstacleForWaypoint(routeWaypointIndex);
             if (obstacle != null) {
                 crossRouteObstacle(obstacle);
                 return;
@@ -427,22 +439,50 @@ public class MmCavesScript extends Script {
                 .nearest();
         lastRouteClickTime = System.currentTimeMillis();
         if (object == null) {
-            Microbot.log("Waiting for the " + obstacle.name + " to load before " + obstacle.crossing + " it");
+            if (loadWaitLoggedIndex != index) {
+                loadWaitLoggedIndex = index;
+                Microbot.log("Waiting for the " + obstacle.name + " to load before " + obstacle.crossing + " it");
+            }
             return;
         }
         if (!object.click(obstacle.action)) return;
+        crossingAttempts++;
         sleepUntil(() -> hasLandedAfterObstacle(index) || hasFallenOffRoute(), obstacle.landingTimeoutMs);
         if (hasLandedAfterObstacle(index)) {
             routeWaypointIndex++;
             lastRouteProgressTime = System.currentTimeMillis();
+            crossingAttempts = 0;
         } else if (hasFallenOffRoute()) {
-            Microbot.log("Fell while " + obstacle.crossing + " the " + obstacle.name
-                    + ". Walking back to the Kruk's Dungeon entrance to start " + route + " again.");
-            routeWaypointIndex = 0;
-            fallRecovery.start(System.currentTimeMillis());
+            leaveRoute(obstacle);
+        } else if (crossingAttempts >= MAX_CROSSING_ATTEMPTS) {
+            stopSafely(cannotCrossMessage(obstacle));
         } else {
             Microbot.log("Could not confirm " + obstacle.crossing + " the " + obstacle.name + "; trying again");
+            lastRouteProgressTime = System.currentTimeMillis();
         }
+    }
+
+    private String cannotCrossMessage(DungeonRoute.Obstacle obstacle) {
+        return "Stopped: could not " + obstacle.verb + " the " + obstacle.name + " on " + route
+                + ". Cross it yourself, then start MM Caves again.";
+    }
+
+    private boolean leaveRoute(DungeonRoute.Obstacle obstacle) {
+        boolean fell = isUnderground();
+        String what = obstacle != null
+                ? (fell ? "Fell" : "Left the dungeon") + " while " + obstacle.crossing + " the " + obstacle.name
+                : (fell ? "Fell off " : "Left the dungeon partway along ") + route;
+        routeWaypointIndex = 0;
+        crossingAttempts = 0;
+        loadWaitLoggedIndex = -1;
+        fallRecovery.start(System.currentTimeMillis());
+        if (fallRecovery.tooManyFalls()) {
+            stopSafely(what + ". That is " + fallRecovery.falls() + " times in a row on " + route
+                    + ", so MM Caves is stopping. Walk out manually, then start MM Caves again.");
+            return true;
+        }
+        Microbot.log(what + ". Walking back to the Kruk's Dungeon entrance to start " + route + " again.");
+        return false;
     }
 
     private boolean hasLandedAfterObstacle(int index) {
@@ -489,7 +529,10 @@ public class MmCavesScript extends Script {
             Rs2Prayer.toggle(Rs2PrayerEnum.PROTECT_MELEE, true);
 
             hole.click("Enter");
-            if (!sleepUntil(this::isDownstairs, 5000)) {
+            if (sleepUntil(this::isDownstairs, 5000)) {
+                routeWaypointIndex = 0;
+                fallRecovery.routeCompleted();
+            } else {
                 Microbot.log("Cave entry was not confirmed");
             }
         }
@@ -592,8 +635,14 @@ public class MmCavesScript extends Script {
         state = State.STOP;
     }
 
+    private void stopSafely(String message) {
+        Microbot.log(message);
+        stopAndLog();
+    }
+
     private void stopAndLog() {
         hoverTracker.stop();
+        fallRecovery.reset();
         int exitAttempts = 0;
         while (isDownstairs() && exitAttempts < 3) {
             exitAttempts++;
@@ -613,9 +662,27 @@ public class MmCavesScript extends Script {
             Microbot.log("Could not confirm cave exit after " + exitAttempts + " attempts; attempting logout in place");
         }
 
-        Rs2Player.logout();
+        logOutSafely();
         Plugin PlayerAssistPlugin = Microbot.getPlugin(MmCavesPlugin.class.getName());
         Microbot.stopPlugin(PlayerAssistPlugin);
+    }
+
+    private void logOutSafely() {
+        if (!Microbot.isLoggedIn()) return;
+        boolean underground = isUnderground();
+        if (underground) Microbot.log("Logging out to keep you safe in the caves");
+        long deadline = System.currentTimeMillis() + SAFE_LOGOUT_MS;
+        do {
+            if (underground) {
+                Rs2Prayer.toggle(Rs2PrayerEnum.PROTECT_MELEE, true);
+                Rs2Player.drinkPrayerPotion();
+            }
+            Rs2Player.logout();
+        } while (!sleepUntil(() -> !Microbot.isLoggedIn(), 3000)
+                && isRunning() && System.currentTimeMillis() < deadline);
+        if (underground && Microbot.isLoggedIn()) {
+            Microbot.log("Could not log out, most likely because you are under attack. Protect from Melee is left on.");
+        }
     }
 
     private boolean isDownstairs() {
