@@ -14,7 +14,6 @@ import net.runelite.client.plugins.microbot.util.dialogues.Rs2Dialogue;
 import net.runelite.client.plugins.microbot.api.npc.models.Rs2NpcModel;
 import net.runelite.client.plugins.microbot.util.walker.Rs2Walker;
 
-import java.util.Objects;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Future;
 
@@ -43,8 +42,14 @@ public class CrypticClueTask extends ClueTask {
         return true; // Task runs asynchronously, lifecycle managed by `onGameTick`.
     }
 
+    private WorldPoint getClueLocationSafe() {
+        return Microbot.getClientThread()
+                .runOnClientThreadOptional(() -> clue.getLocation(clueScrollPlugin))
+                .orElse(null);
+    }
+
     private void walkToLocation() {
-        WorldPoint location = clue.getLocation(clueScrollPlugin);
+        WorldPoint location = getClueLocationSafe();
         if (location == null) {
             log.error("Clue location is null.");
             completeTask(false);
@@ -91,11 +96,15 @@ public class CrypticClueTask extends ClueTask {
             log.debug("Player location unavailable; will retry next tick");
             return;
         }
-        WorldPoint clueLocation = clue.getLocation(clueScrollPlugin);
 
         switch (state) {
             case WALKING_TO_LOCATION:
-                if (isWithinRadius(Objects.requireNonNull(clueLocation), playerLocation, 30)) {
+                WorldPoint clueLocation = getClueLocationSafe();
+                if (clueLocation == null) {
+                    log.debug("Clue location unavailable; will retry next tick");
+                    return;
+                }
+                if (isWithinRadius(clueLocation, playerLocation, 30)) {
                     log.info("Arrived at clue location.");
                     transitionToNextState();
                 }
