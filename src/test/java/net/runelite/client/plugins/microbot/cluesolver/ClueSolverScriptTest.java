@@ -2,11 +2,15 @@ package net.runelite.client.plugins.microbot.cluesolver;
 
 import net.runelite.api.Client;
 import net.runelite.api.events.GameTick;
+import net.runelite.client.callback.ClientThread;
 import net.runelite.client.eventbus.EventBus;
 import net.runelite.client.plugins.cluescrolls.ClueScrollPlugin;
 import net.runelite.client.plugins.cluescrolls.clues.BeginnerMapClue;
 import net.runelite.client.plugins.cluescrolls.clues.ClueScroll;
+import net.runelite.client.plugins.cluescrolls.clues.CrypticClue;
 import net.runelite.client.plugins.cluescrolls.clues.HotColdClue;
+import net.runelite.client.plugins.microbot.Microbot;
+import net.runelite.client.plugins.microbot.cluesolver.cluetask.CrypticClueTask;
 import net.runelite.client.plugins.microbot.cluesolver.cluetask.HotColdClueTask;
 import net.runelite.client.plugins.microbot.cluesolver.cluetask.MapClueTask;
 import org.junit.jupiter.api.AfterEach;
@@ -14,7 +18,10 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.mockito.InOrder;
 
+import java.lang.reflect.Field;
+import java.util.Optional;
 import java.util.concurrent.BlockingQueue;
+import java.util.concurrent.Callable;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.LinkedBlockingQueue;
 import java.util.concurrent.TimeUnit;
@@ -156,6 +163,48 @@ class ClueSolverScriptTest {
         inOrder.verify(overlay).updateTaskStatus(ClueSolverScript.STATUS_WAITING);
         inOrder.verify(overlay).updateTaskStatus(startsWith(ClueSolverScript.STATUS_UNSUPPORTED_PREFIX));
         verify(overlay, times(2)).updateTaskStatus(startsWith(ClueSolverScript.STATUS_UNSUPPORTED_PREFIX));
+    }
+
+    @Test
+    void crypticClueWithUnknownLocationIsParkedUntilClueChanges() throws Exception {
+        CrypticClue crypticClue = mock(CrypticClue.class);
+        when(clueScrollPlugin.getClue()).thenReturn(crypticClue);
+        CountDownLatch parked = new CountDownLatch(1);
+        doAnswer(invocation -> {
+            parked.countDown();
+            return null;
+        }).when(overlay).updateTaskStatus(CrypticClueTask.STATUS_LOCATION_UNKNOWN);
+
+        Field threadField = Microbot.class.getDeclaredField("clientThread");
+        threadField.setAccessible(true);
+        Object previousThread = threadField.get(null);
+        threadField.set(null, new ClientThread() {
+            @Override
+            public <T> Optional<T> runOnClientThreadOptional(Callable<T> action) {
+                try {
+                    return Optional.ofNullable(action.call());
+                } catch (Exception e) {
+                    return Optional.empty();
+                }
+            }
+        });
+        try {
+            script.processClues();
+            assertTrue(parked.await(WAIT_SECONDS, TimeUnit.SECONDS));
+
+            script.processClues();
+            script.processClues();
+            verify(overlay, times(1)).updateTaskStatus(startsWith("New Clue Detected"));
+            verify(overlay, never()).updateTaskStatus(ClueSolverScript.STATUS_WAITING);
+
+            when(clueScrollPlugin.getClue()).thenReturn(null);
+            script.processClues();
+            when(clueScrollPlugin.getClue()).thenReturn(crypticClue);
+            script.processClues();
+            verify(overlay, times(2)).updateTaskStatus(startsWith("New Clue Detected"));
+        } finally {
+            threadField.set(null, previousThread);
+        }
     }
 
     private void failHotColdTask() throws InterruptedException {
