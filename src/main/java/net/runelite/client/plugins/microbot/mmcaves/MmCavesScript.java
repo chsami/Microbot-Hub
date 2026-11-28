@@ -380,7 +380,7 @@ public class MmCavesScript extends Script {
 
         while (routeWaypointIndex < waypoints.size()
                 && (route.isObstacleWaypoint(routeWaypointIndex)
-                    ? current.equals(waypoints.get(routeWaypointIndex)) && !Rs2Player.isAnimating()
+                    ? route.hasLanded(routeWaypointIndex, current) && !Rs2Player.isAnimating()
                     : current.distanceTo(waypoints.get(routeWaypointIndex)) <= 1)) {
             routeWaypointIndex++;
             lastRouteProgressTime = System.currentTimeMillis();
@@ -397,12 +397,20 @@ public class MmCavesScript extends Script {
         if (now - lastRouteClickTime >= 1800) {
             WorldPoint padTile = route.pressurePadForWaypoint(routeWaypointIndex);
             if (padTile != null) {
-                crossRouteObstacle(28758, "Pass", padTile, waypoints.get(routeWaypointIndex));
+                crossRouteObstacle(28758, "Pass", padTile, 0);
                 return;
             }
             WorldPoint holeTile = route.squeezeHoleForWaypoint(routeWaypointIndex);
             if (holeTile != null) {
-                crossRouteObstacle(28764, "Squeeze-through", holeTile, waypoints.get(routeWaypointIndex));
+                crossRouteObstacle(28764, "Squeeze-through", holeTile, 0);
+                return;
+            }
+            if (route.isGapWaypoint(routeWaypointIndex)) {
+                crossRouteObstacle(28766, "Jump-across", waypoints.get(routeWaypointIndex), 3);
+                return;
+            }
+            if (route.isVineWaypoint(routeWaypointIndex)) {
+                crossRouteObstacle(28754, "Swing", waypoints.get(routeWaypointIndex), 5);
                 return;
             }
             if (Rs2Walker.walkFastCanvas(waypoints.get(routeWaypointIndex), true)) {
@@ -411,11 +419,13 @@ public class MmCavesScript extends Script {
         }
     }
 
-    private void crossRouteObstacle(int objectId, String action, WorldPoint objectTile, WorldPoint landing) {
+    private void crossRouteObstacle(int objectId, String action, WorldPoint objectTile, int objectRange) {
         if (Rs2Player.isAnimating()) return;
+        int index = routeWaypointIndex;
         Rs2TileObjectModel obstacle = Microbot.getRs2TileObjectCache().query()
                 .withId(objectId)
-                .where(object -> objectTile.equals(object.getWorldLocation()))
+                .where(object -> object.getWorldLocation() != null
+                        && objectTile.distanceTo(object.getWorldLocation()) <= objectRange)
                 .nearest();
         if (obstacle == null) {
             Microbot.log("Route obstacle " + objectId + " not loaded at " + objectTile + "; waiting");
@@ -424,7 +434,7 @@ public class MmCavesScript extends Script {
         }
         lastRouteClickTime = System.currentTimeMillis();
         if (!obstacle.click(action)) return;
-        if (sleepUntil(() -> landing.equals(plugin.getMyWorldPoint()) && !Rs2Player.isAnimating(), 7000)) {
+        if (sleepUntil(() -> route.hasLanded(index, plugin.getMyWorldPoint()) && !Rs2Player.isAnimating(), 7000)) {
             routeWaypointIndex++;
             lastRouteProgressTime = System.currentTimeMillis();
         } else {

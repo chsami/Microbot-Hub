@@ -36,6 +36,44 @@ class DungeonRouteTest {
     }
 
     @Test
+    void gapAndVineAreObstaclesOnTheirRecordedLandingTiles() {
+        DungeonRoute route = DungeonRoute.HOLE_2;
+        assertEquals(new WorldPoint(2527, 9160, 1), route.waypoints().get(11));
+        assertEquals(new WorldPoint(2539, 9165, 1), route.waypoints().get(13));
+        assertTrue(route.isGapWaypoint(11));
+        assertTrue(route.isVineWaypoint(13));
+        assertTrue(route.isObstacleWaypoint(11));
+        assertTrue(route.isObstacleWaypoint(13));
+        assertFalse(route.isObstacleWaypoint(12));
+        assertFalse(route.isGapWaypoint(13));
+        assertFalse(route.isVineWaypoint(11));
+        assertFalse(DungeonRoute.HOLE_1.isGapWaypoint(11));
+    }
+
+    @Test
+    void gapLandingAcceptsTheColumnTheJumpStartedFrom() {
+        DungeonRoute route = DungeonRoute.HOLE_2;
+        assertTrue(route.hasLanded(11, new WorldPoint(2527, 9160, 1)));
+        assertTrue(route.hasLanded(11, new WorldPoint(2525, 9160, 1)));
+        assertFalse(route.hasLanded(11, new WorldPoint(2527, 9158, 1)));
+        assertFalse(route.hasLanded(11, new WorldPoint(2525, 9158, 1)));
+        assertFalse(route.hasLanded(11, new WorldPoint(2527, 9160, 0)));
+        assertFalse(route.hasLanded(11, null));
+    }
+
+    @Test
+    void otherObstaclesRequireTheExactLandingTile() {
+        DungeonRoute route = DungeonRoute.HOLE_2;
+        assertTrue(route.hasLanded(13, new WorldPoint(2539, 9165, 1)));
+        assertFalse(route.hasLanded(13, new WorldPoint(2534, 9165, 1)));
+        assertFalse(route.hasLanded(13, new WorldPoint(2342, 9165, 1)));
+        assertTrue(route.hasLanded(10, new WorldPoint(2524, 9155, 1)));
+        assertFalse(route.hasLanded(10, new WorldPoint(2523, 9155, 1)));
+        assertFalse(route.hasLanded(-1, new WorldPoint(2524, 9155, 1)));
+        assertFalse(route.hasLanded(route.waypoints().size(), new WorldPoint(2572, 9168, 1)));
+    }
+
+    @Test
     void holeTwoMatchesRecordedEntranceAndCheckTile() {
         DungeonRoute route = DungeonRoute.HOLE_2;
         assertTrue(route.isMapped());

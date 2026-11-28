@@ -71,8 +71,31 @@ public enum DungeonRoute {
         return null;
     }
 
+    public boolean isGapWaypoint(int index) {
+        return isLanding(index, tile(2527, 9160));
+    }
+
+    public boolean isVineWaypoint(int index) {
+        return isLanding(index, tile(2539, 9165));
+    }
+
     public boolean isObstacleWaypoint(int index) {
-        return pressurePadForWaypoint(index) != null || squeezeHoleForWaypoint(index) != null;
+        return pressurePadForWaypoint(index) != null || squeezeHoleForWaypoint(index) != null
+                || isGapWaypoint(index) || isVineWaypoint(index);
+    }
+
+    public boolean hasLanded(int index, WorldPoint location) {
+        if (index < 0 || index >= waypoints.size() || location == null) return false;
+        WorldPoint landing = waypoints.get(index);
+        if (isGapWaypoint(index)) {
+            return location.getPlane() == landing.getPlane() && location.getY() == landing.getY()
+                    && Math.abs(location.getX() - landing.getX()) <= 2;
+        }
+        return landing.equals(location);
+    }
+
+    private boolean isLanding(int index, WorldPoint landing) {
+        return this == HOLE_2 && index >= 0 && index < waypoints.size() && waypoints.get(index).equals(landing);
     }
 
     @Override
