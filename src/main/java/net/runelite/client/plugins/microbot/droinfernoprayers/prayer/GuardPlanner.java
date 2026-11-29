@@ -90,7 +90,7 @@ public final class GuardPlanner
 		}
 		if (scan != null)
 		{
-			Guard shown = MobSpec.forcedBy(current) != Guard.NONE ? current : scan.guard();
+			Guard shown = shown(scan, current);
 			if (best == null)
 			{
 				return new Decision(shown, scan, false);
@@ -119,6 +119,11 @@ public final class GuardPlanner
 			}
 		}
 		return first;
+	}
+
+	public static Guard shown(Threat scan, Guard current)
+	{
+		return MobSpec.forcedBy(current) != Guard.NONE ? current : scan.guard();
 	}
 
 	private static boolean heavier(Threat a, Threat b, Guard current)

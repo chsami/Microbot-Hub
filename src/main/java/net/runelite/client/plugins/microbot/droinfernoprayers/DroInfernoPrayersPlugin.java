@@ -189,7 +189,11 @@ public class DroInfernoPrayersPlugin extends Plugin
 	String answeringLabel()
 	{
 		Threat t = answering;
-		return t == null ? "-" : t.source();
+		if (t == null)
+		{
+			return "-";
+		}
+		return t.scan() ? t.source() + " (overhead shown)" : t.source();
 	}
 
 	String upcomingLabel()
@@ -200,7 +204,8 @@ public class DroInfernoPrayersPlugin extends Plugin
 		{
 			return "-";
 		}
-		return t.source() + " " + t.guard().label() + " +" + Math.max(0, t.tick() - client.getTickCount());
+		String what = t.scan() ? " shows " + GuardPlanner.shown(t, w.observed()).label() : " " + t.guard().label();
+		return t.source() + what + " +" + Math.max(0, t.tick() - client.getTickCount());
 	}
 
 	String status()

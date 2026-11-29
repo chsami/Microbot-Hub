@@ -18,8 +18,8 @@ import static org.mockito.Mockito.*;
 
 class ThreatReaderTest
 {
-	private static final int RANGER = 1, NIBBLER = 2, BLOB = 3, MAGER = 4, MINOTAUR = 5;
-	private static final int SHOOT = 100, BITE = 101, BLOB_MAGIC = 102, SWING = 103;
+	private static final int RANGER = 1, NIBBLER = 2, BLOB = 3, MAGER = 4, MINOTAUR = 5, BAT = 6;
+	private static final int SHOOT = 100, BITE = 101, BLOB_MAGIC = 102, SWING = 103, BAT_SHOOT = 104;
 
 	private final Map<Integer, MobSpec> specs = new HashMap<>();
 	private final List<NPC> npcs = new ArrayList<>();
@@ -37,6 +37,7 @@ class ThreatReaderTest
 		specs.put(MAGER, MobSpec.steady("mager", Guard.MAGIC, 4, 15, 70).meleeInContact());
 		specs.put(NIBBLER, MobSpec.steady("nibbler", Guard.MELEE, 4, 1, 4).targetingOnly().attack(BITE));
 		specs.put(MINOTAUR, MobSpec.steady("minotaur", Guard.MELEE, 5, 1, 74).checkDelay(1).attack(SWING));
+		specs.put(BAT, MobSpec.steady("bat", Guard.RANGE, 3, 4, 19).attack(BAT_SHOOT));
 		specs.put(BLOB, MobSpec.scanner("blob", 6, 15, 29, 3, Guard.MAGIC).attack(BLOB_MAGIC));
 		client = mock(Client.class);
 		me = mock(Player.class);
@@ -227,6 +228,34 @@ class ThreatReaderTest
 		assertEquals(Guard.MAGIC, decide(18), "next scan on tick 19");
 		decide(19, Guard.MAGIC);
 		assertEquals(Guard.RANGE, decide(21), "next attack on tick 22");
+	}
+
+	@Test
+	void blobBehindAPillarIsAGuessAndAKnownBatWins()
+	{
+		NPC blob = blobAttackedOnTick10();
+		decide(12);
+		NPC bat = npc(BAT, 2, 3, true);
+		when(bat.getAnimation()).thenReturn(BAT_SHOOT);
+		reader.animation(bat);
+		decide(13, Guard.RANGE);
+		WorldArea area = blob.getWorldArea();
+		when(area.hasLineOfSightTo(any(WorldView.class), any(WorldArea.class))).thenReturn(false);
+		List<Threat> threats = reader.read(client, 15, Guard.NONE);
+		assertTrue(threats.stream().filter(t -> t.source().equals("blob")).allMatch(Threat::guessed));
+		assertEquals(Guard.RANGE, GuardPlanner.decide(threats, 16, Guard.NONE).guard(),
+			"the bat's known shot on tick 16 beats the hidden blob's planned magic");
+	}
+
+	@Test
+	void blobBehindAPillarAloneIsStillPrayed()
+	{
+		NPC blob = blobAttackedOnTick10();
+		decide(12);
+		decide(13, Guard.RANGE);
+		WorldArea area = blob.getWorldArea();
+		when(area.hasLineOfSightTo(any(WorldView.class), any(WorldArea.class))).thenReturn(false);
+		assertEquals(Guard.MAGIC, decide(15));
 	}
 
 	@Test

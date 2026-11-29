@@ -129,7 +129,7 @@ public final class ThreatReader
 			hostiles++;
 			if (spec.scanner())
 			{
-				scanner(npc, spec, tick, up, mine, threats);
+				scanner(npc, spec, tick, up, view, mine, threats);
 				continue;
 			}
 			if (!spec.steady())
@@ -186,7 +186,7 @@ public final class ThreatReader
 		return threats;
 	}
 
-	private void scanner(NPC npc, MobSpec spec, int tick, Guard up, WorldArea mine, List<Threat> threats)
+	private void scanner(NPC npc, MobSpec spec, int tick, Guard up, WorldView view, WorldArea mine, List<Threat> threats)
 	{
 		int index = npc.getIndex();
 		Integer last = clock.lastAttack(index);
@@ -207,15 +207,16 @@ public final class ThreatReader
 		{
 			return;
 		}
+		boolean guessed = !area.hasLineOfSightTo(view, mine);
 		if (scan > tick)
 		{
-			threats.add(Threat.scan(spec.name, spec.shown(), scan, spec.weight));
+			threats.add(Threat.scan(spec.name, spec.shown(), scan, spec.weight, guessed));
 			return;
 		}
 		Plan plan = plans.get(index);
 		if (plan != null && plan.tick == attack && attack > tick && plan.guard != Guard.NONE)
 		{
-			threats.add(new Threat(spec.name, plan.guard, attack, spec.weight));
+			threats.add(new Threat(spec.name, plan.guard, attack, spec.weight, guessed));
 		}
 	}
 
@@ -235,7 +236,7 @@ public final class ThreatReader
 				if (spec.scanner())
 				{
 					Plan plan = plans.remove(s.index);
-					log.info("{} attack animation {} on tick {}: overhead up {}, planned {} for tick {} after scanning {}",
+					log.debug("{} attack animation {} on tick {}: overhead up {}, planned {} for tick {} after scanning {}",
 						spec.name, s.animation, tick, up.label(),
 						plan == null ? "nothing" : plan.guard.label(), plan == null ? "-" : plan.tick,
 						plan == null ? "-" : plan.shown.label());

@@ -38,9 +38,9 @@ public final class Threat
 		this.scan = scan;
 	}
 
-	public static Threat scan(String source, Guard shown, int tick, int weight)
+	public static Threat scan(String source, Guard shown, int tick, int weight, boolean guessed)
 	{
-		return new Threat(source, shown, tick, weight, false, true);
+		return new Threat(source, shown, tick, weight, guessed, true);
 	}
 
 	public boolean scan()

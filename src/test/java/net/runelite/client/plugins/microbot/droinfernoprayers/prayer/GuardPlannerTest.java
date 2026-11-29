@@ -64,7 +64,7 @@ class GuardPlannerTest
 	@Test
 	void scanAloneShowsItsOverhead()
 	{
-		Threat scan = Threat.scan("blob", Guard.MAGIC, 11, 29);
+		Threat scan = Threat.scan("blob", Guard.MAGIC, 11, 29, false);
 		GuardPlanner.Decision d = GuardPlanner.decide(List.of(scan), 11, Guard.NONE);
 		assertEquals(Guard.MAGIC, d.guard());
 		assertSame(scan, d.answered());
@@ -74,7 +74,7 @@ class GuardPlannerTest
 	@Test
 	void scanKeepsMissilesAlreadyUp()
 	{
-		GuardPlanner.Decision d = GuardPlanner.decide(List.of(Threat.scan("blob", Guard.MAGIC, 11, 29)), 11, Guard.RANGE);
+		GuardPlanner.Decision d = GuardPlanner.decide(List.of(Threat.scan("blob", Guard.MAGIC, 11, 29, false)), 11, Guard.RANGE);
 		assertEquals(Guard.RANGE, d.guard());
 	}
 
@@ -82,7 +82,7 @@ class GuardPlannerTest
 	void scanIsSatisfiedByARangedOrMagicAttackOnTheSameTick()
 	{
 		Threat bat = t(Guard.RANGE, 11, 19);
-		GuardPlanner.Decision d = GuardPlanner.decide(List.of(Threat.scan("blob", Guard.MAGIC, 11, 29), bat), 11, Guard.NONE);
+		GuardPlanner.Decision d = GuardPlanner.decide(List.of(Threat.scan("blob", Guard.MAGIC, 11, 29, false), bat), 11, Guard.NONE);
 		assertEquals(Guard.RANGE, d.guard());
 		assertSame(bat, d.answered());
 		assertFalse(d.conflict());
@@ -91,7 +91,7 @@ class GuardPlannerTest
 	@Test
 	void scanAgainstAMeleeAttackProtectsTheHeavierHit()
 	{
-		Threat scan = Threat.scan("blob", Guard.MAGIC, 11, 29);
+		Threat scan = Threat.scan("blob", Guard.MAGIC, 11, 29, false);
 		GuardPlanner.Decision heavy = GuardPlanner.decide(List.of(scan, t(Guard.MELEE, 11, 49)), 11, Guard.NONE);
 		assertEquals(Guard.MELEE, heavy.guard());
 		assertTrue(heavy.conflict());
