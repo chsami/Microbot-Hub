@@ -25,6 +25,8 @@ class MiningRockLocationsMembersTest {
     private static final WorldPoint RIMMINGTON = new WorldPoint(2975, 3262, 0);
     private static final WorldPoint MINING_GUILD = new WorldPoint(3046, 9756, 0);
     private static final WorldPoint VARROCK_SOUTH_EAST = new WorldPoint(3287, 3368, 0);
+    private static final WorldPoint RIMMINGTON_MINE = new WorldPoint(2977, 3240, 0);
+    private static final WorldPoint ARDOUGNE = new WorldPoint(2662, 3305, 0);
 
     private MockedStatic<Microbot> microbot;
     private MockedStatic<Rs2Player> player;
@@ -72,8 +74,9 @@ class MiningRockLocationsMembersTest {
     }
 
     @Test
-    void bestIronLocationFromRimmingtonOnMembersWorldStaysNearest() {
+    void bestIronLocationNearArdougneOnMembersWorldStaysNearest() {
         when(client.getWorldType()).thenReturn(EnumSet.of(WorldType.MEMBERS));
+        player.when(Rs2Player::getWorldLocation).thenReturn(ARDOUGNE);
 
         LocationOption best = MiningRockLocations.getBestAccessibleLocation(Rocks.IRON);
 
@@ -100,6 +103,21 @@ class MiningRockLocationsMembersTest {
 
         assertEquals("Varrock South East Mine", MiningRockLocations.getBestAccessibleLocation(Rocks.TIN).getName());
         assertEquals("Varrock South East Mine", MiningRockLocations.getBestAccessibleLocation(Rocks.COPPER).getName());
+    }
+
+    @Test
+    void rimmingtonOresFromRimmingtonMineStayAtRimmington() {
+        when(client.getWorldType()).thenReturn(EnumSet.noneOf(WorldType.class));
+        player.when(Rs2Player::getWorldLocation).thenReturn(RIMMINGTON_MINE);
+
+        for (Rocks rock : new Rocks[]{Rocks.TIN, Rocks.COPPER, Rocks.CLAY, Rocks.IRON, Rocks.GOLD}) {
+            assertEquals("Rimmington Mine", MiningRockLocations.getBestAccessibleLocation(rock).getName(), rock.name());
+        }
+    }
+
+    @Test
+    void lumbridgeSwampWestIsListedForCoal() {
+        assertTrue(hasLocation(Rocks.COAL, "Lumbridge Swamp West Mine", new WorldPoint(3149, 3148, 0)));
     }
 
     @Test

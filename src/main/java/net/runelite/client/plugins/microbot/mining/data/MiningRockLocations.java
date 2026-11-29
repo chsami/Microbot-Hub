@@ -254,6 +254,11 @@ public class MiningRockLocations {
                 "Al Kharid Mine", false
         ));
 
+        locations.add(new LocationOption(
+                new WorldPoint(2974, 3243, 0),
+                "Rimmington Mine", false
+        ));
+
         // Dwarven Mine - accessible via Falador
         locations.add(new LocationOption(
                 new WorldPoint(3034, 9822, 0),
@@ -289,6 +294,11 @@ public class MiningRockLocations {
                 "Varrock South East Mine", false
         ));
 
+        locations.add(new LocationOption(
+                new WorldPoint(2974, 3243, 0),
+                "Rimmington Mine", false
+        ));
+
         // Dwarven Mine
         locations.add(new LocationOption(
                 new WorldPoint(3034, 9822, 0),
@@ -305,6 +315,11 @@ public class MiningRockLocations {
         locations.add(new LocationOption(
                 new WorldPoint(3181, 3377, 0),
                 "Varrock South West Mine", false
+        ));
+
+        locations.add(new LocationOption(
+                new WorldPoint(2974, 3243, 0),
+                "Rimmington Mine", false
         ));
 
         // Dwarven Mine
@@ -343,6 +358,11 @@ public class MiningRockLocations {
         locations.add(new LocationOption(
                 new WorldPoint(3285, 3363, 0),
                 "Varrock South East Mine", false
+        ));
+
+        locations.add(new LocationOption(
+                new WorldPoint(2974, 3243, 0),
+                "Rimmington Mine", false
         ));
 
         // Dwarven Mine - underground location
@@ -422,6 +442,11 @@ public class MiningRockLocations {
                 "Barbarian Village Mine", false
         ));
 
+        locations.add(new LocationOption(
+                new WorldPoint(3149, 3148, 0),
+                "Lumbridge Swamp West Mine", false
+        ));
+
         // Seers' Village Coal Trucks - efficient for banking
         locations.add(new LocationOption(
                 new WorldPoint(2569, 3462, 0),
@@ -444,6 +469,11 @@ public class MiningRockLocations {
         locations.add(new LocationOption(
                 new WorldPoint(3296, 3315, 0),
                 "Al Kharid Mine", false
+        ));
+
+        locations.add(new LocationOption(
+                new WorldPoint(2974, 3243, 0),
+                "Rimmington Mine", false
         ));
 
         // Crafting Guild - requires 40 Crafting
