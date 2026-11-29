@@ -1846,16 +1846,6 @@ final class NetworkTransportSupport
             || from.distanceTo2D(to) > 8;
     }
 
-    /**
-     * The shared rows gate the Troll Stronghold secret door on its back-exit unlock for the shared walker
-     * (upstream #2348). This walker keeps its own Troll Stronghold quest gate for that door instead.
-     */
-    static boolean ignoresSharedVarbit(Transport source, int varbitId)
-    {
-        return varbitId == net.runelite.api.gameval.VarbitID.TROLL_OPENED_BACK_EXIT
-            && isTrollStrongholdSecretEntrance(source);
-    }
-
     static boolean isTrollStrongholdSecretEntrance(Transport source)
     {
         if (source == null || source.getType() != TransportType.TRANSPORT
@@ -1868,8 +1858,7 @@ final class NetworkTransportSupport
     private boolean undergroundUnlocksSatisfied(Transport source)
     {
         for (var requirement : source.getVarbits())
-            if (!ignoresSharedVarbit(source, requirement.getVarbitId())
-                && !requirement.matches(Microbot.getVarbitValue(requirement.getVarbitId()))) return false;
+            if (!requirement.matches(Microbot.getVarbitValue(requirement.getVarbitId()))) return false;
         for (var requirement : source.getVarplayers())
             if (!requirement.matches(Microbot.getVarbitPlayerValue(requirement.getVarplayerId()))) return false;
         List<QuestState> states = List.of(QuestState.NOT_STARTED, QuestState.IN_PROGRESS, QuestState.FINISHED);
@@ -1933,7 +1922,8 @@ final class NetworkTransportSupport
         // This is the recorded long approach. The Trollheim teleport approach never
         // passes through this door and keeps its own spell/tablet requirements.
         if (isTrollStrongholdSecretEntrance(source)
-            && Rs2Player.getQuestState(Quest.TROLL_STRONGHOLD) != QuestState.FINISHED) return false;
+            && (Rs2Player.getQuestState(Quest.TROLL_STRONGHOLD) != QuestState.FINISHED
+                || !undergroundUnlocksSatisfied(source))) return false;
         if (source.getType() == TransportType.TELEPORTATION_LEVER
             && (!config.allowWildernessTravel() || !config.useWildernessLevers()
                 || !client.getWorldType().contains(WorldType.MEMBERS))) return false;
@@ -2032,7 +2022,6 @@ final class NetworkTransportSupport
         ArrayList<Object> varbits = new ArrayList<>();
         for (var requirement : source.getVarbits())
         {
-            if (ignoresSharedVarbit(source, requirement.getVarbitId())) continue;
             char comparator = requirement.getOperator().name().contains("GREATER") ? '>' : '=';
             varbits.add(requirementCtor.newInstance(
                 requirement.getVarbitId(), requirement.getValue(), comparator));
