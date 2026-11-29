@@ -41,7 +41,7 @@ import net.runelite.client.ui.overlay.OverlayManager;
 )
 public class DroInfernoPrayersPlugin extends Plugin
 {
-	static final String version = "2.0.1";
+	static final String version = "2.0.2";
 	static final int INFERNO_REGION = 9043;
 
 	@Inject
@@ -129,8 +129,8 @@ public class DroInfernoPrayersPlugin extends Plugin
 		inside = true;
 		int tick = client.getTickCount();
 		w.gameTick(tick);
-		List<Threat> threats = reader.read(client, tick);
 		Guard current = w.observed();
+		List<Threat> threats = reader.read(client, tick, current);
 		GuardPlanner.Decision decision = GuardPlanner.decide(threats, tick + 1, current);
 		Player me = client.getLocalPlayer();
 		boolean moving = me != null && me.getPoseAnimation() != me.getIdlePoseAnimation();

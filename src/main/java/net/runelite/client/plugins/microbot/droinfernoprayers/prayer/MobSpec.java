@@ -26,6 +26,8 @@ public final class MobSpec
 	private boolean meleeInContact;
 	private boolean targetingOnly;
 	private int checkDelay;
+	private int scanLead;
+	private Guard shown = Guard.NONE;
 	private final Map<Integer, Guard> attacks = new HashMap<>();
 	private final Map<Integer, Integer> quietFor = new HashMap<>();
 	private final Map<Integer, Reaction> reactions = new HashMap<>();
@@ -62,6 +64,28 @@ public final class MobSpec
 		MobSpec spec = new MobSpec(name, Guard.NONE, 0, 0, weight);
 		spec.steady = false;
 		return spec;
+	}
+
+	public static MobSpec scanner(String name, int speed, int range, int weight, int lead, Guard shown)
+	{
+		MobSpec spec = new MobSpec(name, Guard.NONE, speed, range, weight);
+		spec.steady = false;
+		spec.scanLead = lead;
+		spec.shown = shown;
+		return spec;
+	}
+
+	public static Guard forcedBy(Guard overhead)
+	{
+		switch (overhead)
+		{
+			case MAGIC:
+				return Guard.RANGE;
+			case RANGE:
+				return Guard.MAGIC;
+			default:
+				return Guard.NONE;
+		}
 	}
 
 	/** Animation that is an attack: sets the clock. */
@@ -135,6 +159,21 @@ public final class MobSpec
 	public int checkDelay()
 	{
 		return checkDelay;
+	}
+
+	public boolean scanner()
+	{
+		return scanLead > 0;
+	}
+
+	public int scanLead()
+	{
+		return scanLead;
+	}
+
+	public Guard shown()
+	{
+		return shown;
 	}
 
 	public boolean isAttack(int animation)

@@ -15,7 +15,10 @@ potions and inventory.
 - Monsters out of range or behind a pillar are not prayed against. A monster ready to attack is pre-armed when you or
   it are moving, since a single step can open its line of sight.
 - Jal-Nib is only prayed against when it is attacking you, not the pillars.
-- Jal-Ak and JalTok-Jad are answered from the style their attack animation shows.
+- Jal-Ak picks its style from the overhead it sees three ticks before each attack. Once its rhythm is known,
+  Protect from Magic is shown on that tick (or Missiles, if Missiles is already up) and the style that overhead
+  forces is prayed on the attack tick.
+- JalTok-Jad is answered from the style its attack animation shows.
 - Two styles checked on the same tick: a known attack beats a guessed one (a monster that has not attacked yet, is
   overdue, or is pre-armed out of sight), so a guess never leaves a real hit unprotected. Between two of the same kind
   the harder-hitting one is protected.

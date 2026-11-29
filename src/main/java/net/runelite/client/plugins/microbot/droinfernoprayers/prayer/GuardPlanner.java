@@ -58,11 +58,20 @@ public final class GuardPlanner
 	public static Decision decide(Collection<Threat> threats, int nextTick, Guard current)
 	{
 		Threat best = null;
+		Threat scan = null;
 		boolean conflict = false;
 		for (Threat t : threats)
 		{
 			if (t.tick() != nextTick || t.guard() == Guard.NONE)
 			{
+				continue;
+			}
+			if (t.scan())
+			{
+				if (scan == null || t.weight() > scan.weight())
+				{
+					scan = t;
+				}
 				continue;
 			}
 			if (best == null)
@@ -77,6 +86,22 @@ public final class GuardPlanner
 			if (heavier(t, best, current))
 			{
 				best = t;
+			}
+		}
+		if (scan != null)
+		{
+			Guard shown = MobSpec.forcedBy(current) != Guard.NONE ? current : scan.guard();
+			if (best == null)
+			{
+				return new Decision(shown, scan, false);
+			}
+			if (MobSpec.forcedBy(best.guard()) == Guard.NONE)
+			{
+				conflict = true;
+				if (heavier(scan, best, current))
+				{
+					return new Decision(shown, scan, true);
+				}
 			}
 		}
 		return best == null ? Decision.CLEAR : new Decision(best.guard(), best, conflict);
