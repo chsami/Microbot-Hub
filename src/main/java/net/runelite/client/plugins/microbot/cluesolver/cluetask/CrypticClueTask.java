@@ -13,14 +13,19 @@ import net.runelite.client.plugins.microbot.Microbot;
 import net.runelite.client.plugins.microbot.util.dialogues.Rs2Dialogue;
 import net.runelite.client.plugins.microbot.api.npc.models.Rs2NpcModel;
 import net.runelite.client.plugins.microbot.util.walker.Rs2Walker;
+import org.slf4j.event.Level;
 
-import java.util.Objects;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Future;
 
 @Slf4j
 public class CrypticClueTask extends ClueTask {
+    public static final String LOCATION_UNKNOWN_MESSAGE = "Cryptic clue: the solver doesn't know where this clue is. Solve it yourself; the solver continues with your next clue.";
+    public static final String STATUS_LOCATION_UNKNOWN = "Can't find where this cryptic clue is - solve it yourself, the solver continues with your next clue";
+    private static final int MAX_MISSING_LOCATION_TICKS = 10;
     private Future<?> currentTask;
+    private int missingLocationTicks;
+    private volatile boolean locationUnknown;
     private final CrypticClue clue;
     private final EventBus eventBus;
     private final ExecutorService backgroundExecutor;
@@ -43,11 +48,26 @@ public class CrypticClueTask extends ClueTask {
         return true; // Task runs asynchronously, lifecycle managed by `onGameTick`.
     }
 
+    public boolean hasUnknownLocation() {
+        return locationUnknown;
+    }
+
+    private void failWithUnknownLocation() {
+        locationUnknown = true;
+        Microbot.log(LOCATION_UNKNOWN_MESSAGE, Level.WARN);
+        completeTask(false);
+    }
+
+    private WorldPoint getClueLocationSafe() {
+        return Microbot.getClientThread()
+                .runOnClientThreadOptional(() -> clue.getLocation(clueScrollPlugin))
+                .orElse(null);
+    }
+
     private void walkToLocation() {
-        WorldPoint location = clue.getLocation(clueScrollPlugin);
+        WorldPoint location = getClueLocationSafe();
         if (location == null) {
-            log.error("Clue location is null.");
-            completeTask(false);
+            failWithUnknownLocation();
             return;
         }
 
@@ -91,11 +111,20 @@ public class CrypticClueTask extends ClueTask {
             log.debug("Player location unavailable; will retry next tick");
             return;
         }
-        WorldPoint clueLocation = clue.getLocation(clueScrollPlugin);
 
         switch (state) {
             case WALKING_TO_LOCATION:
-                if (isWithinRadius(Objects.requireNonNull(clueLocation), playerLocation, 30)) {
+                WorldPoint clueLocation = getClueLocationSafe();
+                if (clueLocation == null) {
+                    if (++missingLocationTicks >= MAX_MISSING_LOCATION_TICKS) {
+                        failWithUnknownLocation();
+                        return;
+                    }
+                    log.debug("Clue location unavailable; will retry next tick");
+                    return;
+                }
+                missingLocationTicks = 0;
+                if (isWithinRadius(clueLocation, playerLocation, 30)) {
                     log.info("Arrived at clue location.");
                     transitionToNextState();
                 }

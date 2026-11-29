@@ -191,6 +191,18 @@ class AnvilSmitherCheckTest {
         assertTrue(slow > n / 100 && slow < n * 25 / 100, "slow " + slow);
     }
 
+    /** A third to two thirds of alch casts move the cursor a little, a few move it properly, never every cast. */
+    @Test
+    void theAlchCursorDriftsButNotOnABeat() {
+        Random r = new Random(5);
+        for (int i = 0; i < 500; i++) {
+            AnvilHabits h = AnvilHabits.draw(r);
+            assertTrue(h.alchNudgePct >= 35 && h.alchNudgePct <= 70);
+            assertTrue(h.alchResettlePct >= 2 && h.alchResettlePct <= 7);
+            assertTrue(h.alchNudgePx >= 1.2 && h.alchNudgePx < 2.8);
+        }
+    }
+
     @Test
     void sessionsDiffer() {
         Random r = new Random(3);
