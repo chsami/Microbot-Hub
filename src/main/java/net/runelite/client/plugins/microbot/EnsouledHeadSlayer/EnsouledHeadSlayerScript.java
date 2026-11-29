@@ -75,7 +75,7 @@ public class EnsouledHeadSlayerScript extends Script {
                 switch (BOT_STATE) {
                     case BANKING:
                         if (handleBanking(config)) {
-                            if (Rs2Inventory.count("Ensouled") < 1) {
+                            if (!sleepUntil(() -> Rs2Inventory.count("Ensouled") > 0, 3000)) {
                                 Microbot.log("No ensouled heads found in inventory, stopping script.");
                                 shutdown();
                                 return;
@@ -143,11 +143,15 @@ public class EnsouledHeadSlayerScript extends Script {
                 .collect(Collectors.toList());
         if (enemy.isEmpty() && Rs2Player.getInteracting() == null && Microbot.getRs2TileObjectCache().query().withId(ENSOULED_GROUND_GRAPHICS).nearest() == null) {
             var ensouledHeadItem = Rs2Inventory.get("ensouled");
-            var spell = Arrays.stream(Rs2EnsouledHead.values())
-                    .filter(x -> x.hasRequirements() && Objects.equals(x.getName(), ensouledHeadItem.getName()))
-                    .findFirst()
-                    .orElse(null);
+            var spell = ensouledHeadItem == null ? null : headForName(ensouledHeadItem.getName());
             if (spell != null) {
+                if (!spell.hasRequirements()) {
+                    if (spell.getMagicSpell().hasRequiredSpellbook()) {
+                        Microbot.log("Missing runes or Magic level " + spell.getMagicLevelRequirement() + " to reanimate " + spell.getName() + ", stopping script.");
+                        shutdown();
+                    }
+                    return;
+                }
                 Rs2Magic.cast(spell.getMagicSpell());
                 sleepUntil(() -> Rs2Tab.getCurrentTab() == InterfaceTab.INVENTORY, 1000);
                 Rs2Inventory.interact(ensouledHeadItem);
@@ -284,13 +288,21 @@ public class EnsouledHeadSlayerScript extends Script {
         }
     }
 
-    private void withdrawRunesForSpell(Spell spell) {
+    void withdrawRunesForSpell(Spell spell) {
         if (spell == null) return;
 
         spell.getRequiredRunes(28).forEach((rune, count) -> {
             int withdrawCount = Rs2Random.nextInt(count, count * 2, 0.5, true);
-            Rs2Bank.withdrawX(rune.getId(), withdrawCount);
+            Rs2Bank.withdrawX(rune.getItemId(), withdrawCount);
         });
+    }
+
+    static Rs2EnsouledHead headForName(String name) {
+        if (name == null) return null;
+        return Arrays.stream(Rs2EnsouledHead.values())
+                .filter(x -> x != Rs2EnsouledHead.ALL_IN_BANK && Objects.equals(x.getName(), name))
+                .findFirst()
+                .orElse(null);
     }
 
     private boolean useInventorySetup(EnsouledHeadSlayerConfig config) {
