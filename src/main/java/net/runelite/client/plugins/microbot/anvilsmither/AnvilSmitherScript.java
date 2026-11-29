@@ -146,6 +146,8 @@ public class AnvilSmitherScript extends Script {
     private static final int ANVIL_INTERACT_DISTANCE = 12;
     private static final int BANK_INTERACT_DISTANCE = 12;
     private static final int OBJECT_SEARCH_RADIUS = 15;
+    /** The Grand Exchange booth with Bank on it; its twin (10061) opens the exchange instead. */
+    private static final int GRAND_EXCHANGE_BANK_BOOTH = 10060;
 
     /** What the inventory is filled with: bars by id, or keel parts by exact name for large keels. */
     private static class MatContext {
@@ -879,18 +881,23 @@ public class AnvilSmitherScript extends Script {
             return State.BANKING;
         }
 
-        if (!isNearBank()) {
+        // Started away from the work area (the Grand Exchange, say): a bank within reach is used
+        // where we stand. With bars in it the first load is carried to the anvil from here; with
+        // none, the alch stage runs here instead of after a walk across the map.
+        final WorldPoint bankAt = isNearBank() ? bankLocation : playerLoc;
+        if (!isNearBank() && bankCounters(playerLoc).isEmpty()) {
             debug("Walking to bank... (dist=" + playerLoc.distanceTo(bankLocation) + ")");
             walkTowards(bankLocation, this::isNearBank);
             return State.BANKING;
         }
 
-        debug("Clicking the bank, dist=" + playerLoc.distanceTo(bankLocation));
+        debug(bankAt == bankLocation ? "Clicking the bank, dist=" + playerLoc.distanceTo(bankLocation)
+                : "Using the bank here, " + playerLoc.distanceTo(bankLocation) + " tiles from the work area");
         // Resting on the booth already: the pause after the load was the noticing, so press.
         if (!leftClickDoes(topMenuEntry(), "Bank", -1)) react(480);
 
         int epochBeforeOpen = Rs2Bank.getBankLiveEpoch();
-        if (!interactWithBank()) {
+        if (!interactWithBank(bankAt)) {
             if (Rs2Player.isMoving()) return State.BANKING;
             debug("Bank interact failed");
             return State.RECOVERY;
@@ -1430,7 +1437,8 @@ public class AnvilSmitherScript extends Script {
                 return inSlot != null && isMade(inSlot);
             }, 1800);
             info(moved ? "Moved the stack under the spell (slot " + slot + ")"
-                    : "The stack did not move to slot " + slot + " (try " + alchSlotTries + "/3, tab " + Rs2Tab.getCurrentTab() + ")");
+                    : "The stack did not move to slot " + slot + " (try " + alchSlotTries + "/3, tab " + Rs2Tab.getCurrentTab()
+                    + (InputArbiter.isHuman() ? ", real mouse or key input seen" : "") + ")");
             return State.ALCHING;
         }
 
@@ -1496,11 +1504,18 @@ public class AnvilSmitherScript extends Script {
         if (spellWidget == null) return false;
         Rectangle spot = spellWidget.getBounds();
 
-        // A hand on a mouse is not perfectly still: now and then the cursor shifts a pixel or two.
+        // A hand on a mouse is never still for long, and a cursor on one pixel for minutes reads as
+        // a machine: a third to two thirds of casts nudge it a pixel or two, and now and then it is settled again
+        // somewhere else on the icon. How often is this session's own.
         java.awt.Point at = Microbot.getMouse().getMousePosition();
-        if (at != null && rng.nextInt(100) < 12) {
-            int x = at.x + (int) Math.round(rng.nextGaussian() * 2.5), y = at.y + (int) Math.round(rng.nextGaussian() * 2.5);
-            if (spot.contains(x, y)) Microbot.getNaturalMouse().moveTo(x, y);
+        int drift = rng.nextInt(100);
+        if (at != null && drift < habits.alchResettlePct) {
+            java.awt.Point aim = pointInside(spot);
+            if (aim != null) Microbot.getNaturalMouse().moveTo(aim.x, aim.y);
+        } else if (at != null && drift < habits.alchResettlePct + habits.alchNudgePct) {
+            int x = at.x + (int) Math.round(rng.nextGaussian() * habits.alchNudgePx);
+            int y = at.y + (int) Math.round(rng.nextGaussian() * habits.alchNudgePx);
+            if ((x != at.x || y != at.y) && spot.contains(x, y)) Microbot.getNaturalMouse().moveTo(x, y);
         }
 
         NewMenuEntry cast = awaitCast(120, spellName);
@@ -1796,9 +1811,19 @@ public class AnvilSmitherScript extends Script {
         }
     }
 
-    private boolean interactWithBank() {
+    /** Bank counters around a tile, nearest first: bank booths and the Grand Exchange's bank side. */
+    private List<Rs2TileObjectModel> bankCounters(WorldPoint anchor) {
+        List<Rs2TileObjectModel> found = nearby("Bank booth", anchor);
+        for (Rs2TileObjectModel booth : nearby("Grand Exchange booth", anchor)) {
+            if (booth.getId() == GRAND_EXCHANGE_BANK_BOOTH) found.add(booth);
+        }
+        found.sort(Comparator.comparingInt(o -> o.getWorldLocation().distanceTo(anchor)));
+        return found;
+    }
+
+    private boolean interactWithBank(WorldPoint anchor) {
         try {
-            Rs2TileObjectModel booth = choose(nearby("Bank booth", bankLocation), bankLocation);
+            Rs2TileObjectModel booth = choose(bankCounters(anchor), anchor);
             if (booth != null) {
                 return clickLikeAPlayer(booth, "Bank");
             }
@@ -1806,7 +1831,7 @@ public class AnvilSmitherScript extends Script {
             // 3 tiles from the counter, and a deposit box leaves the bank unreadable.
             Rs2NpcModel banker = Microbot.getRs2NpcCache().query()
                     .withNameContains("Banker")
-                    .nearestOnClientThread(bankLocation, OBJECT_SEARCH_RADIUS);
+                    .nearestOnClientThread(anchor, OBJECT_SEARCH_RADIUS);
             if (banker == null) {
                 debug("No bank booth or banker found");
                 return false;
