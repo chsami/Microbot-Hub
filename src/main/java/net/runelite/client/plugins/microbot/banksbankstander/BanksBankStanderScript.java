@@ -286,7 +286,13 @@ public class BanksBankStanderScript extends Script {
     }
 
     static boolean usesOnlyFirstItem(BanksBankStanderConfig config) {
-        return config.secondItemQuantity() <= 0 && config.thirdItemQuantity() <= 0 && config.fourthItemQuantity() <= 0;
+        return isUnused(config.secondItemIdentifier(), config.secondItemQuantity())
+                && isUnused(config.thirdItemIdentifier(), config.thirdItemQuantity())
+                && isUnused(config.fourthItemIdentifier(), config.fourthItemQuantity());
+    }
+
+    private static boolean isUnused(String identifier, int quantity) {
+        return quantity <= 0 || identifier.isBlank();
     }
 
     static List<Rs2ItemModel> slotsInOrder(int itemId, InteractOrder interactOrder) {

@@ -31,10 +31,16 @@ class BanksBankStanderFastPathTest {
     }
 
     @Test
-    void anyLaterItemWithQuantityDisablesFastPath() {
+    void blankSecondItemWithDefaultQuantityStillUsesFastPath() {
+        assertTrue(BanksBankStanderScript.usesOnlyFirstItem(config("", 27, 0, 0)));
+        assertTrue(BanksBankStanderScript.usesOnlyFirstItem(config("", 27, 5, 5)));
+    }
+
+    @Test
+    void anyLaterItemWithTextAndQuantityDisablesFastPath() {
         assertFalse(BanksBankStanderScript.usesOnlyFirstItem(config("Vial of water", 14, 0, 0)));
-        assertFalse(BanksBankStanderScript.usesOnlyFirstItem(config("", 0, 1, 0)));
-        assertFalse(BanksBankStanderScript.usesOnlyFirstItem(config("", 0, 0, 1)));
+        assertFalse(BanksBankStanderScript.usesOnlyFirstItem(config("", 0, "Swamp tar", 1, "", 0)));
+        assertFalse(BanksBankStanderScript.usesOnlyFirstItem(config("", 0, "", 0, "Pestle and mortar", 1)));
     }
 
     @Test
@@ -60,12 +66,16 @@ class BanksBankStanderFastPathTest {
     }
 
     private static BanksBankStanderConfig config(String secondItem, int secondQuantity, int thirdQuantity, int fourthQuantity) {
+        return config(secondItem, secondQuantity, "", thirdQuantity, "", fourthQuantity);
+    }
+
+    private static BanksBankStanderConfig config(String secondItem, int secondQuantity, String thirdItem, int thirdQuantity, String fourthItem, int fourthQuantity) {
         BanksBankStanderConfig config = mock(BanksBankStanderConfig.class);
         when(config.secondItemIdentifier()).thenReturn(secondItem);
         when(config.secondItemQuantity()).thenReturn(secondQuantity);
-        when(config.thirdItemIdentifier()).thenReturn("");
+        when(config.thirdItemIdentifier()).thenReturn(thirdItem);
         when(config.thirdItemQuantity()).thenReturn(thirdQuantity);
-        when(config.fourthItemIdentifier()).thenReturn("");
+        when(config.fourthItemIdentifier()).thenReturn(fourthItem);
         when(config.fourthItemQuantity()).thenReturn(fourthQuantity);
         return config;
     }
