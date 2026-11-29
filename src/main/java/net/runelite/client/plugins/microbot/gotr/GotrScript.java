@@ -65,6 +65,7 @@ public class GotrScript extends Script {
     static final String UNCHARGED_CELL = "Uncharged cell";
     static final int MAX_UNCHARGED_CELLS = 10;
     static final long POWER_UP_RETRY_DELAY_MS = 5000;
+    static final int PORTAL_ARROW_TOLERANCE = 1;
 
     boolean initCheck = false;
     boolean optimizedEssenceLoop = false;
@@ -405,20 +406,35 @@ public class GotrScript extends Script {
     }
 
     private boolean usePortal() {
-        if (!isInHugeMine() && Microbot.getClient().hasHintArrow() && shouldTakePortal(Rs2Inventory.count(GUARDIAN_ESSENCE), config.maxAmountEssence())) {
-            if (leaveLargeMine()) return true;
-            WorldPoint portalPoint = Microbot.getClient().getHintArrowPoint();
-            if (portalPoint == null) return false;
-            Rs2Walker.walkFastCanvas(portalPoint);
-            sleepUntil(Rs2Player::isMoving);
-            Microbot.getRs2TileObjectCache().query().withId(portalId).within(portalPoint, 0).interact();
-            log("Found a portal spawn...interacting with it...");
-            Rs2Player.waitForWalking();
-            sleepUntil(() -> isInHugeMine());
-            sleepUntil(() -> getGuardiansPower() > 0);
-            return true;
-        }
-        return false;
+        if (isInHugeMine() || !shouldTakePortal(Rs2Inventory.count(GUARDIAN_ESSENCE), config.maxAmountEssence())) return false;
+        Rs2TileObjectModel portal = findHintedPortal();
+        if (portal == null) return false;
+        if (leaveLargeMine()) return true;
+        WorldPoint portalPoint = portal.getWorldLocation();
+        if (portalPoint == null) return false;
+        Rs2Walker.walkFastCanvas(portalPoint);
+        sleepUntil(Rs2Player::isMoving);
+        if (!portal.click()) return false;
+        log("Found a portal spawn...interacting with it...");
+        Rs2Player.waitForWalking();
+        sleepUntil(() -> isInHugeMine());
+        sleepUntil(() -> getGuardiansPower() > 0);
+        return true;
+    }
+
+    private Rs2TileObjectModel findHintedPortal() {
+        if (!Microbot.getClient().hasHintArrow()) return null;
+        WorldPoint arrowPoint = Microbot.getClient().getHintArrowPoint();
+        Rs2TileObjectModel portal = Microbot.getRs2TileObjectCache().query().withId(portalId).nearest(arrowPoint, PORTAL_ARROW_TOLERANCE);
+        WorldPoint portalPoint = portal == null ? null : portal.getWorldLocation();
+        return isLivePortalArrow(arrowPoint, portalPoint, portalClock.isRoundRunning()) ? portal : null;
+    }
+
+    static boolean isLivePortalArrow(WorldPoint arrowPoint, WorldPoint portalPoint, boolean roundRunning) {
+        return roundRunning
+                && arrowPoint != null
+                && portalPoint != null
+                && arrowPoint.distanceTo(portalPoint) <= PORTAL_ARROW_TOLERANCE;
     }
 
     static boolean shouldTakePortal(int essenceHeld, int maxEssence) {
@@ -621,7 +637,7 @@ public class GotrScript extends Script {
     }
 
     private void mineGuardianRemains() {
-        if (Microbot.getClient().hasHintArrow())
+        if (findHintedPortal() != null)
             return;
         if (Rs2Inventory.isFull()) {
             shouldMineGuardianRemains = false;
