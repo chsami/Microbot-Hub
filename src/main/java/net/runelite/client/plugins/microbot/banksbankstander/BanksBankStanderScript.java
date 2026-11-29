@@ -6,6 +6,7 @@ import net.runelite.client.plugins.microbot.Microbot;
 import net.runelite.client.plugins.microbot.Script;
 import net.runelite.client.plugins.microbot.util.bank.Rs2Bank;
 import net.runelite.client.plugins.microbot.util.equipment.Rs2Equipment;
+import net.runelite.client.plugins.microbot.util.inventory.InteractOrder;
 import net.runelite.client.plugins.microbot.util.inventory.Rs2Inventory;
 import net.runelite.client.plugins.microbot.util.inventory.Rs2ItemModel;
 import net.runelite.client.plugins.microbot.util.keyboard.Rs2Keyboard;
@@ -48,12 +49,10 @@ public class BanksBankStanderScript extends Script {
     public static boolean isWaitingForPrompt = false;
     private long timeValue;
     private int randomNum;
-    List<Rs2ItemModel> inventorySlots;
 
     public boolean run(BanksBankStanderConfig config) {
         this.config = config; // Initialize the config object before accessing its parameters
         itemsProcessed = 0;
-        inventorySlots = null;
 
         sleepMin = config.sleepMin();
         sleepMax = config.sleepMax();
@@ -69,8 +68,6 @@ public class BanksBankStanderScript extends Script {
         secondItemId = resolveItemId("Second Item", config.secondItemIdentifier());
         thirdItemId = resolveItemId("Third Item", config.thirdItemIdentifier());
         fourthItemId = resolveItemId("Fourth Item", config.fourthItemIdentifier());
-
-        inventorySlots = calculateInteractOrder(new ArrayList<>(Rs2Inventory.items().collect(Collectors.toList())), config.interactOrder());
 
         mainScheduledFuture = scheduledExecutorService.scheduleWithFixedDelay(() -> {
             if (!Microbot.isLoggedIn()) return;
@@ -277,17 +274,23 @@ public class BanksBankStanderScript extends Script {
             }
             return;
         }
-        if (config.secondItemIdentifier().isBlank() && config.thirdItemIdentifier().isBlank() && config.fourthItemIdentifier().isBlank() && Rs2Inventory.hasItemAmount(itemId, config.firstItemQuantity())) {
+        if (usesOnlyFirstItem(config) && Rs2Inventory.hasItemAmount(itemId, config.firstItemQuantity())) {
             //Process inventory quickly (cleaning herbs)
-            for (Rs2ItemModel itemToInteract : inventorySlots) {
-                if (itemToInteract != null) {
-                    Rs2Inventory.interact(itemToInteract, config.menu());
-                }
+            for (Rs2ItemModel itemToInteract : slotsInOrder(itemId, config.interactOrder())) {
+                Rs2Inventory.interact(itemToInteract, config.menu());
             }
             sleepUntilTick(1);
         } else {
             Rs2Inventory.interact(itemId, config.menu());
         }
+    }
+
+    static boolean usesOnlyFirstItem(BanksBankStanderConfig config) {
+        return config.secondItemQuantity() <= 0 && config.thirdItemQuantity() <= 0 && config.fourthItemQuantity() <= 0;
+    }
+
+    static List<Rs2ItemModel> slotsInOrder(int itemId, InteractOrder interactOrder) {
+        return calculateInteractOrder(Rs2Inventory.items(item -> item.getId() == itemId).collect(Collectors.toCollection(ArrayList::new)), interactOrder);
     }
 
     private int calculateSleepDuration(double multiplier) {
