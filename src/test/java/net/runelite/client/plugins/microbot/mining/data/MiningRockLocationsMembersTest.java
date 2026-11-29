@@ -24,6 +24,7 @@ class MiningRockLocationsMembersTest {
 
     private static final WorldPoint RIMMINGTON = new WorldPoint(2975, 3262, 0);
     private static final WorldPoint MINING_GUILD = new WorldPoint(3046, 9756, 0);
+    private static final WorldPoint VARROCK_SOUTH_EAST = new WorldPoint(3287, 3368, 0);
 
     private MockedStatic<Microbot> microbot;
     private MockedStatic<Rs2Player> player;
@@ -90,6 +91,46 @@ class MiningRockLocationsMembersTest {
             assertEquals("Mining Guild", best.getName(), rock.name());
             assertFalse(best.isMembersOnly(), rock.name());
         }
+    }
+
+    @Test
+    void tinAndCopperFromVarrockSouthEastStayAtVarrockSouthEast() {
+        when(client.getWorldType()).thenReturn(EnumSet.noneOf(WorldType.class));
+        player.when(Rs2Player::getWorldLocation).thenReturn(VARROCK_SOUTH_EAST);
+
+        assertEquals("Varrock South East Mine", MiningRockLocations.getBestAccessibleLocation(Rocks.TIN).getName());
+        assertEquals("Varrock South East Mine", MiningRockLocations.getBestAccessibleLocation(Rocks.COPPER).getName());
+    }
+
+    @Test
+    void lumbridgeSwampMinesMatchTheirOres() {
+        WorldPoint swampEast = new WorldPoint(3229, 3148, 0);
+        WorldPoint swampWest = new WorldPoint(3149, 3148, 0);
+
+        for (Rocks rock : new Rocks[]{Rocks.TIN, Rocks.COPPER}) {
+            assertTrue(hasLocation(rock, "Lumbridge Swamp East Mine", swampEast), rock.name());
+            assertTrue(lacksLocation(rock, "Lumbridge Swamp West Mine", swampWest), rock.name());
+        }
+        for (Rocks rock : new Rocks[]{Rocks.MITHRIL, Rocks.ADAMANTITE}) {
+            assertTrue(hasLocation(rock, "Lumbridge Swamp West Mine", swampWest), rock.name());
+            assertTrue(lacksLocation(rock, "Lumbridge Swamp East Mine", swampEast), rock.name());
+        }
+        for (Rocks rock : new Rocks[]{Rocks.TIN, Rocks.COPPER}) {
+            assertTrue(MiningRockLocations.getResourceLocationsForRock(rock).stream()
+                    .anyMatch(l -> l.getName().equals("Lumbridge Swamp East Mine") && l.getWorldPoint().equals(swampEast)), rock.name());
+            assertTrue(MiningRockLocations.getResourceLocationsForRock(rock).stream()
+                    .noneMatch(l -> l.getWorldPoint().equals(swampWest)), rock.name());
+        }
+    }
+
+    private static boolean hasLocation(Rocks rock, String name, WorldPoint point) {
+        return MiningRockLocations.getLocationsForRock(rock).stream()
+                .anyMatch(l -> l.getName().equals(name) && l.getWorldPoint().equals(point));
+    }
+
+    private static boolean lacksLocation(Rocks rock, String name, WorldPoint point) {
+        return MiningRockLocations.getLocationsForRock(rock).stream()
+                .noneMatch(l -> l.getName().equals(name) || l.getWorldPoint().equals(point));
     }
 
     @Test
