@@ -25,12 +25,12 @@ final class InfernoMobs
 		add(MobSpec.steady("Jal-MejRah", Guard.RANGE, 3, 4, 19)
 			.attack(AnimationID.JALMEJRAH_ATTACK), NpcID.INFERNO_CREATURE_HARPIE);
 
-		// The blob reads the overhead three ticks ahead and then attacks with a style it is not protected from.
-		// Its animation shows the style before the projectile leaves, so it is answered from the animation.
-		add(MobSpec.reactive("Jal-Ak", 29)
-			.reaction(AnimationID.JALAK_ATTACK_MAGIC, Guard.MAGIC, 1, 2)
-			.reaction(AnimationID.JALAK_ATTACK_RANGED, Guard.RANGE, 1, 2)
-			.reaction(AnimationID.JALAK_ATTACK_MELEE, Guard.MELEE, 1), NpcID.INFERNO_CREATURE_SPLITTER);
+		// The blob reads the overhead three ticks before each attack and then attacks with a style it is not
+		// protected from. Its animation comes too late to answer, so it only sets the clock.
+		add(MobSpec.scanner("Jal-Ak", 6, 15, 29, 3, Guard.MAGIC)
+			.attack(AnimationID.JALAK_ATTACK_MAGIC)
+			.attack(AnimationID.JALAK_ATTACK_RANGED)
+			.attack(AnimationID.JALAK_ATTACK_MELEE), NpcID.INFERNO_CREATURE_SPLITTER);
 
 		add(MobSpec.steady("Jal-AkRek-Mej", Guard.MAGIC, 4, 15, 18)
 			.attack(AnimationID.JALAK_ATTACK_MAGIC), NpcID.INFERNO_CREATURE_SPLITTER_MAGE);

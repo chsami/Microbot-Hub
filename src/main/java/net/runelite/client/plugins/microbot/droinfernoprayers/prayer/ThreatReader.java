@@ -3,9 +3,12 @@ package net.runelite.client.plugins.microbot.droinfernoprayers.prayer;
 import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.Deque;
+import java.util.HashMap;
 import java.util.Iterator;
 import java.util.List;
+import java.util.Map;
 import java.util.function.IntFunction;
+import lombok.extern.slf4j.Slf4j;
 import net.runelite.api.Actor;
 import net.runelite.api.Client;
 import net.runelite.api.NPC;
@@ -17,8 +20,23 @@ import net.runelite.api.coords.WorldArea;
  * Turns what the client shows into upcoming attacks. Animations are queued as they arrive and stamped with the
  * tick on the next GameTick, so every clock uses the same tick numbering as the planner.
  */
+@Slf4j
 public final class ThreatReader
 {
+	private static final class Plan
+	{
+		final Guard shown;
+		final Guard guard;
+		final int tick;
+
+		Plan(Guard shown, Guard guard, int tick)
+		{
+			this.shown = shown;
+			this.guard = guard;
+			this.tick = tick;
+		}
+	}
+
 	private static final class Seen
 	{
 		final int index;
@@ -37,6 +55,7 @@ public final class ThreatReader
 	private final AttackClock clock = new AttackClock();
 	private final Deque<Seen> seen = new ArrayDeque<>();
 	private final List<Threat> committed = new ArrayList<>();
+	private final Map<Integer, Plan> plans = new HashMap<>();
 	private int hostiles;
 
 	public ThreatReader(IntFunction<MobSpec> specs)
@@ -49,6 +68,7 @@ public final class ThreatReader
 		clock.clear();
 		seen.clear();
 		committed.clear();
+		plans.clear();
 		hostiles = 0;
 	}
 
@@ -64,6 +84,7 @@ public final class ThreatReader
 	public void despawned(int npcIndex)
 	{
 		clock.forget(npcIndex);
+		plans.remove(npcIndex);
 	}
 
 	/** Adds an attack that has already been committed, checked on {@code tick}. */
@@ -83,10 +104,10 @@ public final class ThreatReader
 	 *
 	 * @param tick the tick the GameTick just reported
 	 */
-	public List<Threat> read(Client client, int tick)
+	public List<Threat> read(Client client, int tick, Guard up)
 	{
 		int nextTick = tick + 1;
-		stamp(tick);
+		stamp(tick, up);
 		committed.removeIf(t -> t.tick() < nextTick);
 		List<Threat> threats = new ArrayList<>(committed);
 		hostiles = 0;
@@ -106,6 +127,11 @@ public final class ThreatReader
 				continue;
 			}
 			hostiles++;
+			if (spec.scanner())
+			{
+				scanner(npc, spec, tick, up, view, mine, threats);
+				continue;
+			}
 			if (!spec.steady())
 			{
 				continue;
@@ -160,7 +186,41 @@ public final class ThreatReader
 		return threats;
 	}
 
-	private void stamp(int tick)
+	private void scanner(NPC npc, MobSpec spec, int tick, Guard up, WorldView view, WorldArea mine, List<Threat> threats)
+	{
+		int index = npc.getIndex();
+		Integer last = clock.lastAttack(index);
+		if (last == null)
+		{
+			return;
+		}
+		int attack = last + spec.speed;
+		int scan = attack - spec.scanLead();
+		if (scan == tick)
+		{
+			Guard guard = MobSpec.forcedBy(up);
+			plans.put(index, new Plan(up, guard, attack));
+			log.debug("{} scanned {} on tick {}: attack on tick {} prayed {}", spec.name, up.label(), tick, attack, guard.label());
+		}
+		WorldArea area = npc.getWorldArea();
+		if (area == null || mine == null || area.distanceTo(mine) > spec.range)
+		{
+			return;
+		}
+		boolean guessed = !area.hasLineOfSightTo(view, mine);
+		if (scan > tick)
+		{
+			threats.add(Threat.scan(spec.name, spec.shown(), scan, spec.weight, guessed));
+			return;
+		}
+		Plan plan = plans.get(index);
+		if (plan != null && plan.tick == attack && attack > tick && plan.guard != Guard.NONE)
+		{
+			threats.add(new Threat(spec.name, plan.guard, attack, spec.weight, guessed));
+		}
+	}
+
+	private void stamp(int tick, Guard up)
 	{
 		while (!seen.isEmpty())
 		{
@@ -173,6 +233,14 @@ public final class ThreatReader
 			if (spec.isAttack(s.animation))
 			{
 				clock.attacked(s.index, tick);
+				if (spec.scanner())
+				{
+					Plan plan = plans.remove(s.index);
+					log.debug("{} attack animation {} on tick {}: overhead up {}, planned {} for tick {} after scanning {}",
+						spec.name, s.animation, tick, up.label(),
+						plan == null ? "nothing" : plan.guard.label(), plan == null ? "-" : plan.tick,
+						plan == null ? "-" : plan.shown.label());
+				}
 			}
 			int quiet = spec.quietTicks(s.animation);
 			if (quiet >= 0)
