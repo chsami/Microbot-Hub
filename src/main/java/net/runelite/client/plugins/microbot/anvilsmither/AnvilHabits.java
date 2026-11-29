@@ -24,6 +24,12 @@ final class AnvilHabits {
     final int otherSpotPct;
     /** Chance of a short break after a load, when the Break Handler allows them. */
     final double microBreakChance;
+    /** Out of 100 alch casts, how many shift the resting cursor a pixel or two first. */
+    final int alchNudgePct;
+    /** Out of 100 alch casts, how many settle the cursor somewhere else on the spell icon. */
+    final int alchResettlePct;
+    /** Spread of a nudge in pixels. */
+    final double alchNudgePx;
 
     private AnvilHabits(Random r) {
         pace = 0.85 + r.nextDouble() * 0.40;
@@ -35,6 +41,9 @@ final class AnvilHabits {
         offScreenPct = 8 + r.nextInt(18);
         otherSpotPct = 3 + r.nextInt(8);
         microBreakChance = 0.01 + r.nextDouble() * 0.03;
+        alchNudgePct = 35 + r.nextInt(36);
+        alchResettlePct = 2 + r.nextInt(6);
+        alchNudgePx = 1.2 + r.nextDouble() * 1.6;
     }
 
     static AnvilHabits draw(Random r) {
@@ -75,7 +84,8 @@ final class AnvilHabits {
 
     String describe() {
         return String.format("pace %.2f, watching %d%%%% of loads, away %d%%%%, cursor moves on %d%%%% (off-window %d%%%%), "
-                        + "other booth or anvil %d%%%%, break chance %.1f%%%%",
-                pace, attentivePct, afkPct, idleMovePct, offScreenPct, otherSpotPct, microBreakChance * 100);
+                        + "other booth or anvil %d%%%%, break chance %.1f%%%%, alch cursor nudged on %d%%%% of casts and re-settled on %d%%%%",
+                pace, attentivePct, afkPct, idleMovePct, offScreenPct, otherSpotPct, microBreakChance * 100,
+                alchNudgePct, alchResettlePct);
     }
 }
