@@ -24,7 +24,7 @@ import java.awt.*;
 )
 @Slf4j
 public class AutoMiningPlugin extends Plugin {
-    public static final String version = "1.0.21";
+    public static final String version = "1.0.22";
     @Inject
     private AutoMiningConfig config;
     @Provides

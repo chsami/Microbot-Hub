@@ -29,7 +29,7 @@ import net.runelite.client.ui.overlay.OverlayManager;
 @PluginDependency(ClueScrollPlugin.class)
 public class ClueSolverPlugin extends Plugin {
 
-    final static String version = "1.0.12";
+    final static String version = "1.0.13";
     private static final String CONFIG_GROUP = "cluesolver";
     private static final String ENABLE_KEY = "enableClueSolver";
     @Inject
