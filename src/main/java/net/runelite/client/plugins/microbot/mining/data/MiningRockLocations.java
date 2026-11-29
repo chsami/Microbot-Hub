@@ -169,10 +169,10 @@ public class MiningRockLocations {
     private static List<ResourceLocationOption> getTinRockResourceLocations() {
         List<ResourceLocationOption> locations = new ArrayList<>();
 
-        // Lumbridge Swamp West Mine - great for beginners, close to bank (estimated 4-5 tin rocks)
+        // Lumbridge Swamp East Mine - great for beginners, close to bank (estimated 4-5 tin rocks)
         locations.add(new ResourceLocationOption(
-                new WorldPoint(3149, 3148, 0),
-                "Lumbridge Swamp West Mine",
+                new WorldPoint(3229, 3148, 0),
+                "Lumbridge Swamp East Mine",
                 false, // F2P location
                 5 // Number of tin rock spawns
         ));
@@ -199,10 +199,10 @@ public class MiningRockLocations {
                 7 // Number of copper rock spawns
         ));
 
-        // Lumbridge Swamp West Mine - good for F2P (estimated 4-5 copper rocks)
+        // Lumbridge Swamp East Mine - good for F2P (estimated 4-5 copper rocks)
         locations.add(new ResourceLocationOption(
-                new WorldPoint(3149, 3148, 0),
-                "Lumbridge Swamp West Mine",
+                new WorldPoint(3229, 3148, 0),
+                "Lumbridge Swamp East Mine",
                 false, // F2P location
                 5 // Number of copper rock spawns
         ));
@@ -231,10 +231,10 @@ public class MiningRockLocations {
     private static List<LocationOption> getTinRockLocations() {
         List<LocationOption> locations = new ArrayList<>();
 
-        // Lumbridge Swamp West Mine - great for beginners, close to bank
+        // Lumbridge Swamp East Mine - great for beginners, close to bank
         locations.add(new LocationOption(
-                new WorldPoint(3149, 3148, 0),
-                "Lumbridge Swamp West Mine", false
+                new WorldPoint(3229, 3148, 0),
+                "Lumbridge Swamp East Mine", false
         ));
 
         // Varrock South West Mine - close to Varrock west bank
@@ -243,10 +243,20 @@ public class MiningRockLocations {
                 "Varrock South West Mine", false
         ));
 
+        locations.add(new LocationOption(
+                new WorldPoint(3285, 3363, 0),
+                "Varrock South East Mine", false
+        ));
+
         // Al Kharid Mine - close to Al Kharid bank
         locations.add(new LocationOption(
                 new WorldPoint(3296, 3315, 0),
                 "Al Kharid Mine", false
+        ));
+
+        locations.add(new LocationOption(
+                new WorldPoint(2974, 3243, 0),
+                "Rimmington Mine", false
         ));
 
         // Dwarven Mine - accessible via Falador
@@ -267,16 +277,26 @@ public class MiningRockLocations {
                 "Al Kharid Mine", false
         ));
 
-        // Lumbridge Swamp West Mine - good for F2P
+        // Lumbridge Swamp East Mine - good for F2P
         locations.add(new LocationOption(
-                new WorldPoint(3149, 3148, 0),
-                "Lumbridge Swamp West Mine", false
+                new WorldPoint(3229, 3148, 0),
+                "Lumbridge Swamp East Mine", false
         ));
 
         // Varrock South West Mine
         locations.add(new LocationOption(
                 new WorldPoint(3181, 3377, 0),
                 "Varrock South West Mine", false
+        ));
+
+        locations.add(new LocationOption(
+                new WorldPoint(3285, 3363, 0),
+                "Varrock South East Mine", false
+        ));
+
+        locations.add(new LocationOption(
+                new WorldPoint(2974, 3243, 0),
+                "Rimmington Mine", false
         ));
 
         // Dwarven Mine
@@ -295,6 +315,11 @@ public class MiningRockLocations {
         locations.add(new LocationOption(
                 new WorldPoint(3181, 3377, 0),
                 "Varrock South West Mine", false
+        ));
+
+        locations.add(new LocationOption(
+                new WorldPoint(2974, 3243, 0),
+                "Rimmington Mine", false
         ));
 
         // Dwarven Mine
@@ -333,6 +358,11 @@ public class MiningRockLocations {
         locations.add(new LocationOption(
                 new WorldPoint(3285, 3363, 0),
                 "Varrock South East Mine", false
+        ));
+
+        locations.add(new LocationOption(
+                new WorldPoint(2974, 3243, 0),
+                "Rimmington Mine", false
         ));
 
         // Dwarven Mine - underground location
@@ -412,6 +442,11 @@ public class MiningRockLocations {
                 "Barbarian Village Mine", false
         ));
 
+        locations.add(new LocationOption(
+                new WorldPoint(3149, 3148, 0),
+                "Lumbridge Swamp West Mine", false
+        ));
+
         // Seers' Village Coal Trucks - efficient for banking
         locations.add(new LocationOption(
                 new WorldPoint(2569, 3462, 0),
@@ -434,6 +469,11 @@ public class MiningRockLocations {
         locations.add(new LocationOption(
                 new WorldPoint(3296, 3315, 0),
                 "Al Kharid Mine", false
+        ));
+
+        locations.add(new LocationOption(
+                new WorldPoint(2974, 3243, 0),
+                "Rimmington Mine", false
         ));
 
         // Crafting Guild - requires 40 Crafting
@@ -507,10 +547,10 @@ public class MiningRockLocations {
                 "Dwarven Mine", false
         ));
 
-        // Lumbridge Swamp East Mine
+        // Lumbridge Swamp West Mine
         locations.add(new LocationOption(
-                new WorldPoint(3229, 3148, 0),
-                "Lumbridge Swamp East Mine", false
+                new WorldPoint(3149, 3148, 0),
+                "Lumbridge Swamp West Mine", false
         ));
 
         return locations;
@@ -538,10 +578,10 @@ public class MiningRockLocations {
                 "Al Kharid Mine", false
         ));
 
-        // Lumbridge Swamp East Mine
+        // Lumbridge Swamp West Mine
         locations.add(new LocationOption(
-                new WorldPoint(3229, 3148, 0),
-                "Lumbridge Swamp East Mine", false
+                new WorldPoint(3149, 3148, 0),
+                "Lumbridge Swamp West Mine", false
         ));
 
         // Neitiznot Mine - requires The Fremennik Isles quest
