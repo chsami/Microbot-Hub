@@ -146,6 +146,7 @@ public class VorkathScript extends Script {
                 if (!super.run()) return;
                 if (Microbot.getClient().getRealSkillLevel(Skill.HITPOINTS) > 0
                         && Microbot.getClient().getBoostedSkillLevel(Skill.HITPOINTS) <= 0) {
+                    acidPools.clear();
                     State afterDeath = stateAfterDeath(state);
                     if (afterDeath != state) {
                         log("You died at Vorkath. After respawning the script goes back to Torfinn in Rellekka to collect your items.", Level.WARN);
@@ -723,8 +724,7 @@ public class VorkathScript extends Script {
         return new WorldPoint(farX, rowY, 0);
     }
 
-    private void resetAcidWalk() {
-        acidPools.clear();
+    void resetAcidWalk() {
         acidWalkTarget = null;
         lastAcidPlayerLoc = null;
         lastAcidTick = -1;
@@ -758,6 +758,7 @@ public class VorkathScript extends Script {
         if (!hasAcidProj && !hasRedAcidProj && acidTiles.isEmpty()) {
             vorkath.click("Attack");
             state = State.FIGHT_VORKATH;
+            acidPools.clear();
             resetAcidWalk();
             return;
         }
@@ -793,30 +794,6 @@ public class VorkathScript extends Script {
         if (!target.equals(acidWalkTarget) || !moved) {
             acidWalkTarget = target;
             Rs2Walker.walkFastLocal(LocalPoint.fromWorld(Microbot.getClient(), target));
-        }
-    }
-
-    private void testWooxWalk() {
-        vorkath = Microbot.getRs2NpcCache().query().withId(NpcID.VORKATH_SLEEPING).first();
-
-        Object[] clientState = Microbot.getClientThread().invoke(() -> {
-            WorldPoint playerLoc = Microbot.getClient().getLocalPlayer().getWorldLocation();
-            WorldPoint vorkathLoc = vorkath.getWorldLocation();
-            return new Object[]{playerLoc, vorkathLoc};
-        });
-
-        WorldPoint playerLocation = (WorldPoint) clientState[0];
-        WorldPoint vorkathLoc = (WorldPoint) clientState[1];
-
-        WorldPoint safeTile = findSafeTile(vorkathLoc, playerLocation);
-
-        if (safeTile != null) {
-            if (playerLocation.equals(safeTile)) {
-                vorkath.click("Attack");
-            } else {
-                Rs2Player.eatAt(60);
-                Rs2Walker.walkFastLocal(LocalPoint.fromWorld(Microbot.getClient(), safeTile));
-            }
         }
     }
 }

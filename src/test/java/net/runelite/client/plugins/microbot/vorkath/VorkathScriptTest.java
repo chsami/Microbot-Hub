@@ -81,6 +81,17 @@ class VorkathScriptTest {
     }
 
     @Test
+    void acidPredictedBeforeThePhaseStartsStillSteersTheWalk() {
+        VorkathScript script = new VorkathScript(null);
+        script.getAcidPools().add(new WorldPoint(2273, 4054, 0));
+
+        script.resetAcidWalk();
+
+        assertTrue(script.getAcidPools().contains(new WorldPoint(2273, 4054, 0)));
+        assertEquals(new WorldPoint(2270, 4054, 0), script.wooxWalkTarget(VORKATH, new WorldPoint(2272, 4054, 0), null));
+    }
+
+    @Test
     void standingOnAcidInTheLaneWalksToASafeTile() {
         VorkathScript script = new VorkathScript(null);
         script.getAcidPools().add(new WorldPoint(2272, 4054, 0));
