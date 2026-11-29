@@ -85,6 +85,11 @@ Shows what it is doing, items made and the load in progress, items per hour with
 For the Microbot RuneLite client only. Automation is against Jagex's rules and can get an account banned. Use at your own risk.
 
 ## Changelog
+### 1.0.2
+- Started beside another bank (the Grand Exchange, say), it uses that bank where you stand: with nothing left to smith it alchs there, and with bars it takes the first load and walks to the anvil.
+- The cursor no longer rests on one pixel through a long alch: a third to two thirds of casts nudge it a pixel or two and now and then it settles somewhere else on the spell, at rates drawn per session.
+- A stack that will not move under the spell now logs whether real mouse or key input was seen.
+
 ### 1.0.1
 New card picture, shorter description and tags, and credits in their own section.
 
