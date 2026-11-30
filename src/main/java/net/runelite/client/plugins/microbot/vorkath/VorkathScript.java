@@ -74,7 +74,7 @@ public class VorkathScript extends Script {
     @Getter
     public final int acidProjectileId = 1483;
     final String ZOMBIFIED_SPAWN = "Zombified Spawn";
-    static final String NO_RELLEKKA_TELEPORT_MESSAGE = "Vorkath stopped: you died and there is no way back to Rellekka to collect your items from Torfinn. Put Teleport to house tabs (with Player-owned house in Rellekka on) or Rellekka teleport tabs in your bank, collect your items and start the script again.";
+    static final String NO_RELLEKKA_TELEPORT_MESSAGE = "Vorkath stopped: you died and there is no Rellekka teleport or Teleport to house tab in your inventory or bank, so the script cannot get back to Torfinn for your items. Get your items back from Torfinn in Rellekka yourself, put Rellekka teleport tabs in your bank (or Teleport to house tabs if your house is in Rellekka and 'POH in Rellekka' is on), then start the script again at a bank.";
     private final int whiteProjectileId = 395;
     private final int redProjectileId = 1481;
     private final int acidRedProjectileId = 1482;
@@ -311,9 +311,10 @@ public class VorkathScript extends Script {
                             }
                         }
 
-                        if (!Rs2Combat.inCombat() && vorkath.click("Attack"))
+                        if (!handleRedBall() && !Rs2Combat.inCombat() && vorkath.click("Attack")) {
                             sleepUntil(() -> Rs2Combat.inCombat() || doesProjectileExistById(redProjectileId), 600);
-                        handleRedBall();
+                            handleRedBall();
+                        }
                         if (Microbot.getClient().getLocalPlayer().getLocalLocation().getSceneY() >= 59) {
                             walkToCenter();
                         }
@@ -465,9 +466,11 @@ public class VorkathScript extends Script {
                                 Rs2Bank.walkToBankAndUseBank();
                                 return;
                             }
+                            sleepUntil(() -> !Rs2Bank.bankItems().isEmpty(), 1800);
                             String deadWalkTeleport = deadWalkTeleportItem(config.pohInRellekka(), Rs2Bank::hasItem);
                             if (deadWalkTeleport == null) {
                                 Rs2Bank.closeBank();
+                                log(NO_RELLEKKA_TELEPORT_MESSAGE, Level.WARN);
                                 Microbot.showMessage(NO_RELLEKKA_TELEPORT_MESSAGE);
                                 Microbot.stopPlugin(VorkathPlugin.class);
                                 return;
@@ -602,14 +605,16 @@ public class VorkathScript extends Script {
         Rs2Prayer.toggle(Rs2PrayerEnum.PROTECT_RANGE, onOff);
     }
 
-    private void handleRedBall() {
-        if (doesProjectileExistById(redProjectileId)) {
-            redBallWalk();
-            Rs2NpcModel vorkathNpc = Microbot.getRs2NpcCache().query().withName("Vorkath").firstOnClientThread();
-            if (vorkathNpc != null) {
-                vorkathNpc.click("Attack");
-            }
+    private boolean handleRedBall() {
+        if (!doesProjectileExistById(redProjectileId)) {
+            return false;
         }
+        redBallWalk();
+        Rs2NpcModel vorkathNpc = Microbot.getRs2NpcCache().query().withName("Vorkath").firstOnClientThread();
+        if (vorkathNpc != null) {
+            vorkathNpc.click("Attack");
+        }
+        return true;
     }
 
     static boolean castCrumbleUndead(Rs2NpcModel spawn) {

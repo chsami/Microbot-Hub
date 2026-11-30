@@ -3,6 +3,7 @@ package net.runelite.client.plugins.microbot.vorkath;
 import net.runelite.api.Actor;
 import net.runelite.api.NPC;
 import net.runelite.api.coords.WorldPoint;
+import net.runelite.client.config.ConfigItem;
 import net.runelite.client.plugins.microbot.api.npc.models.Rs2NpcModel;
 import net.runelite.client.plugins.microbot.util.magic.Rs2Magic;
 import net.runelite.client.plugins.skillcalculator.skills.MagicAction;
@@ -127,6 +128,14 @@ class VorkathScriptTest {
     void deadWalkWithoutAnyRellekkaTeleportInTheBankHasNothingToWithdraw() {
         assertNull(VorkathScript.deadWalkTeleportItem(true, name -> false));
         assertNull(VorkathScript.deadWalkTeleportItem(false, "Teleport to house"::equals));
+    }
+
+    @Test
+    void noRellekkaTeleportStopMessageNamesThePohSettingAsThePanelShowsIt() throws NoSuchMethodException {
+        String label = VorkathConfig.class.getMethod("pohInRellekka").getAnnotation(ConfigItem.class).name();
+
+        assertTrue(VorkathScript.NO_RELLEKKA_TELEPORT_MESSAGE.contains("'" + label + "'"));
+        assertTrue(VorkathScript.NO_RELLEKKA_TELEPORT_MESSAGE.contains("start the script again at a bank"));
     }
 
     @Test
