@@ -10,17 +10,25 @@ import net.runelite.client.plugins.microbot.util.bank.Rs2Bank;
 import net.runelite.client.plugins.microbot.util.grandexchange.Rs2GrandExchange;
 import net.runelite.client.plugins.microbot.util.inventory.Rs2Inventory;
 import net.runelite.client.plugins.microbot.util.math.Rs2Random;
+import net.runelite.client.plugins.microbot.util.player.Rs2Player;
 import net.runelite.client.plugins.microbot.util.shop.Rs2Shop;
 import net.runelite.client.plugins.microbot.util.skills.slayer.Rs2Slayer;
+import org.slf4j.event.Level;
 
 import java.util.ArrayList;
+import java.util.Collection;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.concurrent.TimeUnit;
+import java.util.function.IntSupplier;
 import java.util.stream.Collectors;
 
 @Slf4j
 public class ShopScript extends Script {
     public static List<ShopItem> shopItems = new ArrayList<>();
+    static final int MAX_FAILED_SHOP_ROUNDS = 3;
+    private int failedShopRounds = 0;
 
     static ShopType nextShopType(List<ShopItem> items) {
         for (ShopItem item : items) {
@@ -31,8 +39,34 @@ public class ShopScript extends Script {
         return ShopType.GRAND_EXCHANGE;
     }
 
-    public boolean run(AIOFighterConfig config) {
+    static int budgetUnitPrice(ShopType shopType, int gePrice, IntSupplier storePrice) {
+        if (shopType == ShopType.GRAND_EXCHANGE) {
+            return gePrice > 0 ? (int) (gePrice * 1.1) : Math.max(0, storePrice.getAsInt());
+        }
+        if (shopType == ShopType.SLAYER_SHOP) {
+            return Math.max(0, storePrice.getAsInt());
+        }
+        return 0;
+    }
 
+    static List<ShopItem> settlePurchases(List<ShopItem> queue, Collection<ShopItem> bought, ShopType shopType) {
+        queue.removeAll(bought);
+        return queue.stream()
+                .filter(item -> item != null && item.getShopType() == shopType)
+                .collect(Collectors.toList());
+    }
+
+    boolean shouldGiveUpShopping(boolean leftUnbought) {
+        if (!leftUnbought) {
+            failedShopRounds = 0;
+            return false;
+        }
+        failedShopRounds++;
+        return failedShopRounds >= MAX_FAILED_SHOP_ROUNDS;
+    }
+
+    public boolean run(AIOFighterConfig config) {
+        failedShopRounds = 0;
         mainScheduledFuture = scheduledExecutorService.scheduleWithFixedDelay(() -> {
             try {
 
@@ -47,10 +81,19 @@ public class ShopScript extends Script {
                 }
 
                 int totalCost = 0;
+                Map<ShopItem, Integer> gePrices = new HashMap<>();
                 log.info("ShopScript: Calculating total cost for shop items.");
                 for (ShopItem item : shopItems) {
-                    if (item.getShopType() != ShopType.SLAYER_SHOP) continue;
-                    int itemPrice = Microbot.getRs2ItemManager().getPrice(item.getItemId());
+                    if (item.getShopType() != ShopType.SLAYER_SHOP && item.getShopType() != ShopType.GRAND_EXCHANGE) continue;
+                    int gePrice = -1;
+                    if (item.getShopType() == ShopType.GRAND_EXCHANGE) {
+                        gePrice = Microbot.getRs2ItemManager().getGEPrice(item.getName());
+                        if (gePrice > 0) {
+                            gePrices.put(item, gePrice);
+                        }
+                    }
+                    int itemPrice = budgetUnitPrice(item.getShopType(), gePrice,
+                            () -> Microbot.getRs2ItemManager().getPrice(item.getItemId()));
                     int itemCost = itemPrice * item.getQuantity();
                     log.info("ShopScript: Item: {}, Quantity: {}, Unit Price: {}, Cost: {}",
                             item.getName(), item.getQuantity(), itemPrice, itemCost);
@@ -97,7 +140,12 @@ public class ShopScript extends Script {
                                         }
                                     }
                                     Rs2Shop.closeShop();
-                                    shopItems.removeAll(filteredList);
+                                    filteredList.removeIf(item -> !Rs2Inventory.contains(item.getName()));
+                                    List<ShopItem> unbought = settlePurchases(shopItems, filteredList, ShopType.SLAYER_SHOP);
+                                    if (shouldGiveUpShopping(!unbought.isEmpty())) {
+                                        giveUpShopping(unbought, config.slayerMaster().getName());
+                                        return;
+                                    }
                                     AIOFighterPlugin.needShopping = !shopItems.isEmpty();
                                     log.info("ShopScript: SLAYER_SHOP purchases complete. Remaining shop items: {}", shopItems.size());
                                 } else {
@@ -121,6 +169,7 @@ public class ShopScript extends Script {
                                 List<ShopItem> filteredList = shopItems.stream()
                                         .filter(item -> item.getShopType() == ShopType.GRAND_EXCHANGE)
                                         .collect(Collectors.toList());
+                                List<ShopItem> placed = new ArrayList<>();
                                 if (!hasFreeSlots()) {
                                     log.info("ShopScript: No free GE slots available.");
                                     if (canFreeUpSlots()) {
@@ -142,11 +191,13 @@ public class ShopScript extends Script {
                                             log.info("ShopScript: Unable to free up GE slots.");
                                         }
                                     }
-                                    int gePrice = Microbot.getRs2ItemManager().getGEPrice(item.getName());
+                                    Integer cachedPrice = gePrices.get(item);
+                                    int gePrice = cachedPrice != null ? cachedPrice : Microbot.getRs2ItemManager().getGEPrice(item.getName());
                                     int maxPrice = (int) (gePrice * 1.1);
                                     log.info("ShopScript: Buying item: {} at max price: {}", item.getName(), maxPrice);
                                     boolean result = Rs2GrandExchange.buyItem(item.getName(), maxPrice, item.getQuantity());
                                     if (result) {
+                                        placed.add(item);
                                         log.info("ShopScript: Successfully placed GE order for {}", item.getName());
                                         Rs2Random.waitEx(1800, 300);
                                     } else {
@@ -156,9 +207,14 @@ public class ShopScript extends Script {
                                 log.info("ShopScript: Waiting for GE offers to complete.");
                                 sleepUntil(Rs2GrandExchange::hasFinishedBuyingOffers,30000);
                                 Rs2GrandExchange.collectAllToBank();
-                                 AIOFighterPlugin.needShopping = false;
-                                shopItems.clear();
-                                log.info("ShopScript: GRAND_EXCHANGE purchases complete. Shop items list cleared.");
+                                List<ShopItem> unbought = settlePurchases(shopItems, placed, ShopType.GRAND_EXCHANGE);
+                                if (shouldGiveUpShopping(!unbought.isEmpty())) {
+                                    giveUpShopping(unbought, "the Grand Exchange");
+                                    return;
+                                }
+                                shopItems.retainAll(unbought);
+                                 AIOFighterPlugin.needShopping = !shopItems.isEmpty();
+                                log.info("ShopScript: GRAND_EXCHANGE purchases complete. Remaining shop items: {}", shopItems.size());
                             } else {
                                 log.info("ShopScript: Failed to open Grand Exchange interface.");
                             }
@@ -176,9 +232,24 @@ public class ShopScript extends Script {
         }, 0, 600, TimeUnit.MILLISECONDS);
         return true;
     }
+
+    private void giveUpShopping(List<ShopItem> unbought, String source) {
+        String items = unbought.stream()
+                .map(item -> item.getQuantity() + " x " + item.getName())
+                .collect(Collectors.joining(", "));
+        Microbot.log("Could not buy " + items + " from " + source
+                + " (not enough coins or out of stock). Logging out and stopping.", Level.WARN);
+        shopItems.clear();
+        AIOFighterPlugin.needShopping = false;
+        failedShopRounds = 0;
+        Rs2Player.logout();
+        Microbot.stopPlugin(Microbot.getPlugin(AIOFighterPlugin.class.getName()));
+    }
+
     @Override
     public void shutdown() {
         super.shutdown();
+        failedShopRounds = 0;
          AIOFighterPlugin.needShopping = false;
         shopItems.clear();
         log.info("ShopScript: Shutdown initiated. needShopping flag set to false.");

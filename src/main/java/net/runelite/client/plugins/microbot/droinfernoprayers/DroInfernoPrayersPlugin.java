@@ -41,7 +41,7 @@ import net.runelite.client.ui.overlay.OverlayManager;
 )
 public class DroInfernoPrayersPlugin extends Plugin
 {
-	static final String version = "2.0.1";
+	static final String version = "2.0.2";
 	static final int INFERNO_REGION = 9043;
 
 	@Inject
@@ -129,8 +129,8 @@ public class DroInfernoPrayersPlugin extends Plugin
 		inside = true;
 		int tick = client.getTickCount();
 		w.gameTick(tick);
-		List<Threat> threats = reader.read(client, tick);
 		Guard current = w.observed();
+		List<Threat> threats = reader.read(client, tick, current);
 		GuardPlanner.Decision decision = GuardPlanner.decide(threats, tick + 1, current);
 		Player me = client.getLocalPlayer();
 		boolean moving = me != null && me.getPoseAnimation() != me.getIdlePoseAnimation();
@@ -189,7 +189,11 @@ public class DroInfernoPrayersPlugin extends Plugin
 	String answeringLabel()
 	{
 		Threat t = answering;
-		return t == null ? "-" : t.source();
+		if (t == null)
+		{
+			return "-";
+		}
+		return t.scan() ? t.source() + " (overhead shown)" : t.source();
 	}
 
 	String upcomingLabel()
@@ -200,7 +204,8 @@ public class DroInfernoPrayersPlugin extends Plugin
 		{
 			return "-";
 		}
-		return t.source() + " " + t.guard().label() + " +" + Math.max(0, t.tick() - client.getTickCount());
+		String what = t.scan() ? " shows " + GuardPlanner.shown(t, w.observed()).label() : " " + t.guard().label();
+		return t.source() + what + " +" + Math.max(0, t.tick() - client.getTickCount());
 	}
 
 	String status()

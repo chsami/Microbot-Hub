@@ -27,7 +27,6 @@ public class SlayerScript extends Script {
     @SneakyThrows
     public boolean run(AIOFighterConfig config) {
         this.config = config;
-        Microbot.enableAutoRunOn = false;
         Rs2NpcManager.loadJson();
         mainScheduledFuture = scheduledExecutorService.scheduleWithFixedDelay(() -> {
             try {

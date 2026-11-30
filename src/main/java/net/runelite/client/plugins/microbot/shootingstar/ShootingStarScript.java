@@ -79,6 +79,7 @@ public class ShootingStarScript extends Script
 		initialPlayerLocation = null;
 		state = null;
 		currentStar = null;
+		rs2InventorySetup = null;
 		pickaxe = null;
 		hasEquipment = false;
 		hasInventory = false;
@@ -102,6 +103,11 @@ public class ShootingStarScript extends Script
 				if (initialPlayerLocation == null)
 				{
 					initialPlayerLocation = Rs2Player.getWorldLocation();
+				}
+
+				if (!prepareInventorySetup())
+				{
+					return;
 				}
 
 				if (hasStateChanged())
@@ -423,6 +429,25 @@ public class ShootingStarScript extends Script
 		return config.useInventorySetup();
 	}
 
+	boolean prepareInventorySetup()
+	{
+		if (rs2InventorySetup != null || !isUsingInventorySetup())
+		{
+			return true;
+		}
+
+		Rs2InventorySetup inventorySetup = new Rs2InventorySetup(config.inventorySetup(), mainScheduledFuture);
+		if (!inventorySetup.hasSpellBook())
+		{
+			Microbot.showMessage("Your spellbook is not matching the inventory setup.");
+			Microbot.stopPlugin(plugin);
+			return false;
+		}
+
+		rs2InventorySetup = inventorySetup;
+		return true;
+	}
+
 	private boolean hasSelectedStar()
 	{
 		return plugin.getSelectedStar() != null;
@@ -465,11 +490,8 @@ public class ShootingStarScript extends Script
 		{
 			if (isUsingInventorySetup())
 			{
-				rs2InventorySetup = new Rs2InventorySetup(config.inventorySetup(), mainScheduledFuture);
-				if (!rs2InventorySetup.hasSpellBook())
+				if (!prepareInventorySetup())
 				{
-					Microbot.showMessage("Your spellbook is not matching the inventory setup.");
-					Microbot.stopPlugin(plugin);
 					return null;
 				}
 			}
