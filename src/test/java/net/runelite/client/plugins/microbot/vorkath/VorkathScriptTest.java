@@ -6,6 +6,7 @@ import net.runelite.api.coords.WorldPoint;
 import net.runelite.client.config.ConfigItem;
 import net.runelite.client.plugins.microbot.api.npc.models.Rs2NpcModel;
 import net.runelite.client.plugins.microbot.util.magic.Rs2Magic;
+import net.runelite.client.plugins.microbot.vorkath.enums.Teleport;
 import net.runelite.client.plugins.skillcalculator.skills.MagicAction;
 import org.junit.jupiter.api.Test;
 import org.mockito.MockedStatic;
@@ -77,7 +78,7 @@ class VorkathScriptTest {
     @Test
     void wooxWalkNeverCrossesAcidInTheLane() {
         VorkathScript script = new VorkathScript(null);
-        script.getAcidPools().add(new WorldPoint(2273, 4054, 0));
+        script.getAcidPools().add(new WorldPoint(2274, 4054, 0));
 
         assertEquals(new WorldPoint(2270, 4054, 0), script.wooxWalkTarget(VORKATH, new WorldPoint(2272, 4054, 0), new WorldPoint(2274, 4054, 0)));
     }
@@ -85,21 +86,81 @@ class VorkathScriptTest {
     @Test
     void acidPredictedBeforeThePhaseStartsStillSteersTheWalk() {
         VorkathScript script = new VorkathScript(null);
-        script.getAcidPools().add(new WorldPoint(2273, 4054, 0));
+        script.getAcidPools().add(new WorldPoint(2274, 4054, 0));
 
         script.resetAcidWalk();
 
-        assertTrue(script.getAcidPools().contains(new WorldPoint(2273, 4054, 0)));
+        assertTrue(script.getAcidPools().contains(new WorldPoint(2274, 4054, 0)));
         assertEquals(new WorldPoint(2270, 4054, 0), script.wooxWalkTarget(VORKATH, new WorldPoint(2272, 4054, 0), null));
     }
 
     @Test
     void standingOnAcidInTheLaneWalksToASafeTile() {
         VorkathScript script = new VorkathScript(null);
-        script.getAcidPools().add(new WorldPoint(2272, 4054, 0));
-        script.getAcidPools().add(new WorldPoint(2271, 4055, 0));
+        script.getAcidPools().add(new WorldPoint(2270, 4054, 0));
 
-        assertEquals(new WorldPoint(2273, 4054, 0), script.wooxWalkTarget(VORKATH, new WorldPoint(2272, 4054, 0), null));
+        assertEquals(new WorldPoint(2271, 4054, 0), script.wooxWalkTarget(VORKATH, new WorldPoint(2270, 4054, 0), null));
+    }
+
+    @Test
+    void shortSafeRunInTheLaneMovesToALongerRunInsteadOfCyclingThreeTiles() {
+        VorkathScript script = new VorkathScript(null);
+        script.getAcidPools().add(new WorldPoint(2273, 4054, 0));
+
+        assertEquals(new WorldPoint(2272, 4056, 0), script.wooxWalkTarget(VORKATH, new WorldPoint(2272, 4054, 0), null));
+        assertEquals(new WorldPoint(2271, 4056, 0), script.wooxWalkTarget(VORKATH, new WorldPoint(2271, 4055, 0), null));
+    }
+
+    @Test
+    void wooxWalkKeepsWalkingTheLongerRunItMovedTo() {
+        VorkathScript script = new VorkathScript(null);
+        script.getAcidPools().add(new WorldPoint(2273, 4054, 0));
+
+        assertEquals(new WorldPoint(2274, 4056, 0), script.wooxWalkTarget(VORKATH, new WorldPoint(2270, 4056, 0), null));
+        assertEquals(new WorldPoint(2270, 4056, 0), script.wooxWalkTarget(VORKATH, new WorldPoint(2272, 4056, 0), new WorldPoint(2270, 4056, 0)));
+    }
+
+    @Test
+    void shortSafeRunIsStillWalkedWhenNoLongerRunExists() {
+        VorkathScript script = new VorkathScript(null);
+        for (int y = 4054; y <= 4059; y++) {
+            script.getAcidPools().add(new WorldPoint(2273, y, 0));
+        }
+
+        assertEquals(new WorldPoint(2270, 4054, 0), script.wooxWalkTarget(VORKATH, new WorldPoint(2272, 4054, 0), null));
+    }
+
+    @Test
+    void acidPhaseAttacksOnlyFromALongSafeRunInTheLane() {
+        VorkathScript script = new VorkathScript(null);
+
+        assertTrue(script.canAttackDuringAcid(VORKATH, new WorldPoint(2270, 4054, 0)));
+        assertFalse(script.canAttackDuringAcid(VORKATH, new WorldPoint(2270, 4056, 0)));
+
+        script.getAcidPools().add(new WorldPoint(2273, 4054, 0));
+
+        assertFalse(script.canAttackDuringAcid(VORKATH, new WorldPoint(2270, 4054, 0)));
+        assertEquals(3, script.safeRunLength(VORKATH, new WorldPoint(2270, 4054, 0)));
+    }
+
+    @Test
+    void teleportAwayNeedsTheConfiguredTeleportCarried() {
+        assertFalse(VorkathScript.canTeleportAway(Teleport.VARROCK_TAB, name -> false, true));
+        assertTrue(VorkathScript.canTeleportAway(Teleport.VARROCK_TAB, "Varrock teleport"::equals, false));
+        assertFalse(VorkathScript.canTeleportAway(Teleport.CRAFTING_CAPE, "Varrock teleport"::equals, true));
+        assertTrue(VorkathScript.canTeleportAway(Teleport.CRAFTING_CAPE, "crafting cape"::equals, false));
+        assertTrue(VorkathScript.canTeleportAway(Teleport.JEWELLERY_BOX, name -> false, true));
+        assertTrue(VorkathScript.canTeleportAway(Teleport.JEWELLERY_BOX, "Teleport to house"::equals, false));
+        assertFalse(VorkathScript.canTeleportAway(Teleport.JEWELLERY_BOX, name -> false, false));
+    }
+
+    @Test
+    void missingTeleportMessageNamesTheSettingAndTheSetup() {
+        String message = VorkathScript.noTeleportAwayMessage(Teleport.VARROCK_TAB);
+
+        assertTrue(message.contains("'Teleport' setting is Varrock teleport"));
+        assertTrue(message.contains("Varrock teleport tabs"));
+        assertTrue(message.contains("'vorkath' inventory setup"));
     }
 
     @Test
