@@ -792,9 +792,15 @@ public abstract class Session {
                 && playerLoc.distanceTo(ladder.getWorldLocation()) > LADDER_DIRECT_CLICK_RANGE;
     }
 
+    static final String LADDER_ACTION = "Climb";
+
+    static String ladderAction(Rs2TileObjectModel ladder) {
+        String offered = ladder.findAction(LADDER_ACTION);
+        return offered != null ? offered : LADDER_ACTION;
+    }
+
     protected void climbUp() {
-        climb(true, net.runelite.api.gameval.ObjectID.MOTHERLODE_LADDER_BOTTOM,
-                LADDER_BOTTOM_WALK, "Climb-up");
+        climb(true, net.runelite.api.gameval.ObjectID.MOTHERLODE_LADDER_BOTTOM, LADDER_BOTTOM_WALK);
     }
 
     /**
@@ -802,8 +808,7 @@ public abstract class Session {
      * game path to it; the walker is only used when the ladder is outside the loaded scene or far away.
      */
     protected void climbDown() {
-        climb(false, net.runelite.api.gameval.ObjectID.MOTHERLODE_LADDER_TOP,
-                LADDER_TOP_WALK, "Climb-down");
+        climb(false, net.runelite.api.gameval.ObjectID.MOTHERLODE_LADDER_TOP, LADDER_TOP_WALK);
     }
 
     /**
@@ -813,10 +818,9 @@ public abstract class Session {
      * @param targetIsUp the floor we want to end up on
      * @param ladderId   the ladder object for that direction
      * @param walkPoint  fallback walk target when the ladder is out of scene or far away
-     * @param action     the menu action to click
      */
     private void climb(boolean targetIsUp, int ladderId,
-                       net.runelite.api.coords.WorldPoint walkPoint, String action) {
+                       net.runelite.api.coords.WorldPoint walkPoint) {
         // A climb we already asked for is still happening (walking to it, or on the ladder). Never
         // issue a second click while one is in flight — this is the guard, not a timing window.
         if (ladderClimbPending(targetIsUp)) {
@@ -866,6 +870,7 @@ public abstract class Session {
 
         // The one click that deliberately bypasses clickOnMyFloor(): a ladder is always on the floor
         // we are leaving, so gating it would make climbing impossible. Do not "fix" this to match.
+        String action = ladderAction(ladder);
         if (ladder.click(action)) {
             log.info("[Session] {} ladder", action);
             noteLadderClick();
