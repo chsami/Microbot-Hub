@@ -15,7 +15,20 @@ import java.util.concurrent.TimeUnit;
 
 public class JewelleryEnchantScript extends Script {
 
+    static final int LOOP_DELAY_MS = 600;
+    static final int TICKS_BEFORE_NEXT_CLICK = 2;
+    private static final int ENCHANT_TIMEOUT_MS = 2400;
+    private static final int COOLDOWN_TIMEOUT_MS = 1800;
+
+    private volatile int lastEnchantTick = -1;
+
+    static boolean enchantCooldownElapsed(int currentTick, int lastEnchantTick) {
+        return lastEnchantTick < 0 || currentTick < lastEnchantTick
+                || currentTick - lastEnchantTick >= TICKS_BEFORE_NEXT_CLICK;
+    }
+
     public boolean run(JewelleryEnchantConfig config) {
+        lastEnchantTick = -1;
         mainScheduledFuture = scheduledExecutorService.scheduleWithFixedDelay(() -> {
             try {
                 if (!Microbot.isLoggedIn() || !super.run()) return;
@@ -42,14 +55,19 @@ public class JewelleryEnchantScript extends Script {
                     return;
                 }
 
-                Rs2Magic.cast(jewellery);
+                int unenchantedBefore = Rs2Inventory.count(jewellery.getUnenchantedId());
+                if (!Rs2Magic.cast(jewellery)) return;
                 sleep(200, 300);
-                Rs2Inventory.interact(jewellery.getName(), "Use");
+                sleepUntil(() -> enchantCooldownElapsed(Microbot.getClient().getTickCount(), lastEnchantTick), COOLDOWN_TIMEOUT_MS);
+                if (!Rs2Inventory.interact(jewellery.getName(), "Use")) return;
+                if (sleepUntil(() -> Rs2Inventory.count(jewellery.getUnenchantedId()) < unenchantedBefore, ENCHANT_TIMEOUT_MS)) {
+                    lastEnchantTick = Microbot.getClient().getTickCount();
+                }
 
             } catch (Exception ex) {
                 System.out.println(ex.getMessage());
             }
-        }, 0, 2000, TimeUnit.MILLISECONDS);
+        }, 0, LOOP_DELAY_MS, TimeUnit.MILLISECONDS);
         return true;
     }
 

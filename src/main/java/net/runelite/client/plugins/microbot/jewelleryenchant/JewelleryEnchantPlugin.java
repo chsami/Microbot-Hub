@@ -23,7 +23,7 @@ import javax.inject.Inject;
 )
 @Slf4j
 public class JewelleryEnchantPlugin extends Plugin {
-     static final String version = "1.0.1";
+     static final String version = "1.0.2";
 
     @Inject
     private JewelleryEnchantConfig config;
