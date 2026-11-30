@@ -34,6 +34,7 @@ import net.runelite.client.plugins.microbot.util.player.Rs2Player;
 import net.runelite.client.plugins.microbot.util.prayer.Rs2Prayer;
 import net.runelite.client.plugins.microbot.util.prayer.Rs2PrayerEnum;
 import net.runelite.client.plugins.microbot.util.tabs.Rs2Tab;
+import net.runelite.client.plugins.microbot.util.tile.Rs2Tile;
 import net.runelite.client.plugins.microbot.util.walker.Rs2Walker;
 import net.runelite.client.plugins.microbot.util.widget.Rs2Widget;
 import net.runelite.client.plugins.skillcalculator.skills.MagicAction;
@@ -46,6 +47,7 @@ import java.util.Comparator;
 import java.util.HashSet;
 import java.util.List;
 import java.util.concurrent.TimeUnit;
+import java.util.function.Predicate;
 import java.util.stream.Collectors;
 
 import static net.runelite.client.plugins.microbot.Microbot.log;
@@ -72,6 +74,7 @@ public class VorkathScript extends Script {
     @Getter
     public final int acidProjectileId = 1483;
     final String ZOMBIFIED_SPAWN = "Zombified Spawn";
+    static final String NO_RELLEKKA_TELEPORT_MESSAGE = "Vorkath stopped: you died and there is no Rellekka teleport or Teleport to house tab in your inventory or bank, so the script cannot get back to Torfinn for your items. Get your items back from Torfinn in Rellekka yourself, put Rellekka teleport tabs in your bank (or Teleport to house tabs if your house is in Rellekka and 'POH in Rellekka' is on), then start the script again at a bank.";
     private final int whiteProjectileId = 395;
     private final int redProjectileId = 1481;
     private final int acidRedProjectileId = 1482;
@@ -221,13 +224,7 @@ public class VorkathScript extends Script {
                         if (!isCloseToRelleka()) {
 
                             if (config.pohInRellekka()) {
-                                teleToPoh();
-                                sleepUntil(() -> Microbot.getRs2TileObjectCache().query().withId(4525).first() != null);
-                                Rs2TileObjectModel pohPortal = Microbot.getRs2TileObjectCache().query().withId(4525).first();
-                                if (pohPortal != null) {
-                                    pohPortal.click("Enter");
-                                }
-                                sleepUntil(this::isCloseToRelleka);
+                                teleportToRellekkaThroughPoh();
 
                             } else {
                                 Rs2Inventory.interact("Rellekka teleport", "break");
@@ -314,14 +311,15 @@ public class VorkathScript extends Script {
                             }
                         }
 
-                        if (!Rs2Combat.inCombat() && vorkath.click("Attack"))
-                            sleep(600);
+                        if (!handleRedBall() && !Rs2Combat.inCombat() && vorkath.click("Attack")) {
+                            sleepUntil(() -> Rs2Combat.inCombat() || doesProjectileExistById(redProjectileId), 600);
+                            handleRedBall();
+                        }
                         if (Microbot.getClient().getLocalPlayer().getLocalLocation().getSceneY() >= 59) {
                             walkToCenter();
                         }
                         drinkPotions();
                         handlePrayer();
-                        handleRedBall();
                         Rs2Player.eatAt(75);
                         if (doesProjectileExistById(whiteProjectileId)) {
                             state = State.ZOMBIE_SPAWN;
@@ -363,7 +361,7 @@ public class VorkathScript extends Script {
                             togglePrayer(true);
                             Rs2Tab.switchTo(InterfaceTab.INVENTORY);
                             state = State.FIGHT_VORKATH;
-                            sleepUntil(() -> Microbot.getRs2NpcCache().query().withName(ZOMBIFIED_SPAWN).firstOnClientThread() == null);
+                            sleepUntil(() -> Microbot.getRs2NpcCache().query().withName(ZOMBIFIED_SPAWN).firstOnClientThread() == null || doesProjectileExistById(redProjectileId));
                             if (doesProjectileExistById(redProjectileId)) {
                                 handleRedBall();
                                 sleep(300);
@@ -456,17 +454,31 @@ public class VorkathScript extends Script {
                             }
                         } else {
                             togglePrayer(false);
+                            if (config.pohInRellekka() && !Rs2Bank.isOpen() && teleportToRellekkaThroughPoh()) {
+                                return;
+                            }
                             if (Rs2Inventory.hasItem("Rellekka teleport")) {
                                 Rs2Inventory.interact("Rellekka teleport", "break");
                                 Rs2Player.waitForAnimation();
                                 return;
                             }
-                            Rs2Bank.walkToBank();
-                            Rs2Bank.openBank();
-                            Rs2Bank.withdrawItem("Rellekka teleport");
-                            sleep(150, 400);
+                            if (!Rs2Bank.isOpen()) {
+                                Rs2Bank.walkToBankAndUseBank();
+                                return;
+                            }
+                            sleepUntil(() -> !Rs2Bank.bankItems().isEmpty(), 1800);
+                            String deadWalkTeleport = deadWalkTeleportItem(config.pohInRellekka(), Rs2Bank::hasItem);
+                            if (deadWalkTeleport == null) {
+                                Rs2Bank.closeBank();
+                                log(NO_RELLEKKA_TELEPORT_MESSAGE, Level.WARN);
+                                Microbot.showMessage(NO_RELLEKKA_TELEPORT_MESSAGE);
+                                Microbot.stopPlugin(VorkathPlugin.class);
+                                return;
+                            }
+                            Rs2Bank.withdrawItem(deadWalkTeleport);
+                            sleepUntil(() -> Rs2Inventory.hasItem(deadWalkTeleport), 1800);
                             Rs2Bank.closeBank();
-                            sleepUntil(() -> Rs2Inventory.hasItem("Rellekka teleport"), 1000);
+                            sleepUntil(() -> !Rs2Bank.isOpen());
                         }
                         break;
                     case SELLING_ITEMS:
@@ -593,14 +605,16 @@ public class VorkathScript extends Script {
         Rs2Prayer.toggle(Rs2PrayerEnum.PROTECT_RANGE, onOff);
     }
 
-    private void handleRedBall() {
-        if (doesProjectileExistById(redProjectileId)) {
-            redBallWalk();
-            Rs2NpcModel vorkathNpc = Microbot.getRs2NpcCache().query().withName("Vorkath").firstOnClientThread();
-            if (vorkathNpc != null) {
-                vorkathNpc.click("Attack");
-            }
+    private boolean handleRedBall() {
+        if (!doesProjectileExistById(redProjectileId)) {
+            return false;
         }
+        redBallWalk();
+        Rs2NpcModel vorkathNpc = Microbot.getRs2NpcCache().query().withName("Vorkath").firstOnClientThread();
+        if (vorkathNpc != null) {
+            vorkathNpc.click("Attack");
+        }
+        return true;
     }
 
     static boolean castCrumbleUndead(Rs2NpcModel spawn) {
@@ -640,6 +654,28 @@ public class VorkathScript extends Script {
         return Microbot.getClientThread().invoke(() -> Microbot.getClient().getLocalPlayer().getWorldLocation().distanceTo(new WorldPoint(2670, 3634, 0))) < 80;
     }
 
+    static String deadWalkTeleportItem(boolean pohInRellekka, Predicate<String> inBank) {
+        if (pohInRellekka && inBank.test("Teleport to house")) {
+            return "Teleport to house";
+        }
+        if (inBank.test("Rellekka teleport")) {
+            return "Rellekka teleport";
+        }
+        return null;
+    }
+
+    private boolean teleportToRellekkaThroughPoh() {
+        if (Microbot.getRs2TileObjectCache().query().withId(4525).first() == null && !teleToPoh()) {
+            return false;
+        }
+        Rs2TileObjectModel pohPortal = Microbot.getRs2TileObjectCache().query().withId(4525).first();
+        if (pohPortal != null) {
+            pohPortal.click("Enter");
+        }
+        sleepUntil(this::isCloseToRelleka);
+        return true;
+    }
+
     private boolean teleToPoh() {
         if (Rs2Magic.canCast(MagicAction.TELEPORT_TO_HOUSE)) {
             Rs2Magic.cast(MagicAction.TELEPORT_TO_HOUSE);
@@ -655,14 +691,16 @@ public class VorkathScript extends Script {
 
     private void redBallWalk() {
         WorldPoint currentPlayerLocation = Microbot.getClientThread().invoke(() -> Microbot.getClient().getLocalPlayer().getWorldLocation());
-        WorldPoint sideStepLocation = new WorldPoint(currentPlayerLocation.getX() + 2, currentPlayerLocation.getY(), 0);
-        if (Rs2Random.between(0, 2) == 1) {
-            sideStepLocation = new WorldPoint(currentPlayerLocation.getX() - 2, currentPlayerLocation.getY(), 0);
-        }
-        final WorldPoint _sideStepLocation = sideStepLocation;
+        final WorldPoint _sideStepLocation = sideStepTile(currentPlayerLocation, Rs2Random.between(0, 2) == 1, Rs2Tile::isWalkable);
         Rs2Walker.walkFastLocal(LocalPoint.fromWorld(Microbot.getClient(), _sideStepLocation));
         Rs2Player.waitForWalking();
         sleepUntil(() -> _sideStepLocation.equals(Microbot.getClientThread().invoke(() -> Microbot.getClient().getLocalPlayer().getWorldLocation())));
+    }
+
+    static WorldPoint sideStepTile(WorldPoint from, boolean west, Predicate<WorldPoint> walkable) {
+        WorldPoint preferred = new WorldPoint(from.getX() + (west ? -2 : 2), from.getY(), 0);
+        WorldPoint other = new WorldPoint(from.getX() + (west ? 2 : -2), from.getY(), 0);
+        return walkable.test(preferred) || !walkable.test(other) ? preferred : other;
     }
 
     WorldPoint findSafeTile(WorldPoint vorkathLoc, WorldPoint playerLoc) {

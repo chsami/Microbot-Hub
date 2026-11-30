@@ -3,6 +3,7 @@ package net.runelite.client.plugins.microbot.vorkath;
 import net.runelite.api.Actor;
 import net.runelite.api.NPC;
 import net.runelite.api.coords.WorldPoint;
+import net.runelite.client.config.ConfigItem;
 import net.runelite.client.plugins.microbot.api.npc.models.Rs2NpcModel;
 import net.runelite.client.plugins.microbot.util.magic.Rs2Magic;
 import net.runelite.client.plugins.skillcalculator.skills.MagicAction;
@@ -11,6 +12,7 @@ import org.mockito.MockedStatic;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.argThat;
 import static org.mockito.ArgumentMatchers.eq;
@@ -108,6 +110,49 @@ class VorkathScriptTest {
         assertFalse(script.isPathSafe(new WorldPoint(2272, 4058, 0), new WorldPoint(2272, 4054, 0)));
         assertTrue(script.isPathSafe(new WorldPoint(2272, 4058, 0), new WorldPoint(2270, 4054, 0)));
         assertEquals(new WorldPoint(2271, 4054, 0), script.findSafeTile(VORKATH, new WorldPoint(2272, 4058, 0)));
+    }
+
+    @Test
+    void deadWalkWithPohInRellekkaWithdrawsAHouseTabInsteadOfLoopingForRellekkaTabs() {
+        assertEquals("Teleport to house", VorkathScript.deadWalkTeleportItem(true, "Teleport to house"::equals));
+        assertEquals("Teleport to house", VorkathScript.deadWalkTeleportItem(true, name -> true));
+    }
+
+    @Test
+    void deadWalkFallsBackToRellekkaTabs() {
+        assertEquals("Rellekka teleport", VorkathScript.deadWalkTeleportItem(true, "Rellekka teleport"::equals));
+        assertEquals("Rellekka teleport", VorkathScript.deadWalkTeleportItem(false, name -> true));
+    }
+
+    @Test
+    void deadWalkWithoutAnyRellekkaTeleportInTheBankHasNothingToWithdraw() {
+        assertNull(VorkathScript.deadWalkTeleportItem(true, name -> false));
+        assertNull(VorkathScript.deadWalkTeleportItem(false, "Teleport to house"::equals));
+    }
+
+    @Test
+    void noRellekkaTeleportStopMessageNamesThePohSettingAsThePanelShowsIt() throws NoSuchMethodException {
+        String label = VorkathConfig.class.getMethod("pohInRellekka").getAnnotation(ConfigItem.class).name();
+
+        assertTrue(VorkathScript.NO_RELLEKKA_TELEPORT_MESSAGE.contains("'" + label + "'"));
+        assertTrue(VorkathScript.NO_RELLEKKA_TELEPORT_MESSAGE.contains("start the script again at a bank"));
+    }
+
+    @Test
+    void firebombSideStepGoesTwoTilesToTheChosenSide() {
+        WorldPoint player = new WorldPoint(2273, 4057, 0);
+
+        assertEquals(new WorldPoint(2271, 4057, 0), VorkathScript.sideStepTile(player, true, tile -> true));
+        assertEquals(new WorldPoint(2275, 4057, 0), VorkathScript.sideStepTile(player, false, tile -> true));
+    }
+
+    @Test
+    void firebombSideStepAvoidsABlockedTile() {
+        WorldPoint player = new WorldPoint(2273, 4057, 0);
+        WorldPoint west = new WorldPoint(2271, 4057, 0);
+
+        assertEquals(new WorldPoint(2275, 4057, 0), VorkathScript.sideStepTile(player, true, tile -> !tile.equals(west)));
+        assertEquals(west, VorkathScript.sideStepTile(player, true, tile -> false));
     }
 
     @Test
