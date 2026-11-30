@@ -103,6 +103,24 @@ class VorkathScriptTest {
     }
 
     @Test
+    void standingOnAcidThatSplitsTheLaneWalksToALongerRunOffTheLane() {
+        VorkathScript script = new VorkathScript(null);
+        script.getAcidPools().add(new WorldPoint(2272, 4054, 0));
+        script.getAcidPools().add(new WorldPoint(2271, 4055, 0));
+
+        assertEquals(new WorldPoint(2272, 4056, 0), script.wooxWalkTarget(VORKATH, new WorldPoint(2272, 4054, 0), null));
+    }
+
+    @Test
+    void shortSafeRunIsNotLeftByWalkingThroughAcid() {
+        VorkathScript script = new VorkathScript(null);
+        script.getAcidPools().add(new WorldPoint(2271, 4055, 0));
+        script.getAcidPools().add(new WorldPoint(2270, 4056, 0));
+
+        assertEquals(new WorldPoint(2270, 4054, 0), script.wooxWalkTarget(VORKATH, new WorldPoint(2270, 4054, 0), null));
+    }
+
+    @Test
     void shortSafeRunInTheLaneMovesToALongerRunInsteadOfCyclingThreeTiles() {
         VorkathScript script = new VorkathScript(null);
         script.getAcidPools().add(new WorldPoint(2273, 4054, 0));
@@ -161,6 +179,18 @@ class VorkathScriptTest {
         assertTrue(message.contains("'Teleport' setting is Varrock teleport"));
         assertTrue(message.contains("Varrock teleport tabs"));
         assertTrue(message.contains("'vorkath' inventory setup"));
+        assertTrue(VorkathScript.noTeleportAwayMessage(Teleport.CRAFTING_CAPE).contains("but you do not have a crafting cape, so"));
+        assertTrue(VorkathScript.noTeleportAwayMessage(Teleport.JEWELLERY_BOX).contains("40 Magic to cast Teleport to House"));
+    }
+
+    @Test
+    void missingTeleportMidFightMessageSaysTheScriptKeepsFighting() {
+        String message = VorkathScript.noTeleportMidFightMessage(Teleport.VARROCK_TAB);
+
+        assertTrue(message.contains("you do not have Varrock teleport tabs"));
+        assertTrue(message.contains("keep fighting"));
+        assertTrue(message.contains("Do not stop the script now"));
+        assertFalse(message.contains("start the script again"));
     }
 
     @Test
