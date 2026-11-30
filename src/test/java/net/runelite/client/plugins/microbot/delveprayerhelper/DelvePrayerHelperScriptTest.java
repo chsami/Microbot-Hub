@@ -2,15 +2,18 @@ package net.runelite.client.plugins.microbot.delveprayerhelper;
 
 import net.runelite.api.Client;
 import net.runelite.api.NPC;
+import net.runelite.api.Projectile;
 import net.runelite.client.plugins.microbot.Microbot;
 import net.runelite.client.plugins.microbot.api.npc.Rs2NpcCache;
 import net.runelite.client.plugins.microbot.api.npc.Rs2NpcQueryable;
 import net.runelite.client.plugins.microbot.api.npc.models.Rs2NpcModel;
+import net.runelite.client.plugins.microbot.delveprayerhelper.enums.DelvePrayerHelperProjectile;
 import net.runelite.client.plugins.microbot.util.prayer.Rs2Prayer;
 import net.runelite.client.plugins.microbot.util.prayer.Rs2PrayerEnum;
 import org.junit.jupiter.api.Test;
 import org.mockito.MockedStatic;
 
+import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyBoolean;
 import static org.mockito.ArgumentMatchers.eq;
@@ -59,6 +62,32 @@ class DelvePrayerHelperScriptTest {
             prayer.verify(() -> Rs2Prayer.toggle(eq(Rs2PrayerEnum.PROTECT_RANGE), anyBoolean()), never());
             prayer.verify(() -> Rs2Prayer.toggle(Rs2PrayerEnum.RIGOUR, true));
             prayer.verify(Rs2Prayer::disableAllPrayers, never());
+        }
+    }
+
+    @Test
+    void reportsKeptProtectionPrayerUntilBossIsGone() {
+        DelvePrayerHelperConfig config = mock(DelvePrayerHelperConfig.class);
+        Rs2NpcCache aliveCache = cacheWith(aliveBoss());
+        Rs2NpcCache emptyCache = cacheWith(null);
+        Projectile range = mock(Projectile.class);
+        when(range.getId()).thenReturn(DelvePrayerHelperProjectile.RANGE.getProjectileID());
+
+        try (MockedStatic<Microbot> microbot = mockStatic(Microbot.class);
+             MockedStatic<Rs2Prayer> prayer = mockStatic(Rs2Prayer.class)) {
+            microbot.when(Microbot::getClient).thenReturn(mock(Client.class));
+            microbot.when(Microbot::getRs2NpcCache).thenReturn(aliveCache);
+
+            DelvePrayerHelperScript script = new DelvePrayerHelperScript(null, config);
+            assertEquals("Off", script.getState().getDisplayName());
+
+            script.switchPrayer(range);
+            script.handleProjectiles();
+            assertEquals("Protect from Missiles", script.getState().getDisplayName());
+
+            microbot.when(Microbot::getRs2NpcCache).thenReturn(emptyCache);
+            script.handleProjectiles();
+            assertEquals("Off", script.getState().getDisplayName());
         }
     }
 }

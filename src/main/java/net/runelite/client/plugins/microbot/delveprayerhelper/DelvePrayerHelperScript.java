@@ -117,6 +117,10 @@ public class DelvePrayerHelperScript extends Script {
         }
     }
 
+    public DelvePrayerHelperState getState() {
+        return state;
+    }
+
     public boolean isOffensivePrayerOn() {
         return Rs2Prayer.isPrayerActive(Rs2Prayer.getBestRangePrayer());
     }

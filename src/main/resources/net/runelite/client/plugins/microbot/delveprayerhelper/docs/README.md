@@ -32,6 +32,8 @@ The **Delve Prayer Helper Plugin** automatically prays against the attacks of th
 ## Limitations
 - Sometimes the Plugin bugs out and doesn't pray correctly (Usually at higher Delves), it can sometimes recover (if you didn't die).
 - While praying your mouse input can get interrupted, be careful.
+- The protection prayer stays on for the whole fight (from 1.0.1) and only turns off when the boss is dead or gone. Bring enough prayer restores. "No Offensive Prayer in Shield Phase" only turns off the offensive prayer, not the protection prayer.
+- The rock/slam volley is not detected yet. The helper keeps the last protection prayer (from the boss's last standard attack) on, so if the rocks are a different style, switch prayer manually.
 
 ---
 
