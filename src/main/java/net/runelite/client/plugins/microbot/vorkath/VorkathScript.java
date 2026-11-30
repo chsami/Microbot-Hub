@@ -361,7 +361,7 @@ public class VorkathScript extends Script {
                             togglePrayer(true);
                             Rs2Tab.switchTo(InterfaceTab.INVENTORY);
                             state = State.FIGHT_VORKATH;
-                            sleepUntil(() -> Microbot.getRs2NpcCache().query().withName(ZOMBIFIED_SPAWN).firstOnClientThread() == null);
+                            sleepUntil(() -> Microbot.getRs2NpcCache().query().withName(ZOMBIFIED_SPAWN).firstOnClientThread() == null || doesProjectileExistById(redProjectileId));
                             if (doesProjectileExistById(redProjectileId)) {
                                 handleRedBall();
                                 sleep(300);
