@@ -37,6 +37,7 @@ import net.runelite.client.plugins.microbot.util.tabs.Rs2Tab;
 import net.runelite.client.plugins.microbot.util.tile.Rs2Tile;
 import net.runelite.client.plugins.microbot.util.walker.Rs2Walker;
 import net.runelite.client.plugins.microbot.util.widget.Rs2Widget;
+import net.runelite.client.plugins.microbot.vorkath.enums.Teleport;
 import net.runelite.client.plugins.skillcalculator.skills.MagicAction;
 import org.slf4j.event.Level;
 
@@ -46,9 +47,11 @@ import java.util.Arrays;
 import java.util.Comparator;
 import java.util.HashSet;
 import java.util.List;
+import java.util.Objects;
 import java.util.concurrent.TimeUnit;
 import java.util.function.Predicate;
 import java.util.stream.Collectors;
+import java.util.stream.Stream;
 
 import static net.runelite.client.plugins.microbot.Microbot.log;
 
@@ -75,6 +78,8 @@ public class VorkathScript extends Script {
     public final int acidProjectileId = 1483;
     final String ZOMBIFIED_SPAWN = "Zombified Spawn";
     static final String NO_RELLEKKA_TELEPORT_MESSAGE = "Vorkath stopped: you died and there is no Rellekka teleport or Teleport to house tab in your inventory or bank, so the script cannot get back to Torfinn for your items. Get your items back from Torfinn in Rellekka yourself, put Rellekka teleport tabs in your bank (or Teleport to house tabs if your house is in Rellekka and 'POH in Rellekka' is on), then start the script again at a bank.";
+    static final int MIN_WOOX_RUN = 4;
+    private static final int[] WOOX_ROW_OFFSETS = {0, 2, 3, 4};
     private final int whiteProjectileId = 395;
     private final int redProjectileId = 1481;
     private final int acidRedProjectileId = 1482;
@@ -83,6 +88,7 @@ public class VorkathScript extends Script {
     private WorldPoint acidWalkTarget;
     private WorldPoint lastAcidPlayerLoc;
     private int lastAcidTick = -1;
+    private boolean teleportAwayMissingLogged = false;
     public int vorkathSessionKills = 0;
     public int tempVorkathKills = 0;
     public int kcPerTrip = 0;
@@ -140,6 +146,7 @@ public class VorkathScript extends Script {
         state = State.BANKING;
         hasEquipment = false;
         hasInventory = false;
+        teleportAwayMissingLogged = false;
         tempVorkathKills = config.SellItemsAtXKills();
         Microbot.getSpecialAttackConfigs().setSpecialAttack(true);
 
@@ -202,6 +209,13 @@ public class VorkathScript extends Script {
                             sleep(1000);
                         }
                         if (hasEquipment && hasInventory) {
+                            if (!hasTeleportAway()) {
+                                String noTeleportMessage = noTeleportAwayMessage(config.teleportMode());
+                                log(noTeleportMessage, Level.WARN);
+                                Microbot.showMessage(noTeleportMessage);
+                                Microbot.stopPlugin(VorkathPlugin.class);
+                                return;
+                            }
                             healAndDrinkPrayerPotion();
                             if (hasEquipment && hasInventory) {
                                 state = State.TELEPORT_TO_RELLEKKA;
@@ -299,14 +313,12 @@ public class VorkathScript extends Script {
                             sleepUntil(() -> Microbot.getRs2TileItemCache().query().withName("Superior dragon bones").within(20).first() != null, 15000);
                             return;
                         }
-                        if (config.KillsPerTrip() > 0 && kcPerTrip >= config.KillsPerTrip()) {
-                            leaveVorkath();
+                        if (config.KillsPerTrip() > 0 && kcPerTrip >= config.KillsPerTrip() && leaveVorkath()) {
                             return;
                         }
                         if (Rs2Inventory.getInventoryFood().isEmpty()) {
                             double treshHold = (double) (Microbot.getClient().getBoostedSkillLevel(Skill.HITPOINTS) * 100) / Microbot.getClient().getRealSkillLevel(Skill.HITPOINTS);
-                            if (treshHold < 50) {
-                                leaveVorkath();
+                            if (treshHold < 50 && leaveVorkath()) {
                                 return;
                             }
                         }
@@ -535,8 +547,15 @@ public class VorkathScript extends Script {
         }
     }
 
-    private void leaveVorkath() {
+    private boolean leaveVorkath() {
         kcPerTrip = 0;
+        if (!hasTeleportAway() && isVorkathAwake()) {
+            if (!teleportAwayMissingLogged) {
+                log(noTeleportMidFightMessage(config.teleportMode()), Level.WARN);
+                teleportAwayMissingLogged = true;
+            }
+            return false;
+        }
         togglePrayer(false);
         Rs2Player.toggleRunEnergy(true);
         switch (config.teleportMode()) {
@@ -569,8 +588,72 @@ public class VorkathScript extends Script {
         }
         Rs2Player.waitForAnimation();
         sleepUntil(() -> !Microbot.getClient().isInInstancedRegion());
+        if (isVorkathAwake()) {
+            return true;
+        }
         state = State.TELEPORT_AWAY;
+        return true;
+    }
 
+    private boolean isVorkathAwake() {
+        if (!Microbot.getClient().isInInstancedRegion()) {
+            return false;
+        }
+        Rs2NpcModel awakeVorkath = Microbot.getRs2NpcCache().query().withId(NpcID.VORKATH).first();
+        return awakeVorkath != null && !awakeVorkath.isDead();
+    }
+
+    private boolean hasTeleportAway() {
+        return canTeleportAway(config.teleportMode(),
+                name -> Rs2Inventory.hasItem(name) || Rs2Equipment.isWearing(name),
+                Rs2Magic.canCast(MagicAction.TELEPORT_TO_HOUSE));
+    }
+
+    static boolean canTeleportAway(Teleport mode, Predicate<String> carried, boolean canCastHouseTeleport) {
+        switch (mode) {
+            case VARROCK_TAB:
+                return carried.test(mode.getItemName());
+            case CRAFTING_CAPE:
+                return carried.test("crafting cape");
+            case JEWELLERY_BOX:
+                return canCastHouseTeleport || carried.test("Teleport to house");
+            default:
+                return false;
+        }
+    }
+
+    static String noTeleportAwayMessage(Teleport mode) {
+        return "Vorkath: the 'Teleport' setting is " + mode + " but you do not have " + missingTeleport(mode)
+                + ", so the script cannot leave Vorkath when your food runs out or the trip ends. Add "
+                + teleportToCarry(mode) + " to your 'vorkath' inventory setup or pick another Teleport, then start the script again at a bank.";
+    }
+
+    static String noTeleportMidFightMessage(Teleport mode) {
+        return "Vorkath: it is time to leave but you do not have " + missingTeleport(mode)
+                + ", so the script will keep fighting and dodging. Do not stop the script now. After this trip, add "
+                + teleportToCarry(mode) + " to your 'vorkath' inventory setup.";
+    }
+
+    private static String missingTeleport(Teleport mode) {
+        switch (mode) {
+            case CRAFTING_CAPE:
+                return "a crafting cape";
+            case JEWELLERY_BOX:
+                return "Teleport to house tabs, or the runes and 40 Magic to cast Teleport to House on the standard spellbook";
+            default:
+                return "Varrock teleport tabs";
+        }
+    }
+
+    private static String teleportToCarry(Teleport mode) {
+        switch (mode) {
+            case CRAFTING_CAPE:
+                return "a crafting cape";
+            case JEWELLERY_BOX:
+                return "Teleport to house tabs or the runes for Teleport to House";
+            default:
+                return "Varrock teleport tabs";
+        }
     }
 
     private boolean drinkPotions() {
@@ -704,16 +787,75 @@ public class VorkathScript extends Script {
     }
 
     WorldPoint findSafeTile(WorldPoint vorkathLoc, WorldPoint playerLoc) {
-        WorldPoint swPoint = new WorldPoint(vorkathLoc.getX() + 1, vorkathLoc.getY() - 8, 0);
-        WorldArea wooxWalkArea = new WorldArea(swPoint, 5, 1);
+        List<WorldPoint> laneTiles = safeWooxTiles(vorkathLoc, true);
+        List<WorldPoint> otherTiles = safeWooxTiles(vorkathLoc, false);
+        Predicate<WorldPoint> longRun = tile -> safeRunLength(vorkathLoc, tile) >= MIN_WOOX_RUN;
 
-        List<WorldPoint> safeTiles = wooxWalkArea.toWorldPointList().stream().filter(this::isTileSafe).collect(Collectors.toList());
+        List<List<WorldPoint>> candidates = List.of(
+                laneTiles.stream().filter(longRun).collect(Collectors.toList()),
+                otherTiles.stream().filter(longRun).collect(Collectors.toList()),
+                laneTiles,
+                otherTiles);
+        Predicate<WorldPoint> safePath = tile -> isPathSafe(playerLoc, tile);
+        return Stream.concat(
+                        candidates.stream().map(tiles -> closestTile(playerLoc, tiles, safePath)),
+                        candidates.stream().map(tiles -> closestTile(playerLoc, tiles, tile -> true)))
+                .filter(Objects::nonNull)
+                .findFirst()
+                .orElse(null);
+    }
 
-        Comparator<WorldPoint> closestX = Comparator.comparingInt(tile -> Math.abs(tile.getX() - playerLoc.getX()));
-        return safeTiles.stream()
-                .filter(tile -> isPathSafe(playerLoc, tile))
-                .min(closestX)
-                .orElseGet(() -> safeTiles.stream().min(closestX).orElse(null));
+    private WorldPoint closestTile(WorldPoint playerLoc, List<WorldPoint> tiles, Predicate<WorldPoint> allowed) {
+        Comparator<WorldPoint> closest = Comparator.<WorldPoint>comparingInt(tile -> tile.distanceTo2D(playerLoc))
+                .thenComparingInt(tile -> Math.abs(tile.getX() - playerLoc.getX()));
+        return tiles.stream()
+                .filter(allowed)
+                .min(closest)
+                .orElse(null);
+    }
+
+    private List<WorldPoint> safeWooxTiles(WorldPoint vorkathLoc, boolean laneRow) {
+        List<WorldPoint> tiles = new ArrayList<>();
+        for (int offset : WOOX_ROW_OFFSETS) {
+            if ((offset == 0) != laneRow) {
+                continue;
+            }
+            WorldPoint swPoint = new WorldPoint(vorkathLoc.getX() + 1, vorkathLoc.getY() - 8 + offset, 0);
+            new WorldArea(swPoint, 5, 1).toWorldPointList().stream().filter(this::isTileSafe).forEach(tiles::add);
+        }
+        return tiles;
+    }
+
+    boolean isWooxTile(WorldPoint vorkathLoc, WorldPoint tile) {
+        int offset = tile.getY() - (vorkathLoc.getY() - 8);
+        return tile.getX() >= vorkathLoc.getX() + 1 && tile.getX() <= vorkathLoc.getX() + 5
+                && Arrays.stream(WOOX_ROW_OFFSETS).anyMatch(rowOffset -> rowOffset == offset);
+    }
+
+    private int[] safeRun(WorldPoint vorkathLoc, WorldPoint tile) {
+        int minX = vorkathLoc.getX() + 1;
+        int maxX = vorkathLoc.getX() + 5;
+        int west = tile.getX();
+        while (west - 1 >= minX && isTileSafe(new WorldPoint(west - 1, tile.getY(), 0))) {
+            west--;
+        }
+        int east = tile.getX();
+        while (east + 1 <= maxX && isTileSafe(new WorldPoint(east + 1, tile.getY(), 0))) {
+            east++;
+        }
+        return new int[]{west, east};
+    }
+
+    int safeRunLength(WorldPoint vorkathLoc, WorldPoint tile) {
+        int[] run = safeRun(vorkathLoc, tile);
+        return run[1] - run[0] + 1;
+    }
+
+    boolean canAttackDuringAcid(WorldPoint vorkathLoc, WorldPoint playerLoc) {
+        return playerLoc.getY() == vorkathLoc.getY() - 8
+                && isWooxTile(vorkathLoc, playerLoc)
+                && isTileSafe(playerLoc)
+                && safeRunLength(vorkathLoc, playerLoc) >= MIN_WOOX_RUN;
     }
 
     boolean isTileSafe(WorldPoint tile) {
@@ -736,30 +878,29 @@ public class VorkathScript extends Script {
 
     WorldPoint wooxWalkTarget(WorldPoint vorkathLoc, WorldPoint playerLoc, WorldPoint currentTarget) {
         int rowY = vorkathLoc.getY() - 8;
-        int minX = vorkathLoc.getX() + 1;
-        int maxX = vorkathLoc.getX() + 5;
-        boolean inLane = playerLoc.getX() >= minX && playerLoc.getX() <= maxX
-                && (playerLoc.getY() == rowY || playerLoc.getY() == rowY + 1);
-        WorldPoint rowTile = new WorldPoint(playerLoc.getX(), rowY, 0);
-        if (!inLane || !isTileSafe(rowTile)) {
+        int laneY = playerLoc.getY() == rowY + 1 ? rowY : playerLoc.getY();
+        WorldPoint rowTile = new WorldPoint(playerLoc.getX(), laneY, 0);
+        if (!isWooxTile(vorkathLoc, rowTile) || !isTileSafe(rowTile)) {
             return findSafeTile(vorkathLoc, playerLoc);
         }
 
-        int west = rowTile.getX();
-        while (west - 1 >= minX && isTileSafe(new WorldPoint(west - 1, rowY, 0))) {
-            west--;
-        }
-        int east = rowTile.getX();
-        while (east + 1 <= maxX && isTileSafe(new WorldPoint(east + 1, rowY, 0))) {
-            east++;
+        int[] run = safeRun(vorkathLoc, rowTile);
+        int west = run[0];
+        int east = run[1];
+        if (east - west + 1 < MIN_WOOX_RUN) {
+            WorldPoint longerRun = findSafeTile(vorkathLoc, playerLoc);
+            if (longerRun != null && isPathSafe(playerLoc, longerRun)
+                    && safeRunLength(vorkathLoc, longerRun) > east - west + 1) {
+                return longerRun;
+            }
         }
 
-        if (currentTarget != null && !currentTarget.equals(rowTile) && currentTarget.getY() == rowY
+        if (currentTarget != null && !currentTarget.equals(rowTile) && currentTarget.getY() == laneY
                 && currentTarget.getX() >= west && currentTarget.getX() <= east) {
             return currentTarget;
         }
         int farX = east - rowTile.getX() >= rowTile.getX() - west ? east : west;
-        return new WorldPoint(farX, rowY, 0);
+        return new WorldPoint(farX, laneY, 0);
     }
 
     void resetAcidWalk() {
@@ -816,8 +957,10 @@ public class VorkathScript extends Script {
 
         if (playerLocation.equals(acidWalkTarget) && isTileSafe(acidWalkTarget)) {
             acidWalkTarget = null;
-            vorkath.click("Attack");
-            return;
+            if (canAttackDuringAcid(vorkathLoc, playerLocation)) {
+                vorkath.click("Attack");
+                return;
+            }
         }
 
         WorldPoint target = wooxWalkTarget(vorkathLoc, playerLocation, acidWalkTarget);
@@ -826,7 +969,9 @@ public class VorkathScript extends Script {
         }
         if (target.equals(playerLocation)) {
             acidWalkTarget = null;
-            vorkath.click("Attack");
+            if (canAttackDuringAcid(vorkathLoc, playerLocation)) {
+                vorkath.click("Attack");
+            }
             return;
         }
         if (!target.equals(acidWalkTarget) || !moved) {
