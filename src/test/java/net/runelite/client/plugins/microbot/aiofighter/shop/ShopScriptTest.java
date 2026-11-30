@@ -2,8 +2,10 @@ package net.runelite.client.plugins.microbot.aiofighter.shop;
 
 import org.junit.jupiter.api.Test;
 
+import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collections;
+import java.util.List;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
@@ -64,5 +66,29 @@ public final class ShopScriptTest {
         assertFalse(script.shouldGiveUpShopping(true));
         assertFalse(script.shouldGiveUpShopping(true));
         assertTrue(script.shouldGiveUpShopping(true));
+    }
+
+    @Test
+    void failedGrandExchangeBuyStaysQueued() {
+        List<ShopItem> queue = new ArrayList<>(Collections.singletonList(WATERSKIN));
+        List<ShopItem> unbought = ShopScript.settlePurchases(queue, Collections.emptyList(), ShopType.GRAND_EXCHANGE);
+        assertEquals(Collections.singletonList(WATERSKIN), unbought);
+        assertEquals(Collections.singletonList(WATERSKIN), queue);
+    }
+
+    @Test
+    void placedGrandExchangeBuyIsRemovedFromTheQueue() {
+        List<ShopItem> queue = new ArrayList<>(Collections.singletonList(WATERSKIN));
+        List<ShopItem> unbought = ShopScript.settlePurchases(queue, Collections.singletonList(WATERSKIN), ShopType.GRAND_EXCHANGE);
+        assertTrue(unbought.isEmpty());
+        assertTrue(queue.isEmpty());
+    }
+
+    @Test
+    void settlingOneShopLeavesTheOtherShopsItemsQueued() {
+        List<ShopItem> queue = new ArrayList<>(Arrays.asList(SALT, WATERSKIN));
+        List<ShopItem> unbought = ShopScript.settlePurchases(queue, Collections.singletonList(SALT), ShopType.SLAYER_SHOP);
+        assertTrue(unbought.isEmpty());
+        assertEquals(Collections.singletonList(WATERSKIN), queue);
     }
 }
