@@ -25,7 +25,6 @@ public class DelvePrayerHelperScript extends Script {
     private DelvePrayerHelperState state = DelvePrayerHelperState.IDLE;
 
     final Map<Integer, Projectile> incomingProjectiles = new HashMap<>();
-    private long lastProjectileTime = 0;
 
 	@Inject
 	public DelvePrayerHelperScript(DelvePrayerHelperPlugin plugin, DelvePrayerHelperConfig config) {
@@ -67,17 +66,7 @@ public class DelvePrayerHelperScript extends Script {
         }
 
         if (incomingProjectiles.isEmpty()) {
-            long now = System.currentTimeMillis();
-
-            if (now - lastProjectileTime > 1000) {
-                Rs2Prayer.toggle(Rs2Prayer.getActiveProtectionPrayer(), false);
-                toggleOffensivePrayer();
-
-                state = DelvePrayerHelperState.IDLE;
-
-                Microbot.status = state.toString();
-            }
-
+            toggleOffensivePrayer();
             return;
         }
 
@@ -90,7 +79,6 @@ public class DelvePrayerHelperScript extends Script {
             return;
         }
 
-        lastProjectileTime = System.currentTimeMillis();
         int ticksUntilImpact = (next.getKey() - currentCycle) / 30;
 
         if (ticksUntilImpact <= 1)  {
@@ -127,6 +115,10 @@ public class DelvePrayerHelperScript extends Script {
             boolean shielded = doom != null && doom.getName().contains("(Shielded)");
             Rs2Prayer.toggle(Rs2Prayer.getBestRangePrayer(), !config.noOffensivePrayerInShieldPhase() || !shielded);
         }
+    }
+
+    public DelvePrayerHelperState getState() {
+        return state;
     }
 
     public boolean isOffensivePrayerOn() {

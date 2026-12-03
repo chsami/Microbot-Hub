@@ -11,6 +11,7 @@ public final class Threat
 	private final int tick;
 	private final int weight;
 	private final boolean guessed;
+	private final boolean scan;
 
 	/** An attack whose tick is known: seen in its rhythm, or committed by an animation. */
 	public Threat(String source, Guard guard, int tick, int weight)
@@ -24,11 +25,27 @@ public final class Threat
 	 */
 	public Threat(String source, Guard guard, int tick, int weight, boolean guessed)
 	{
+		this(source, guard, tick, weight, guessed, false);
+	}
+
+	private Threat(String source, Guard guard, int tick, int weight, boolean guessed, boolean scan)
+	{
 		this.source = source;
 		this.guard = guard;
 		this.tick = tick;
 		this.weight = weight;
 		this.guessed = guessed;
+		this.scan = scan;
+	}
+
+	public static Threat scan(String source, Guard shown, int tick, int weight, boolean guessed)
+	{
+		return new Threat(source, shown, tick, weight, guessed, true);
+	}
+
+	public boolean scan()
+	{
+		return scan;
 	}
 
 	public String source()
@@ -59,6 +76,6 @@ public final class Threat
 	@Override
 	public String toString()
 	{
-		return source + " " + guard + "@" + tick + (guessed ? "?" : "");
+		return source + (scan ? " scan " : " ") + guard + "@" + tick + (guessed ? "?" : "");
 	}
 }

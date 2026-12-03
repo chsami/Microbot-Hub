@@ -95,7 +95,7 @@ public class BankerScript extends Script {
 
                         }
                     }
-                } else if (AIOFighterPlugin.getState() == State.BANKING && !needBanking() && !AIOFighterPlugin.needShopping) {
+                } else if (canReleaseToIdle(AIOFighterPlugin.getState()) && !needBanking() && !AIOFighterPlugin.needShopping) {
                     if (Rs2Bank.closeBank()) {
                         AIOFighterPlugin.setState(State.IDLE);
                     }
@@ -105,6 +105,10 @@ public class BankerScript extends Script {
             }
         }, 0, 2000, TimeUnit.MILLISECONDS);
         return true;
+    }
+
+    static boolean canReleaseToIdle(State state) {
+        return state == State.BANKING || state == State.WALKING;
     }
 
     /**

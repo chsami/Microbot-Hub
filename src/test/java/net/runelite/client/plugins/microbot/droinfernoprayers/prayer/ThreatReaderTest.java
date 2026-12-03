@@ -18,8 +18,8 @@ import static org.mockito.Mockito.*;
 
 class ThreatReaderTest
 {
-	private static final int RANGER = 1, NIBBLER = 2, BLOB = 3, MAGER = 4, MINOTAUR = 5;
-	private static final int SHOOT = 100, BITE = 101, BLOB_MAGIC = 102, SWING = 103;
+	private static final int RANGER = 1, NIBBLER = 2, BLOB = 3, MAGER = 4, MINOTAUR = 5, BAT = 6;
+	private static final int SHOOT = 100, BITE = 101, BLOB_MAGIC = 102, SWING = 103, BAT_SHOOT = 104;
 
 	private final Map<Integer, MobSpec> specs = new HashMap<>();
 	private final List<NPC> npcs = new ArrayList<>();
@@ -37,7 +37,8 @@ class ThreatReaderTest
 		specs.put(MAGER, MobSpec.steady("mager", Guard.MAGIC, 4, 15, 70).meleeInContact());
 		specs.put(NIBBLER, MobSpec.steady("nibbler", Guard.MELEE, 4, 1, 4).targetingOnly().attack(BITE));
 		specs.put(MINOTAUR, MobSpec.steady("minotaur", Guard.MELEE, 5, 1, 74).checkDelay(1).attack(SWING));
-		specs.put(BLOB, MobSpec.reactive("blob", 29).reaction(BLOB_MAGIC, Guard.MAGIC, 1, 2));
+		specs.put(BAT, MobSpec.steady("bat", Guard.RANGE, 3, 4, 19).attack(BAT_SHOOT));
+		specs.put(BLOB, MobSpec.scanner("blob", 6, 15, 29, 3, Guard.MAGIC).attack(BLOB_MAGIC));
 		client = mock(Client.class);
 		me = mock(Player.class);
 		view = mock(WorldView.class);
@@ -66,7 +67,12 @@ class ThreatReaderTest
 
 	private Guard decide(int tick)
 	{
-		return GuardPlanner.decide(reader.read(client, tick), tick + 1, Guard.NONE).guard();
+		return decide(tick, Guard.NONE);
+	}
+
+	private Guard decide(int tick, Guard up)
+	{
+		return GuardPlanner.decide(reader.read(client, tick, up), tick + 1, up).guard();
 	}
 
 	@Test
@@ -93,7 +99,7 @@ class ThreatReaderTest
 	{
 		npc(MINOTAUR, 1, 1, true);
 		assertEquals(Guard.MELEE, decide(10));
-		assertTrue(reader.read(client, 11).get(0).guessed());
+		assertTrue(reader.read(client, 11, Guard.NONE).get(0).guessed());
 	}
 
 	@Test
@@ -102,12 +108,12 @@ class ThreatReaderTest
 		NPC minotaur = npc(MINOTAUR, 1, 1, true);
 		when(minotaur.getAnimation()).thenReturn(SWING);
 		reader.animation(minotaur);
-		List<Threat> threats = reader.read(client, 10);
+		List<Threat> threats = reader.read(client, 10, Guard.NONE);
 		assertEquals(1, threats.size());
 		assertEquals(11, threats.get(0).tick(), "swing seen on tick 10 is checked on tick 11");
 		assertFalse(threats.get(0).guessed());
 		assertEquals(Guard.NONE, decide(11), "next swing on tick 15 is checked on tick 16");
-		assertEquals(16, reader.read(client, 12).get(0).tick());
+		assertEquals(16, reader.read(client, 12, Guard.NONE).get(0).tick());
 		assertEquals(Guard.MELEE, decide(15));
 	}
 
@@ -170,15 +176,95 @@ class ThreatReaderTest
 		assertEquals(0, reader.hostiles());
 	}
 
-	@Test
-	void blobIsAnsweredOnlyAfterItShowsItsStyle()
+	private NPC blobAttackedOnTick10()
 	{
 		NPC blob = npc(BLOB, 1, 6, true);
-		assertEquals(Guard.NONE, decide(10));
+		assertEquals(Guard.NONE, decide(9), "blob clock unknown: nothing planned");
 		when(blob.getAnimation()).thenReturn(BLOB_MAGIC);
 		reader.animation(blob);
-		assertEquals(Guard.MAGIC, decide(11));
-		assertEquals(Guard.MAGIC, decide(12));
-		assertEquals(Guard.NONE, decide(13));
+		assertEquals(Guard.NONE, decide(10), "attack animation on tick 10 only sets the clock");
+		assertEquals(Guard.NONE, decide(11));
+		return blob;
+	}
+
+	@Test
+	void blobIsShownMagicOnItsScanTickAndPrayedMissilesOnItsAttack()
+	{
+		blobAttackedOnTick10();
+		assertEquals(Guard.MAGIC, decide(12), "scan on tick 13, three ticks before the attack on tick 16");
+		assertEquals(Guard.NONE, decide(13, Guard.MAGIC));
+		assertEquals(Guard.NONE, decide(14));
+		assertEquals(Guard.RANGE, decide(15), "magic was up on the scan: the attack on tick 16 is ranged");
+		assertEquals(Guard.NONE, decide(16, Guard.RANGE));
+	}
+
+	@Test
+	void blobAttackFollowsTheOverheadActuallyUpOnTheScan()
+	{
+		blobAttackedOnTick10();
+		decide(12);
+		decide(13, Guard.RANGE);
+		assertEquals(Guard.MAGIC, decide(15), "missiles were up on the scan: the attack on tick 16 is magic");
+	}
+
+	@Test
+	void blobScanWithoutAProtectionLeavesItsAttackUnplanned()
+	{
+		blobAttackedOnTick10();
+		decide(12);
+		decide(13, Guard.NONE);
+		assertEquals(Guard.NONE, decide(15));
+	}
+
+	@Test
+	void blobClockRestartsOnEachAttack()
+	{
+		NPC blob = blobAttackedOnTick10();
+		decide(12);
+		decide(13, Guard.MAGIC);
+		decide(15);
+		reader.animation(blob);
+		assertEquals(Guard.NONE, decide(16, Guard.RANGE));
+		assertEquals(Guard.MAGIC, decide(18), "next scan on tick 19");
+		decide(19, Guard.MAGIC);
+		assertEquals(Guard.RANGE, decide(21), "next attack on tick 22");
+	}
+
+	@Test
+	void blobBehindAPillarIsAGuessAndAKnownBatWins()
+	{
+		NPC blob = blobAttackedOnTick10();
+		decide(12);
+		NPC bat = npc(BAT, 2, 3, true);
+		when(bat.getAnimation()).thenReturn(BAT_SHOOT);
+		reader.animation(bat);
+		decide(13, Guard.RANGE);
+		WorldArea area = blob.getWorldArea();
+		when(area.hasLineOfSightTo(any(WorldView.class), any(WorldArea.class))).thenReturn(false);
+		List<Threat> threats = reader.read(client, 15, Guard.NONE);
+		assertTrue(threats.stream().filter(t -> t.source().equals("blob")).allMatch(Threat::guessed));
+		assertEquals(Guard.RANGE, GuardPlanner.decide(threats, 16, Guard.NONE).guard(),
+			"the bat's known shot on tick 16 beats the hidden blob's planned magic");
+	}
+
+	@Test
+	void blobBehindAPillarAloneIsStillPrayed()
+	{
+		NPC blob = blobAttackedOnTick10();
+		decide(12);
+		decide(13, Guard.RANGE);
+		WorldArea area = blob.getWorldArea();
+		when(area.hasLineOfSightTo(any(WorldView.class), any(WorldArea.class))).thenReturn(false);
+		assertEquals(Guard.MAGIC, decide(15));
+	}
+
+	@Test
+	void blobOutOfRangeIsNotPrayed()
+	{
+		NPC blob = npc(BLOB, 1, 20, true);
+		when(blob.getAnimation()).thenReturn(BLOB_MAGIC);
+		reader.animation(blob);
+		decide(10);
+		assertEquals(Guard.NONE, decide(12));
 	}
 }

@@ -2,10 +2,12 @@ package net.runelite.client.plugins.microbot.droinfernoprayers;
 
 import java.nio.file.Files;
 import java.nio.file.Paths;
+import net.runelite.api.gameval.AnimationID;
 import net.runelite.api.gameval.NpcID;
 import net.runelite.client.plugins.Plugin;
 import net.runelite.client.plugins.PluginDescriptor;
 import net.runelite.client.plugins.microbot.droinfernoprayers.prayer.Guard;
+import net.runelite.client.plugins.microbot.droinfernoprayers.prayer.MobSpec;
 import org.junit.jupiter.api.Test;
 import static org.junit.jupiter.api.Assertions.*;
 
@@ -18,7 +20,7 @@ class DroInfernoPrayersPluginTest
 	{
 		assertEquals(Plugin.class, DroInfernoPrayersPlugin.class.getSuperclass());
 		assertEquals("[Dro] Inferno Prayers", descriptor.name());
-		assertEquals("2.0.1", descriptor.version());
+		assertEquals("2.0.2", descriptor.version());
 		assertTrue(descriptor.isExternal());
 		assertFalse(descriptor.enabledByDefault());
 	}
@@ -48,9 +50,16 @@ class DroInfernoPrayersPluginTest
 	}
 
 	@Test
-	void blobAndJadAreAnsweredFromTheirAnimation()
+	void blobIsPlannedFromItsScanAndJadFromItsAnimation()
 	{
-		assertFalse(InfernoMobs.of(NpcID.INFERNO_CREATURE_SPLITTER).steady());
+		MobSpec blob = InfernoMobs.of(NpcID.INFERNO_CREATURE_SPLITTER);
+		assertTrue(blob.scanner());
+		assertEquals(6, blob.speed);
+		assertEquals(3, blob.scanLead());
+		assertTrue(blob.isAttack(AnimationID.JALAK_ATTACK_MAGIC));
+		assertTrue(blob.isAttack(AnimationID.JALAK_ATTACK_RANGED));
+		assertTrue(blob.reactions().isEmpty());
 		assertFalse(InfernoMobs.of(NpcID.INFERNO_JAD).steady());
+		assertFalse(InfernoMobs.of(NpcID.INFERNO_JAD).scanner());
 	}
 }
