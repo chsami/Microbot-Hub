@@ -18,14 +18,14 @@ import java.awt.AWTException;
         tags = {"microbot", "crafting", "magic", "money making", "f2p"},
         authors = {"blakito1248"},
         version = EdgevilleJewelryAlcherPlugin.version,
-        minClientVersion = "2.6.0",
-        enabledByDefault = false,
+        minClientVersion = "2.6.64",
+        enabledByDefault = PluginConstants.DEFAULT_ENABLED,
         isExternal = PluginConstants.IS_EXTERNAL
 )
 @Slf4j
 public class EdgevilleJewelryAlcherPlugin extends Plugin {
 
-    public static final String version = "1.0.11";
+    public static final String version = "1.0.12";
 
     @Inject
     private EdgevilleJewelryAlcherConfig config;
