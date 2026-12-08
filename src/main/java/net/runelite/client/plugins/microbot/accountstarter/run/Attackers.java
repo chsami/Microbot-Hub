@@ -18,7 +18,7 @@ import java.util.Set;
 import net.runelite.api.Skill;
 import net.runelite.client.plugins.microbot.accountstarter.logic.AttackerRules;
 
-final class Attackers {
+public final class Attackers {
     static final int ESCAPE_TILES = 10;
     private static final int ESCAPE_EXTRA = 3;
 
@@ -27,13 +27,18 @@ final class Attackers {
 
     private Attackers() {}
 
+    /** True when XP from fighting could land in one of the protected skills. */
+    public static boolean touchesCombat(Set<Skill> protectedSkills) {
+        return !Collections.disjoint(protectedSkills, COMBAT);
+    }
+
     /**
      * A weak attacker follows a walk and dies in a few hits, so it is killed where we stand. False means walk away:
      * it is not weak, the XP would land in a protected skill, Hitpoints are under half, or the click did nothing.
      */
     static boolean fightBack(Rs2NpcModel attacker, Set<Skill> protectedSkills, ApPace pace, Random random) {
         if (!AttackerRules.fightBack(attacker.getName(), attacker.getCombatLevel())
-                || !Collections.disjoint(protectedSkills, COMBAT)) return false;
+                || touchesCombat(protectedSkills)) return false;
         int max = Rs2Player.getRealSkillLevel(Skill.HITPOINTS);
         if (max <= 0 || Rs2Player.getBoostedSkillLevel(Skill.HITPOINTS) * 2 < max) return false;
         if (engaged(attacker)) return true;

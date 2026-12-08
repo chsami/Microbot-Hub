@@ -56,6 +56,7 @@ import net.runelite.client.plugins.microbot.accountstarter.model.ApPath;
 import net.runelite.client.plugins.microbot.accountstarter.model.ApTask;
 import net.runelite.client.plugins.microbot.accountstarter.model.TaskState;
 import net.runelite.client.plugins.microbot.accountstarter.run.Activity;
+import net.runelite.client.plugins.microbot.accountstarter.run.Attackers;
 import net.runelite.client.plugins.microbot.accountstarter.run.AntiBan;
 import net.runelite.client.plugins.microbot.accountstarter.run.CombatActivity;
 import net.runelite.client.plugins.microbot.accountstarter.run.FocusActivity;
@@ -284,8 +285,8 @@ public class AccountStarterScript extends StateMachineScript<Phase> {
         Set<Skill> protectedNow = choices().getProtectedSkills();
         if (!watchdogs.armedFor(protectedNow)) {
             watchdogs.arm(s, protectedNow);
-            // one hit back gives Hitpoints XP that cannot be taken away
-            if (protectedNow.contains(Skill.HITPOINTS) && !Rs2Combat.setAutoRetaliate(false)) {
+            // one hit back gives combat XP that cannot be taken away
+            if (Attackers.touchesCombat(protectedNow) && !Rs2Combat.setAutoRetaliate(false)) {
                 stop("could not turn auto retaliate off");
                 return;
             }

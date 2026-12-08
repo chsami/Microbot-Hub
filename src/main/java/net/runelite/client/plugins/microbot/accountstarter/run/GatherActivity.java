@@ -1,6 +1,7 @@
 package net.runelite.client.plugins.microbot.accountstarter.run;
 
 import java.awt.event.KeyEvent;
+import java.util.AbstractMap.SimpleImmutableEntry;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collections;
@@ -49,7 +50,6 @@ import net.runelite.client.plugins.microbot.util.dialogues.Rs2Dialogue;
 import net.runelite.client.plugins.microbot.util.inventory.Rs2Inventory;
 import net.runelite.client.plugins.microbot.util.keyboard.Rs2Keyboard;
 import net.runelite.client.plugins.microbot.util.player.Rs2Player;
-import net.runelite.client.plugins.microbot.util.tile.Rs2Tile;
 import net.runelite.client.plugins.microbot.util.walker.Rs2Walker;
 import net.runelite.client.plugins.microbot.util.widget.Rs2Widget;
 
@@ -196,12 +196,12 @@ public final class GatherActivity extends WalkingActivity {
     }
 
     /** A rock gives one ore, so never take one another player is mining. */
-    private Rs2TileObjectModel pickRock(List<Rs2TileObjectModel> rocks, WorldPoint me, long now) {
+    private Rs2TileObjectModel pickRock(List<Rs2TileObjectModel> rocks, WorldPoint me, long now, Set<WorldPoint> reach) {
         if (rocks.isEmpty() || me == null) return null;
         List<WorldPoint> miners = otherMiners();
         List<WorldPoint> rockTiles = rocks.stream().map(Rs2TileObjectModel::getWorldLocation).collect(Collectors.toList());
         if (anchor == null || miners.contains(anchor)) {
-            anchor = bestAnchor(rockTiles, t -> Rs2Tile.isWalkable(t), miners, me, random);
+            anchor = bestAnchor(rockTiles, reach::contains, miners, me, random);
         }
         if (anchor != null && !me.equals(anchor)) {
             walkPlace = "a mining spot";
@@ -211,7 +211,9 @@ public final class GatherActivity extends WalkingActivity {
         }
         List<Rs2TileObjectModel> free = rocks.stream().filter(r -> !occupied(r.getWorldLocation(), miners))
                 .filter(r -> anchor == null || adjacent(anchor, r.getWorldLocation()))
-                .sorted(Comparator.comparingInt(r -> r.getWorldLocation().distanceTo(me))).limit(3).collect(Collectors.toList());
+                .map(r -> new SimpleImmutableEntry<>(r, r.getWorldLocation().distanceTo(me)))
+                .sorted(Comparator.comparingInt(SimpleImmutableEntry::getValue)).limit(3).map(SimpleImmutableEntry::getKey)
+                .collect(Collectors.toList());
         if (!free.isEmpty()) {
             allTakenSince = 0;
             rotations = 0;
@@ -320,7 +322,7 @@ public final class GatherActivity extends WalkingActivity {
                     .withNames(spot.getTargets().toArray(new String[0])).withAction(op)
                     .where(o -> !refused.contains(o.getWorldLocation()) && Reach.touches(o.getWorldArea(), walkable))
                     .within(spot.getCenter(), reach).toListOnClientThread();
-            Rs2TileObjectModel obj = gatherAction == Action.MINE ? pickRock(found, s.getLocation(), now) : nearest(found, s.getLocation());
+            Rs2TileObjectModel obj = gatherAction == Action.MINE ? pickRock(found, s.getLocation(), now, walkable) : nearest(found, s.getLocation());
             if (obj != null) {
                 Global.sleep((int) pace.reactionMs(random));
                 boolean clicked = HumanClick.object(obj, op);
@@ -366,9 +368,13 @@ public final class GatherActivity extends WalkingActivity {
                 Math.min(8000, 1800 + 600 * dist));
         if (ok) {
             failures = 0;
+            repicks = 0;
+            triedSpots.clear();
             AntiBan.afterAction();
             return Outcome.cont();
         }
+        // another player taking the resource first is ordinary waiting, not a refusal
+        if (clicked && clickedGone()) return Outcome.cont();
         refused.add(at);
         return fail("the " + skill.getName() + " target at " + at + " did not respond");
     }
@@ -458,8 +464,7 @@ public final class GatherActivity extends WalkingActivity {
         }
         Global.sleep((int) pace.reactionMs(random));
         Rs2Keyboard.keyPress(KeyEvent.VK_SPACE);
-        Global.sleepUntil(Rs2Player::isAnimating, 3000);
-        return null;
+        return Global.sleepUntil(Rs2Player::isAnimating, 3000) ? null : "cooking did not start";
     }
 
     private Outcome cookFailed(String reason) {
