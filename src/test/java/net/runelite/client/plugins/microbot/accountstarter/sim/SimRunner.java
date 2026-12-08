@@ -4,10 +4,12 @@ import net.runelite.client.plugins.microbot.accountstarter.logic.AccountSnapshot
 import net.runelite.client.plugins.microbot.accountstarter.logic.Choices;
 import net.runelite.client.plugins.microbot.accountstarter.logic.Decision;
 import net.runelite.client.plugins.microbot.accountstarter.logic.Decision.Kind;
+import net.runelite.client.plugins.microbot.accountstarter.logic.LoopRules;
 import net.runelite.client.plugins.microbot.accountstarter.logic.PacingMode;
 import net.runelite.client.plugins.microbot.accountstarter.logic.Planner;
 import net.runelite.client.plugins.microbot.accountstarter.logic.PlannerMemory;
 import net.runelite.client.plugins.microbot.accountstarter.logic.PlannerTuning;
+import net.runelite.client.plugins.microbot.accountstarter.logic.Recovery;
 import net.runelite.client.plugins.microbot.accountstarter.logic.ResumeState;
 import net.runelite.client.plugins.microbot.accountstarter.model.ApTask;
 
@@ -30,6 +32,8 @@ public final class SimRunner {
     private int step;
     private boolean lastFailed;
     private Decision last;
+    /** When set, a failed step is settled the way the script does it: parks, set-asides, the claim park and stops. */
+    private Recovery recovery;
 
     public SimRunner(SimWorld world, Choices choices, PacingMode mode, long seed) {
         this(world, choices, mode, seed, new PlannerTuning(0.3, 3, 90_000, 180_000, 1.25, 0), Faults.none(), false, false);
@@ -49,21 +53,53 @@ public final class SimRunner {
         world.protectedSkills = choices.getProtectedSkills();
     }
 
+    public SimRunner withRecovery() {
+        recovery = new Recovery();
+        return this;
+    }
+
+    public Recovery recovery() {
+        return recovery;
+    }
+
+    private AccountSnapshot view() {
+        return recovery == null ? world.snapshot() : recovery.overlay(world.snapshot(), world.nowMs, true);
+    }
+
     /** Runs until DONE, STOP or maxSteps more steps; a step that changes nothing is a planner loop and fails the run. */
     public Trail run(int maxSteps) {
         trail.terminal = null;
         for (int i = 0; i < maxSteps; i++) {
-            AccountSnapshot before = world.snapshot();
-            Decision d = Planner.next(before, choices.withAlternatives(before.getProgress()), mode, memory, tuning, world.nowMs,
+            if (recovery != null) recovery.retryParked(world.nowMs);
+            AccountSnapshot before = view();
+            Choices planned = choices.withAlternatives(before.getProgress());
+            if (recovery != null) planned = LoopRules.withoutParked(planned, recovery.parked().keySet());
+            Decision d = Planner.next(before, planned, mode, memory, tuning, world.nowMs,
                     random, buyAllowed, before.getCoins(), id -> 100, t -> 0, questLampPicked);
             if (d.getKind() == Kind.DONE || d.getKind() == Kind.STOP) {
+                // the script waits for parked work brought forward, or a parked quest, before it ends the run
+                if (recovery != null && (recovery.retrySoon(world.nowMs, random) || recovery.questWaitMs(world.nowMs) > 0)) {
+                    world.nowMs += 60_000;
+                    continue;
+                }
                 trail.steps.add(new Trail.Step(step++, before, d, false, lastFailed));
                 trail.terminal = d.getKind();
-                trail.stopReason = d.getReason();
+                trail.stopReason = d.getReason() + (recovery == null ? "" : parkedNote() + recovery.claimNote());
                 return trail;
             }
             boolean fail = d.getKind() != Kind.WAIT && faults.fails(d);
             trail.steps.add(new Trail.Step(step, before, d, fail, lastFailed));
+            if (fail && recovery != null) {
+                boolean lamp = d.getKind() == Kind.USE_LAMP;
+                int lampId = before.carried(ApTask.LAMP_ID) > 0 && !before.getSetAside().contains(ApTask.LAMP_ID) ? ApTask.LAMP_ID : ApTask.QUEST_LAMP_ID;
+                Recovery.Settled v = recovery.settle(new Recovery.Attempt(d, lamp ? Recovery.Source.LAMP : Recovery.Source.OTHER,
+                        lamp ? lampId : 0, false, before, view(), false), faults.lastOutcome(), world.nowMs, random);
+                if (v.getVerdict() == Recovery.Verdict.STOP) {
+                    trail.terminal = Kind.STOP;
+                    trail.stopReason = v.getReason();
+                    return trail;
+                }
+            }
             if (!fail && d.getKind() != Kind.WAIT) {
                 String key = world.stateKey();
                 world.apply(d, choices, questLampPicked);
@@ -79,6 +115,10 @@ public final class SimRunner {
             world.nowMs += 60_000;
         }
         return trail;
+    }
+
+    private String parkedNote() {
+        return recovery.parked().isEmpty() ? "" : "; parked: " + recovery.parkedText();
     }
 
     /** What the plugin writes to the resume file after the last step. */

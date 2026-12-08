@@ -6,6 +6,7 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Random;
 import java.util.Set;
 import java.util.function.IntConsumer;
@@ -108,6 +109,10 @@ public final class MudfootActivity implements Activity {
     private long noOutlawSince;
     private int fetches;
     private String lastRead = "";
+    private Object progressMark;
+    /** The progress mark when the last talk was made. */
+    private Object markAtLastTalk;
+    private boolean talked;
     private boolean claimed;
     /** Set by talk() when the NPC actually spoke, so a claim is only counted once Harlan answered. */
     private boolean answered;
@@ -177,6 +182,7 @@ public final class MudfootActivity implements Activity {
             if (qs == QuestState.NOT_STARTED && step != Step.START) save(Step.START);
             if (qs == QuestState.IN_PROGRESS && step == Step.START) save(Step.MEET_MUDFOOT);
         }
+        observe(progressMark(mba, s));
         Outcome eat = eatIfLow(s);
         if (eat != null) return eat;
         if (!magicKit && step == Step.START && Needs.edible(s) < MIN_FOOD && s.getFreeSlots() > 0 && Needs.bankedFood(s) != 0) return fetchFood(s);
@@ -299,7 +305,7 @@ public final class MudfootActivity implements Activity {
         int stab = STAB.stream().filter(id -> s.carried(id) > 0).findFirst().orElse(0);
         if (stab == 0) {
             long now = System.currentTimeMillis();
-            if (!HarlanClaim.ready(now)) return Outcome.parked("quest: Harlan gives a stab weapon again in " + HarlanClaim.minutesLeft(now) + " min");
+            if (!HarlanClaim.ready(now)) return Outcome.blocked("quest: Harlan gives a stab weapon again in " + HarlanClaim.minutesLeft(now) + " min", HarlanClaim.minutesLeft(now) * 60_000L);
             Outcome o = talk("Captain Harlan", HARLAN, List.of("So, about those thieves...", "Could I have a weapon for stabbing?",
                     "Thanks. I'd best get going."), null);
             if (hasStabNow()) HarlanClaim.claimed(now);
@@ -587,7 +593,7 @@ public final class MudfootActivity implements Activity {
         boolean runes = step == Step.WARRIOR && bank.getOrDefault(ItemID.MINDRUNE, 0) > 0 && (airBanked || hasAirStaff(s));
         boolean arrows = step != Step.WARRIOR && bank.getOrDefault(ItemID.BRONZE_ARROW, 0) > 0;
         if (!runes && !arrows) {
-            if (claimed) return Outcome.parked("quest: out of runes and arrows");
+            if (claimed) return Outcome.blocked("quest: out of runes and arrows", HarlanClaim.minutesLeft(System.currentTimeMillis()) * 60_000L);
             return claimWeapons();
         }
         List<Integer> ids = !runes ? List.of(ItemID.BRONZE_ARROW)
@@ -911,11 +917,27 @@ public final class MudfootActivity implements Activity {
         return text.replace("<br>", " ").toLowerCase(Locale.ENGLISH);
     }
 
-    private Outcome heard(String read, String who) {
+    /** Quest progress the game shows: the stage varbit, XP, or what is carried or worn. */
+    static Object progressMark(int stage, AccountSnapshot s) {
+        long xp = s.getXp().values().stream().mapToLong(Integer::longValue).sum();
+        return Arrays.asList(stage, xp, s.getInventory(), s.getEquipment());
+    }
+
+    /** Only confirmed progress resets the failure count; a different reply alone does not (U1). */
+    void observe(Object mark) {
+        if (!Objects.equals(mark, progressMark)) failures = 0;
+        progressMark = mark;
+    }
+
+    /** A second talk with no progress since the last one counts as a failure, whatever the reply said. */
+    Outcome heard(String read, String who) {
         boolean same = read.equals(lastRead);
+        boolean moved = !talked || !Objects.equals(progressMark, markAtLastTalk);
         lastRead = read;
+        markAtLastTalk = progressMark;
+        talked = true;
         if (same) return fail(who + " said the same again");
-        failures = 0;
+        if (!moved) return fail(who + " answered but the quest did not move on");
         return Outcome.cont();
     }
 
@@ -927,7 +949,7 @@ public final class MudfootActivity implements Activity {
         } finally {
             walking = false;
         }
-        return fail("could not reach " + place);
+        return fail("could not reach " + place, true);
     }
 
     private void next() {
@@ -950,7 +972,11 @@ public final class MudfootActivity implements Activity {
     }
 
     private Outcome fail(String why) {
+        return fail(why, false);
+    }
+
+    private Outcome fail(String why, boolean walk) {
         log.info("Account Starter: quest: {}", why);
-        return ++failures >= MAX_FAILURES ? Outcome.parked("quest: " + why) : Outcome.cont();
+        return ++failures >= MAX_FAILURES ? Outcome.parked("quest: " + why) : walk ? Outcome.navigationFailed(why) : Outcome.interactionFailed(why);
     }
 }

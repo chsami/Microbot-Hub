@@ -30,6 +30,10 @@ public class AccountSnapshot {
     WorldPoint location;
     boolean starterKitClaimed;
     boolean mudfootToDo;
+    /** Mudfoot's Big Adventure progress varbit (VarbitID.MBA). */
+    int questStage;
+    /** A failed Jon claim is parked for a while: the planner trains instead of going back to him. */
+    boolean claimParked;
     /** The quest was parked for a retry this session: it stays due whatever Ranged and Magic tasks are left. */
     boolean questLatched;
     boolean harlanReady;

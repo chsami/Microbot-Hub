@@ -122,6 +122,8 @@ public final class FoodRunActivity extends WalkingActivity {
     private boolean rangeBlocked;
     private int rangeFails;
     private int failures;
+    /** Kits built for the net: each starts its own counters, so the number of them is capped (X6). */
+    private int netKits;
     private volatile Step phase = Step.FISH;
     private volatile Method fishing = Method.NET;
     private volatile int fishingLevel = 1;
@@ -217,6 +219,7 @@ public final class FoodRunActivity extends WalkingActivity {
                 s.getInventory().getOrDefault(fly ? ItemID.FEATHER : ItemID.FISHING_BAIT, 0));
         boolean canFish = XpGuard.allowed(Action.FISH, choices.getProtectedSkills());
         if (kit == null && canFish && fishing == Method.NET && !s.getInventory().containsKey(ItemID.NET)) {
+            if (++netKits > MAX_TRIPS) return Outcome.parked("food run: a small fishing net never reached the inventory after " + MAX_TRIPS + " kit tries");
             kit = new Kit(ApTask.FISHING_5, choices, snapshots, pace, random, this::carry);
         }
         // read direct: Rs2Player's quest cache can go stale
@@ -610,11 +613,15 @@ public final class FoodRunActivity extends WalkingActivity {
     }
 
     private Outcome walkOrFail(WorldPoint to, int arriveWithin, String place) {
-        return walk(to, 2, arriveWithin, place) ? Outcome.cont() : fail("could not reach " + place);
+        return walk(to, 2, arriveWithin, place) ? Outcome.cont() : fail("could not reach " + place, true);
     }
 
     private Outcome fail(String reason) {
+        return fail(reason, false);
+    }
+
+    private Outcome fail(String reason, boolean walk) {
         log.info("Account Starter: food: {}", reason);
-        return ++failures >= MAX_FAILURES ? Outcome.parked("food run: " + reason) : Outcome.cont();
+        return ++failures >= MAX_FAILURES ? Outcome.parked("food run: " + reason) : walk ? Outcome.navigationFailed(reason) : Outcome.interactionFailed(reason);
     }
 }

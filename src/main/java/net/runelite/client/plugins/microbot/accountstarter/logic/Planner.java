@@ -185,7 +185,8 @@ public final class Planner {
         // Jon is visited when the castle is on the way: a reward is needed, a path is done, the account's pile is full,
         // or nothing else is left; otherwise the next task decides (below) whether a bank trip, and so Jon, is due anyway
         boolean pileFull = unclaimed >= t.getClaimBatch() + 1;
-        if (pathUnclaimed || unparks || membersDue || pileFull || (unclaimed > 0 && candidates.isEmpty())) {
+        // a failed claim is parked: training carries on and Jon is tried again when the park ends
+        if (!s.isClaimParked() && (pathUnclaimed || unparks || membersDue || pileFull || (unclaimed > 0 && candidates.isEmpty()))) {
             return d(Kind.CLAIM_AT_JON, null, null, "claim finished rewards from Jon", parked);
         }
 
@@ -244,7 +245,7 @@ public final class Planner {
         mem.setLastSkill(pick.skill());
         mem.setCurrentTask(pick);
         // a task already under way is never broken off for Jon; only a new pick that must bank takes him on the way
-        if (unclaimed > 0 && !keep && bankTrip(pick, needs.get(pick), s, c)) {
+        if (unclaimed > 0 && !keep && !s.isClaimParked() && bankTrip(pick, needs.get(pick), s, c)) {
             return d(Kind.CLAIM_AT_JON, null, null, "claim from Jon on the way to the bank for " + pick.name(), parked);
         }
         return d(Kind.DO_TASK, pick, null, "next: " + pick.name(), parked);

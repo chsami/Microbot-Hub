@@ -262,7 +262,7 @@ public final class CombatActivity extends WalkingActivity {
         if (skill == Skill.RANGED && ammoFor(s).stream().noneMatch(id -> s.carried(id) > 0)) {
             target = null;
             stopAttacking();
-            return Outcome.replan(OUT_OF_ARROWS);
+            return Outcome.missing(OUT_OF_ARROWS);
         }
         WorldPoint at = target.getWorldLocation();
         if (at != null) {
@@ -523,12 +523,12 @@ public final class CombatActivity extends WalkingActivity {
             switch (outOfFood(s.isBankKnown(), banked, NeedResolver.canCatchAndCook(s))) {
                 case BANK:
                     flee(OUT_OF_FOOD);
-                    return Outcome.natural(OUT_OF_FOOD);
+                    return Outcome.outOfFood(OUT_OF_FOOD, false);
                 case FOOD_RUN:
                     log.info("Account Starter: out of food; catching and cooking more");
                     target = null;
                     stopAttacking();
-                    return Outcome.replan(OUT_OF_FOOD);
+                    return Outcome.outOfFood(OUT_OF_FOOD, true);
                 default:
                     log.info("Account Starter: no food and none can be made; resting");
                     startRest(now);
@@ -558,6 +558,8 @@ public final class CombatActivity extends WalkingActivity {
             BankLocation bank = Kit.bankFor(Rs2Player.getWorldLocation());
             return bank != null ? Rs2Bank.walkToBank(bank) : Rs2Bank.walkToBank();
         });
+        // a flee is a bank visit too: without this, out-of-food flees rebuilt the kit without a bound
+        bankVisits++;
         kit = newKit();
     }
 
@@ -747,7 +749,7 @@ public final class CombatActivity extends WalkingActivity {
 
     private Outcome replan(String why) {
         target = null;
-        return Outcome.replan(why);
+        return Outcome.missing(why);
     }
 
     private int casts(AccountSnapshot s, Map<Integer, Integer> runes) {
@@ -787,7 +789,7 @@ public final class CombatActivity extends WalkingActivity {
             if (Detour.walkTo(to, distance)) return Outcome.cont();
             // spot centres can be water or a busy tile: stopping inside the spot's area is arriving
             WorldPoint at = Rs2Player.getWorldLocation();
-            return at != null && at.getPlane() == to.getPlane() && at.distanceTo(to) <= arriveWithin ? Outcome.cont() : fail("could not reach " + place);
+            return at != null && at.getPlane() == to.getPlane() && at.distanceTo(to) <= arriveWithin ? Outcome.cont() : fail("could not reach " + place, true);
         });
     }
 
@@ -803,7 +805,11 @@ public final class CombatActivity extends WalkingActivity {
     }
 
     private Outcome fail(String reason) {
+        return fail(reason, false);
+    }
+
+    private Outcome fail(String reason, boolean walk) {
         log.info("Account Starter: combat: {}", reason);
-        return ++failures >= MAX_FAILURES ? Outcome.parked(reason) : Outcome.cont();
+        return ++failures >= MAX_FAILURES ? Outcome.parked(reason) : walk ? Outcome.navigationFailed(reason) : Outcome.interactionFailed(reason);
     }
 }

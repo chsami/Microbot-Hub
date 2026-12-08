@@ -98,7 +98,7 @@ public final class PathActionActivity extends WalkingActivity {
 
     private Outcome failure(String why) {
         log.info("Account Starter: {}: {}", task, why);
-        return ++failures >= MAX_FAILURES ? Outcome.parked(why) : Outcome.cont();
+        return ++failures >= MAX_FAILURES ? Outcome.parked(why) : Outcome.interactionFailed(why);
     }
 
     private Set<Integer> keep(AccountSnapshot s) {

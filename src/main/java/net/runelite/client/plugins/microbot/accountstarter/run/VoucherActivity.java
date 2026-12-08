@@ -68,7 +68,7 @@ public final class VoucherActivity implements Activity {
         }
         WorldPoint tile = Spots.VARROCK.get(reward.npcName());
         if (tile == null || !Detour.walkTo(tile, 4)) {
-            return fail("could not reach " + reward.npcName());
+            return fail("could not reach " + reward.npcName(), true);
         }
         Rs2NpcModel npc = Microbot.getRs2NpcCache().query().fromWorldView().withName(reward.npcName()).nearestOnClientThread();
         if (npc == null) {
@@ -176,9 +176,13 @@ public final class VoucherActivity implements Activity {
     }
 
     private Outcome fail(String reason) {
+        return fail(reason, false);
+    }
+
+    private Outcome fail(String reason, boolean walk) {
         log.info("Account Starter: voucher: {}", reason);
         return ++failures >= MAX_FAILURES
-                ? Outcome.failed("could not claim the voucher reward from " + reward.npcName())
-                : Outcome.cont();
+                ? Outcome.parked("could not claim the voucher reward from " + reward.npcName() + ": " + reason)
+                : walk ? Outcome.navigationFailed(reason) : Outcome.interactionFailed(reason);
     }
 }

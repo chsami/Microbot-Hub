@@ -119,6 +119,7 @@ public final class SnapshotReader {
                 .location(me == null ? NOWHERE : me.getWorldLocation())
                 .starterKitClaimed(kit)
                 .mudfootToDo(!mudfootDone)
+                .questStage(client.getVarbitValue(VarbitID.MBA))
                 .harlanReady(mudfootDone && HarlanClaim.ready(System.currentTimeMillis()))
                 .build();
     }

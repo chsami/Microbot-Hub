@@ -166,7 +166,7 @@ public final class Kit {
                 case CLAIM_REWARD:
                     return Outcome.natural(r.getReason());
                 case FREE:
-                    if (n.getFree() == FreeSource.CATCH_AND_COOK) return Outcome.replan(r.getReason());
+                    if (n.getFree() == FreeSource.CATCH_AND_COOK) return Outcome.missing(r.getReason());
                     if (n.getFree() == FreeSource.HARLAN) return harlan(n);
                     if (n.getFree() == FreeSource.LOWE || n.getFree() == FreeSource.AUBURY) {
                         int left = shopBudget.getAsInt();
@@ -384,7 +384,7 @@ public final class Kit {
             Global.sleepUntil(() -> Rs2Inventory.hasItem(ItemID.COINS), 2000);
             Rs2Bank.closeBank();
         }
-        if (!Detour.walkTo(Spots.VARROCK.get(npc), 4)) return fail("could not reach " + npc);
+        if (!Detour.walkTo(Spots.VARROCK.get(npc), 4)) return fail("could not reach " + npc, true);
         if (!Rs2Shop.openShop(npc, true) || !Global.sleepUntil(Rs2Shop::isOpen, 5000)) return fail(npc + "'s shop did not open");
         int before = Rs2Inventory.itemQuantity(item);
         int coinsBefore = Rs2Inventory.itemQuantity(ItemID.COINS);
@@ -409,7 +409,7 @@ public final class Kit {
 
     /** Talk-to, not his Claim-weapons option: that gives nothing. */
     private Outcome harlan(Need n) {
-        if (!Rs2Walker.walkTo(MudfootActivity.HARLAN, 3)) return fail("could not reach Captain Harlan");
+        if (!Rs2Walker.walkTo(MudfootActivity.HARLAN, 3)) return fail("could not reach Captain Harlan", true);
         Rs2NpcModel harlan = Microbot.getRs2NpcCache().query().fromWorldView().withNames("Captain Harlan").nearestOnClientThread();
         if (harlan == null) return fail("Captain Harlan is not here");
         Global.sleep((int) pace.reactionMs(random));
@@ -437,7 +437,7 @@ public final class Kit {
             return Outcome.parked(n.getLabel() + ": no tutor for " + skill);
         }
         if (!Rs2Walker.walkTo(tile, 4)) {
-            return fail("could not reach the " + skill + " tutor");
+            return fail("could not reach the " + skill + " tutor", true);
         }
         Rs2NpcModel npc = Microbot.getRs2NpcCache().query().fromWorldView().withId(npcId).nearestOnClientThread();
         if (npc == null) {
@@ -479,8 +479,12 @@ public final class Kit {
     }
 
     private Outcome fail(String reason) {
+        return fail(reason, false);
+    }
+
+    private Outcome fail(String reason, boolean walk) {
         log.info("Account Starter: kit: {}", reason);
-        return ++failures >= MAX_FAILURES ? Outcome.parked(reason) : Outcome.cont();
+        return ++failures >= MAX_FAILURES ? Outcome.parked(reason) : walk ? Outcome.navigationFailed(reason) : Outcome.interactionFailed(reason);
     }
 
     private static int carried(Need n, AccountSnapshot s) {

@@ -71,18 +71,19 @@ class ReviewBlockersLogicTest {
     @Test
     void questRetriesWaitThreeToSixMinutes() {
         for (int i = 0; i < 50; i++) {
-            long ms = LoopRules.questRetryDelayMs("quest: could not reach the General Store", 0, new Random(i));
+            long ms = LoopRules.questRetryDelayMs(0, new Random(i));
             assertTrue(ms >= 3 * 60_000L && ms <= 6 * 60_000L, "delay " + ms);
         }
     }
 
     @Test
     void questRetryWaitsOutHarlansCooldown() {
-        long ms = LoopRules.questRetryDelayMs("quest: Harlan gives a stab weapon again in 20 min", 20, new Random(1));
+        // the wait comes from the outcome (Outcome.blocked(reason, ms)), never from the reason text (D2)
+        long ms = LoopRules.questRetryDelayMs(20 * 60_000L, new Random(1));
         assertTrue(ms >= 20 * 60_000L, "delay " + ms);
-        assertTrue(LoopRules.questRetryDelayMs("quest: out of runes and arrows", 25, new Random(1)) >= 25 * 60_000L);
-        // an unrelated park ignores the cooldown
-        assertTrue(LoopRules.questRetryDelayMs("quest: no outlaw", 25, new Random(1)) <= 6 * 60_000L);
+        assertTrue(LoopRules.questRetryDelayMs(25 * 60_000L, new Random(1)) >= 25 * 60_000L);
+        // a park without a wait of its own ignores the cooldown, whatever its text says
+        assertTrue(LoopRules.questRetryDelayMs(0, new Random(1)) <= 6 * 60_000L);
     }
 
     // item 6

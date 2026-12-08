@@ -9,6 +9,9 @@ import java.util.List;
 import java.util.Map;
 import net.runelite.api.gameval.NpcID;
 import net.runelite.client.plugins.microbot.accountstarter.run.MudfootActivity.Step;
+import java.util.Random;
+import net.runelite.client.plugins.microbot.accountstarter.logic.ApPace;
+import net.runelite.client.plugins.microbot.accountstarter.logic.Choices;
 import org.junit.jupiter.api.Test;
 
 class MudfootProgressTest {
@@ -83,5 +86,46 @@ class MudfootProgressTest {
         assertEquals(MudfootActivity.dropFor(20), MudfootActivity.dropFor(22));
         assertTrue(MudfootActivity.dropFor(26).contains(net.runelite.api.gameval.ItemID.IRON_SCIMITAR));
         for (int v : new int[]{0, 8, 10, 12, 18, 24, 28, 30}) assertNull(MudfootActivity.dropFor(v), "value " + v);
+    }
+
+    private static MudfootActivity quest() {
+        return new MudfootActivity(Choices.questOnly(), ApPace.draw(1L), new Random(1), false, 0, step -> { });
+    }
+
+    /** U1: a different reply is not progress; talks with nothing moved in between give up after MAX_FAILURES. */
+    @Test
+    void alternatingRepliesWithNoQuestProgressGiveUp() {
+        MudfootActivity m = quest();
+        m.observe("stage 8");
+        assertEquals(Outcome.Cause.WAITING, m.heard("so, about those thieves", "Captain Harlan").getCause());
+        assertEquals(Outcome.Cause.INTERACTION_FAILED, m.heard("hello again", "Captain Harlan").getCause());
+        m.observe("stage 8");
+        assertEquals(Outcome.Cause.INTERACTION_FAILED, m.heard("so, about those thieves", "Captain Harlan").getCause());
+        Outcome third = m.heard("hello again", "Captain Harlan");
+        assertEquals(Outcome.Kind.PARKED, third.getKind());
+        assertTrue(third.getReason().startsWith("quest: Captain Harlan answered but the quest did not move on"), third.getReason());
+    }
+
+    @Test
+    void questProgressBetweenTalksResetsTheCount() {
+        MudfootActivity m = quest();
+        m.observe("stage 8");
+        m.heard("a", "Mudfoot");
+        m.heard("b", "Mudfoot");
+        m.heard("a", "Mudfoot");
+        m.observe("stage 10");
+        assertEquals(Outcome.Cause.WAITING, m.heard("b", "Mudfoot").getCause(), "the stage moved since the last talk");
+        assertEquals(Outcome.Cause.INTERACTION_FAILED, m.heard("a", "Mudfoot").getCause());
+        assertEquals(Outcome.Cause.INTERACTION_FAILED, m.heard("b", "Mudfoot").getCause(), "two failures, not three");
+    }
+
+    @Test
+    void theProgressMarkFollowsStageXpAndItemsButNotMapOrder() {
+        net.runelite.client.plugins.microbot.accountstarter.logic.AccountSnapshot s =
+                net.runelite.client.plugins.microbot.accountstarter.logic.AccountSnapshot.builder()
+                        .inventory(Map.of(1, 2, 3, 4)).build();
+        assertEquals(MudfootActivity.progressMark(8, s), MudfootActivity.progressMark(8, s.toBuilder().inventory(new java.util.TreeMap<>(Map.of(3, 4, 1, 2))).build()));
+        assertFalse(MudfootActivity.progressMark(8, s).equals(MudfootActivity.progressMark(10, s)));
+        assertFalse(MudfootActivity.progressMark(8, s).equals(MudfootActivity.progressMark(8, s.toBuilder().inventory(Map.of(1, 2)).build())));
     }
 }

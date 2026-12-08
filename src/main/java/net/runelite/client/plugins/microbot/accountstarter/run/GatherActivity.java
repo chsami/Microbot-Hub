@@ -513,7 +513,7 @@ public final class GatherActivity extends WalkingActivity {
             if (Rs2Walker.walkTo(to, distance)) return Outcome.cont();
             // spot centres can be water or a busy tile: stopping inside the spot's area is arriving
             WorldPoint at = Rs2Player.getWorldLocation();
-            return at != null && at.getPlane() == to.getPlane() && at.distanceTo(to) <= arriveWithin ? Outcome.cont() : fail("could not reach " + place);
+            return at != null && at.getPlane() == to.getPlane() && at.distanceTo(to) <= arriveWithin ? Outcome.cont() : fail("could not reach " + place, true);
         });
     }
 
@@ -557,7 +557,11 @@ public final class GatherActivity extends WalkingActivity {
     }
 
     private Outcome fail(String reason) {
+        return fail(reason, false);
+    }
+
+    private Outcome fail(String reason, boolean walk) {
         log.info("Account Starter: gather: {}", reason);
-        return ++failures >= MAX_FAILURES ? Outcome.parked(reason) : Outcome.cont();
+        return ++failures >= MAX_FAILURES ? Outcome.parked(reason) : walk ? Outcome.navigationFailed(reason) : Outcome.interactionFailed(reason);
     }
 }

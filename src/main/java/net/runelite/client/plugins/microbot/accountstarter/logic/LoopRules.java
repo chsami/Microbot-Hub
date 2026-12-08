@@ -35,10 +35,10 @@ public final class LoopRules {
     public static final long PARK_RETRY_MS = 20 * 60_000L;
     public static final int PARK_RETRY_SPREAD_MS = 20 * 60_000;
 
-    /** When a parked task is tried again; empty for an UNAVAILABLE outcome, which is never retried. */
+    /** When a parked task is tried again: the outcome's own retry time, else 20-40 min; empty for UNAVAILABLE (never retried). */
     public static OptionalLong retryAtMs(Outcome o, long now, Random random) {
-        return o.getKind() == Outcome.Kind.UNAVAILABLE ? OptionalLong.empty()
-                : OptionalLong.of(now + PARK_RETRY_MS + random.nextInt(PARK_RETRY_SPREAD_MS));
+        if (o.getCause() == Outcome.Cause.UNAVAILABLE) return OptionalLong.empty();
+        return OptionalLong.of(now + (o.getRetryAfterMs() > 0 ? o.getRetryAfterMs() : PARK_RETRY_MS + random.nextInt(PARK_RETRY_SPREAD_MS)));
     }
 
     public static Choices withoutParked(Choices c, Set<ApTask> parked) {
@@ -66,11 +66,10 @@ public final class LoopRules {
         return participating && !questPending && waitedFor.equals(blockedNow) && stillBlocksOnHarlan;
     }
 
-    /** A failed quest step is tried again in 3 to 6 minutes, or once Harlan's cooldown is over when it is his claim that failed. */
-    public static long questRetryDelayMs(String reason, long harlanMinutesLeft, Random random) {
+    /** A failed quest step is tried again in 3 to 6 minutes, or after the outcome's own wait (Harlan's cooldown) when it has one. */
+    public static long questRetryDelayMs(long retryAfterMs, Random random) {
         long delay = 3 * 60_000L + random.nextInt(3 * 60_000 + 1);
-        boolean harlan = reason.contains("Harlan") || reason.contains("out of runes and arrows");
-        return harlan ? Math.max(delay, harlanMinutesLeft * 60_000L + 5_000L + random.nextInt(30_000)) : delay;
+        return retryAfterMs > 0 ? Math.max(delay, retryAfterMs + 5_000L + random.nextInt(30_000)) : delay;
     }
 
     public static int tilesTo(WorldPoint here, List<Spot> spots) {

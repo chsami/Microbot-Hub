@@ -132,7 +132,7 @@ public final class JonActivity implements Activity {
             return o;
         }
         if (!Rs2Walker.walkTo(ApTask.JON_TILE, 4)) {
-            return fail("could not reach Adventurer Jon");
+            return fail("could not reach Adventurer Jon", true);
         }
         Rs2NpcModel jon = Microbot.getRs2NpcCache().query().fromWorldView().withId(ApTask.JON_NPC_ID).nearestOnClientThread();
         if (jon == null) {
@@ -164,7 +164,7 @@ public final class JonActivity implements Activity {
         if (participating) {
             return Outcome.done(REJOINED);
         }
-        return now - askedAt < REJOIN_CONFIRM_MS ? Outcome.cont() : Outcome.failed(NOT_REJOINED);
+        return now - askedAt < REJOIN_CONFIRM_MS ? Outcome.cont() : Outcome.unavailable(NOT_REJOINED);
     }
 
     @Override
@@ -214,7 +214,7 @@ public final class JonActivity implements Activity {
                 return Outcome.cont();
             case NOT_PARTICIPATING:
                 if (!config.allowOptIn()) {
-                    return Outcome.failed(OPTED_OUT);
+                    return Outcome.unavailable(OPTED_OUT);
                 }
                 // the dialogue answered "Yes please" and confirmed; check the varbit before going on
                 rejoinAskedAt = System.currentTimeMillis();
@@ -390,8 +390,12 @@ public final class JonActivity implements Activity {
     }
 
     private Outcome fail(String reason) {
+        return fail(reason, false);
+    }
+
+    private Outcome fail(String reason, boolean walk) {
         log.info("Account Starter: claim at Jon: {}", reason);
-        return ++failures >= MAX_FAILURES ? Outcome.parked(reason) : Outcome.cont();
+        return ++failures >= MAX_FAILURES ? Outcome.parked(reason) : walk ? Outcome.navigationFailed(reason) : Outcome.interactionFailed(reason);
     }
 
     private static String readText() {

@@ -68,11 +68,11 @@ public final class LampActivity implements Activity {
         }
         Optional<Skill> skill = pick.apply(s.getLevels());
         if (!skill.isPresent() || choices.getProtectedSkills().contains(skill.get())) {
-            return Outcome.failed("the " + lampName + " has no chosen skill to go to");
+            return Outcome.unavailable("the " + lampName + " has no chosen skill to go to");
         }
         // paging and confirming take several ticks: only the rubs are limited, the ticks just bounded
         if (tries > MAX_TRIES || ++ticks > MAX_TICKS) {
-            return Outcome.failed("could not use the " + lampName + "; last question: " + Rs2Dialogue.getQuestion());
+            return Outcome.parked("could not use the " + lampName + "; last question: " + Rs2Dialogue.getQuestion());
         }
         String name = skill.get().getName();
         int carried = Rs2Inventory.count(lampId);

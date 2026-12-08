@@ -177,10 +177,11 @@ public final class LiveRecorder {
         log.info("[AS-ACT] {}", describe);
     }
 
-    public static void outcome(String kind, String reason) {
-        if (!on() || "CONTINUE".equals(kind)) return;
-        emit("outcome", "outcome", kind, "reason", reason);
-        log.info("[AS-ACT] outcome {}: {}", kind, reason);
+    /** Every outcome but an expected wait, with its cause (a below-cap failure is recorded too). */
+    public static void outcome(Outcome o) {
+        if (!on() || o.getCause() == Outcome.Cause.WAITING) return;
+        emit("outcome", "outcome", o.getKind().name(), "cause", o.getCause().name(), "reason", o.getReason());
+        log.info("[AS-ACT] outcome {}/{}: {}", o.getKind(), o.getCause(), o.getReason());
     }
 
     public static void status(String status) {
