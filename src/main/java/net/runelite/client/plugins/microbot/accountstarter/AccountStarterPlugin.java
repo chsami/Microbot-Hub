@@ -31,7 +31,7 @@ import javax.inject.Inject;
         tags = {"account builder", "adventure paths", "f2p", "quest", "irked"},
         authors = {"irkedMATT"},
         version = AccountStarterPlugin.version,
-        minClientVersion = "2.6.65",
+        minClientVersion = "2.6.72",
         iconUrl = "https://chsami.github.io/Microbot-Hub/AccountStarterPlugin/assets/icon.png",
         cardUrl = "https://chsami.github.io/Microbot-Hub/AccountStarterPlugin/assets/card.png",
         enabledByDefault = PluginConstants.DEFAULT_ENABLED,
@@ -39,7 +39,7 @@ import javax.inject.Inject;
 )
 @Slf4j
 public class AccountStarterPlugin extends Plugin {
-    static final String version = "1.1.27";
+    static final String version = "1.1.28";
     static final String PREFIX = "<html>[<font color=#FF8FB1>irk</font>] ";
 
     @Inject
