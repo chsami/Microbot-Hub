@@ -33,13 +33,13 @@ import net.runelite.client.plugins.microbot.breakhandler.BreakHandlerScript;
 import net.runelite.client.plugins.microbot.accountstarter.logic.AccountSnapshot;
 import net.runelite.client.plugins.microbot.accountstarter.logic.Action;
 import net.runelite.client.plugins.microbot.accountstarter.logic.ApPace;
+import net.runelite.client.plugins.microbot.accountstarter.logic.BankView;
 import net.runelite.client.plugins.microbot.accountstarter.logic.Choices;
 import net.runelite.client.plugins.microbot.accountstarter.logic.GearPlan;
 import net.runelite.client.plugins.microbot.accountstarter.logic.HarlanClaim;
 import net.runelite.client.plugins.microbot.accountstarter.logic.Needs;
 import net.runelite.client.plugins.microbot.accountstarter.logic.XpGuard;
 import net.runelite.client.plugins.microbot.util.Global;
-import net.runelite.client.plugins.microbot.util.bank.Rs2Bank;
 import net.runelite.client.plugins.microbot.util.dialogues.Rs2Dialogue;
 import net.runelite.client.plugins.microbot.util.equipment.Rs2Equipment;
 import net.runelite.client.plugins.microbot.util.inventory.Rs2Inventory;
@@ -75,6 +75,10 @@ public final class MudfootActivity implements Activity {
     private static final List<String> WHERE_TO = List.of("Where to, Mudfoot?", "What now, Mudfoot?");
     /** Mudfoot waits by the H.A.M hideout when left behind. */
     private static final long NO_OUTLAW_MS = 25_000;
+    /** Standing at an NPC's spot without seeing it this long gives up: ticks are not a measure of time. */
+    static final long NOT_FOUND_MS = 10_000;
+    /** A fight's instance ends with the post-fight lines; the walker cannot path out of it meanwhile. */
+    static final long INSTANCE_WAIT_MS = 30_000;
     private static final int SHORTBOW = ItemID.SHORTBOW, STAFF = GearPlan.STAFF, SCIMITAR = ItemID.IRON_SCIMITAR;
     private static final Set<Integer> STAB = Set.of(ItemID.BRONZE_SWORD, ItemID.IRON_SWORD, ItemID.BRONZE_DAGGER, ItemID.IRON_DAGGER);
     private static final Set<Integer> RANGER_DROP = Set.of(SHORTBOW, ItemID.BRONZE_ARROW);
@@ -103,7 +107,8 @@ public final class MudfootActivity implements Activity {
     private volatile int mba = -1;
     /** The progress varbit read a stage: only then is it the truth, and the text heuristics must not move the step. */
     private boolean known;
-    private int notFound;
+    private long notFoundSince;
+    private long instanceSince;
     /** Loot of the last fight, picked up even after the quest step has moved on. */
     private Set<Integer> pendingDrop;
     private long noOutlawSince;
@@ -127,8 +132,14 @@ public final class MudfootActivity implements Activity {
     private boolean kitChecked;
     private boolean deposited;
     private int kitTries;
+    private final Hands hands;
 
     public MudfootActivity(Choices choices, ApPace pace, Random random, boolean magicKit, int savedStep, IntConsumer saveStep) {
+        this(choices, pace, random, magicKit, savedStep, saveStep, Hands.live());
+    }
+
+    MudfootActivity(Choices choices, ApPace pace, Random random, boolean magicKit, int savedStep, IntConsumer saveStep, Hands hands) {
+        this.hands = hands;
         this.choices = choices;
         this.magicKit = magicKit;
         this.pace = pace;
@@ -173,6 +184,7 @@ public final class MudfootActivity implements Activity {
         if (raw != mba) {
             log.info("Account Starter: quest progress {} -> {}", mba, raw);
             mba = raw;
+            forgetTalk();
         }
         // 0 while the quest is under way is a varbit that has not loaded, not a restart
         Step derived = qs == QuestState.IN_PROGRESS && mba == 0 ? null : stepFor(mba);
@@ -232,14 +244,16 @@ public final class MudfootActivity implements Activity {
         if (npc == null) {
             Outcome o = walkTo(at, "to " + name);
             WorldPoint me = Rs2Player.getWorldLocation();
+            long now = System.currentTimeMillis();
             // walkTo reports success once there: arriving without ever seeing him must not loop
-            if (me != null && me.distanceTo2D(at) <= AREA && ++notFound >= MAX_FAILURES) {
-                notFound = 0;
+            notFoundSince = since(notFoundSince, me != null && me.distanceTo2D(at) <= AREA, now);
+            if (notFoundSince != 0 && now - notFoundSince >= NOT_FOUND_MS) {
+                notFoundSince = 0;
                 return fail(name + " is not at " + at);
             }
             return o;
         }
-        notFound = 0;
+        notFoundSince = 0;
         answered = false;
         settle();
         Global.sleep((int) pace.reactionMs(random));
@@ -470,12 +484,21 @@ public final class MudfootActivity implements Activity {
     }
 
     private Outcome claimWeapons() {
+        Outcome wait = harlanCooldown(System.currentTimeMillis());
+        if (wait != null) return wait;
         if (npc("Captain Harlan", HARLAN) == null) return walkTo(HARLAN, "to Captain Harlan");
         Map<Integer, Integer> before = heldCounts();
         Outcome o = talk("Captain Harlan", HARLAN, weaponOptions(step), null);
         if (answered) claimed = true;
         if (itemsArrived(before, heldCounts())) HarlanClaim.claimed(System.currentTimeMillis());
         return o;
+    }
+
+    /** Null when Harlan can hand out a set; else a block that waits out his cooldown. */
+    static Outcome harlanCooldown(long now) {
+        if (HarlanClaim.ready(now)) return null;
+        long left = HarlanClaim.minutesLeft(now);
+        return Outcome.blocked("quest: Harlan gives weapons again in " + left + " min", left * 60_000L);
     }
 
     /** The set the stage needs: converse() takes the first option on screen, so a staff must not be listed ahead of the bow. */
@@ -585,7 +608,7 @@ public final class MudfootActivity implements Activity {
         // the bank reads empty until it has been opened this session: look before spending Harlan's 30 minutes
         if (!s.isBankKnown()) {
             if (!openBank()) return fail("could not open a bank");
-            Rs2Bank.closeBank();
+            closeBank();
             return Outcome.cont();
         }
         Map<Integer, Integer> bank = s.getBank();
@@ -600,42 +623,45 @@ public final class MudfootActivity implements Activity {
                 : airBanked ? List.of(ItemID.AIRRUNE, ItemID.MINDRUNE) : List.of(ItemID.MINDRUNE);
         if (s.getFreeSlots() == 0 && ids.stream().anyMatch(id -> s.carried(id) == 0)) return fail("no free inventory slot to restock into");
         if (!openBank()) return fail("could not open a bank");
-        if (Rs2Bank.hasWithdrawAsNote()) Rs2Bank.setWithdrawAsItem();
-        Global.sleep((int) pace.reactionMs(random));
-        for (int id : ids) {
-            Rs2Bank.withdrawAll(id);
-            Global.sleepUntil(() -> Rs2Inventory.hasItem(id), 2400);
+        if (!itemMode()) {
+            closeBank();
+            return fail("could not switch the bank to withdraw items, not notes");
         }
-        if (runes && s.carried(STAFF) == 0 && bank.getOrDefault(STAFF, 0) > 0) Rs2Bank.withdrawOne(STAFF);
+        hands.waits().pause((int) pace.reactionMs(random));
+        boolean landed = true;
+        for (int id : ids) landed &= withdraw(id, 0, true);
+        if (runes && s.carried(STAFF) == 0 && bank.getOrDefault(STAFF, 0) > 0) landed &= withdraw(STAFF, 1, false);
         int food = Needs.bankedFood(s);
-        if (food != 0 && Needs.edible(s) < FOOD_TRIP) Rs2Bank.withdrawX(food, Math.min(FOOD_TRIP - Needs.edible(s), s.getFreeSlots()));
-        Rs2Bank.closeBank();
-        return Outcome.cont();
+        int foodWanted = Math.min(FOOD_TRIP - Needs.edible(s), s.getFreeSlots());
+        // food is a top-up here: a miss is logged, not a failed restock
+        if (food != 0 && foodWanted > 0 && !withdraw(food, foodWanted, false)) log.info("Account Starter: quest: no food came out of the bank");
+        closeBank();
+        return landed ? Outcome.cont() : fail("the runes or arrows did not come out of the bank");
     }
 
     private boolean kitPending(AccountSnapshot s) {
         return !kitChecked || kit != null && !(s.getEquipment().containsKey(kit.getStaff()) && kit.hasCast(s));
     }
 
-    private Outcome loadKit(AccountSnapshot s) {
+    Outcome loadKit(AccountSnapshot s) {
         styleSet = false;
         if (++kitTries > MAX_KIT_TRIES) {
             log.info("Account Starter: quest: magic kit could not be loaded");
             return dropKit();
         }
         if (kit != null && s.carried(kit.getStaff()) > 0 && kit.hasCast(s)) {
-            if (Rs2Bank.isOpen()) Rs2Bank.closeBank();
+            closeBank();
             int staff = kit.getStaff();
-            Global.sleep((int) pace.reactionMs(random));
-            if (Rs2Inventory.wield(staff)) Global.sleepUntil(() -> Rs2Equipment.isWearing(staff), 2400);
+            hands.waits().pause((int) pace.reactionMs(random));
+            if (hands.bag().wield(staff)) hands.waits().until(() -> hands.bag().wearing(staff), 2400);
             return Outcome.cont();
         }
-        if (!Rs2Bank.isOpen()) {
+        if (!hands.bank().isOpen()) {
             if (!openBank()) return fail("could not open a bank");
             return Outcome.cont();
         }
-        // an empty read means the bank has not landed yet, not that it holds nothing
-        if (s.getBank().isEmpty()) return Outcome.cont();
+        // this snapshot was read before the open landed: wait for one read with the bank LIVE, where empty means empty
+        if (s.getBankView() != BankView.LIVE) return Outcome.cont();
         if (kit == null) kit = GearPlan.questKit(s.getLevels().getOrDefault(Skill.MAGIC, 1), s.getLevels().getOrDefault(Skill.ATTACK, 1), GearPlan.ownedMap(s));
         if (kit == null) {
             log.info("Account Starter: quest: no staff and runes for the magic kit");
@@ -644,26 +670,30 @@ public final class MudfootActivity implements Activity {
         kitChecked = true;
         if (!deposited && s.getFreeSlots() < KIT_SLOTS) {
             deposited = true;
-            Rs2Bank.depositAll();
-            Global.sleepUntil(Rs2Inventory::isEmpty, 2400);
+            hands.waits().pause((int) pace.reactionMs(random));
+            hands.bank().depositUnwanted(Set.of(), false);
+            if (!hands.waits().until(() -> !hands.bag().hasUnwanted(Set.of(), false), 2400)) return fail("the bag was not banked for the magic kit");
             return Outcome.cont();
         }
-        Global.sleep((int) pace.reactionMs(random));
-        if (Rs2Bank.hasWithdrawAsNote()) Rs2Bank.setWithdrawAsItem();
-        if (s.carried(kit.getStaff()) == 0) Rs2Bank.withdrawOne(kit.getStaff());
-        kit.runes().forEach((rune, want) -> {
-            if (want > s.carried(rune)) Rs2Bank.withdrawX(rune, want - s.carried(rune));
-        });
-        int staff = kit.getStaff();
-        Global.sleepUntil(() -> Rs2Inventory.hasItem(staff) || Rs2Equipment.isWearing(staff), 2400);
-        return Outcome.cont();
+        hands.waits().pause((int) pace.reactionMs(random));
+        if (!itemMode()) return fail("could not switch the bank to withdraw items, not notes");
+        boolean landed = s.carried(kit.getStaff()) > 0 || withdraw(kit.getStaff(), 1, false);
+        for (Map.Entry<Integer, Integer> e : kit.runes().entrySet()) {
+            int missing = e.getValue() - s.carried(e.getKey());
+            if (missing > 0) landed &= withdraw(e.getKey(), missing, false);
+        }
+        return landed ? Outcome.cont() : fail("the magic kit did not come out of the bank");
     }
 
     private Outcome dropKit() {
         kit = null;
         kitChecked = true;
-        if (Rs2Bank.isOpen()) Rs2Bank.closeBank();
+        closeBank();
         return Outcome.cont();
+    }
+
+    boolean kitDropped() {
+        return kitChecked && kit == null;
     }
 
     private boolean pickUpFollower() {
@@ -689,10 +719,30 @@ public final class MudfootActivity implements Activity {
         walkPlace = "to a bank";
         walking = true;
         try {
-            return Kit.openBank();
+            return hands.bank().open() == BankView.LIVE;
         } finally {
             walking = false;
         }
+    }
+
+    private void closeBank() {
+        if (!hands.bank().isOpen()) return;
+        hands.bank().close();
+        if (!hands.waits().until(() -> !hands.bank().isOpen(), 2000)) log.info("Account Starter: quest: the bank did not close");
+    }
+
+    private boolean itemMode() {
+        if (hands.bank().noteMode()) hands.bank().itemMode();
+        return Kit.withdrawReady(hands.bank().isOpen(), hands.bank().noteMode());
+    }
+
+    /** True only once the carried quantity rose: a click is not a withdrawal. */
+    private boolean withdraw(int id, int quantity, boolean all) {
+        int before = hands.bag().quantity(id);
+        hands.bank().withdraw(id, quantity, all);
+        boolean landed = hands.waits().until(() -> hands.bag().quantity(id) > before, 2400);
+        if (!landed) log.info("Account Starter: quest: item {} did not come out of the bank", id);
+        return landed;
     }
 
     /** Trips in a row that did not raise the edible food (a bank that never has it, a full bag). */
@@ -705,13 +755,15 @@ public final class MudfootActivity implements Activity {
         foodBeforeFetch = Needs.edible(s);
         if (foodMisses >= MAX_FOOD_MISSES) return Outcome.parked("quest: fetching food from the bank did not raise the food carried");
         if (!openBank()) return fail("could not open a bank");
-        if (Rs2Bank.hasWithdrawAsNote()) Rs2Bank.setWithdrawAsItem();
+        if (!itemMode()) {
+            closeBank();
+            return fail("could not switch the bank to withdraw items, not notes");
+        }
         int id = Needs.bankedFood(s);
-        Global.sleep((int) pace.reactionMs(random));
-        Rs2Bank.withdrawX(id, Math.min(FOOD_TRIP, s.getFreeSlots()));
-        Global.sleepUntil(() -> Rs2Inventory.hasItem(id), 2400);
-        Rs2Bank.closeBank();
-        return Outcome.cont();
+        hands.waits().pause((int) pace.reactionMs(random));
+        boolean landed = withdraw(id, Math.min(FOOD_TRIP, s.getFreeSlots()), false);
+        closeBank();
+        return landed ? Outcome.cont() : fail("no food came out of the bank");
     }
 
     private Outcome eatIfLow(AccountSnapshot s) {
@@ -849,7 +901,13 @@ public final class MudfootActivity implements Activity {
     }
 
     /** MBA is the quest's server-side progress: even values are the stages, null means unknown. */
-    static Step stepFor(int mba) {
+    /** The step for the food-run choice: the stage varbit when it reads a known stage, else the saved step. */
+    public static int stepOrdinal(int questStage, int savedStep) {
+        Step known = questStage > 0 ? stepFor(questStage) : null;
+        return known != null ? known.ordinal() : savedStep;
+    }
+
+    public static Step stepFor(int mba) {
         if (mba < 0 || mba > 30 || mba % 2 != 0) return null;
         if (mba <= 2) return Step.START;
         if (mba == 4) return Step.MEET_MUDFOOT;
@@ -942,6 +1000,15 @@ public final class MudfootActivity implements Activity {
     }
 
     private Outcome walkTo(WorldPoint to, String place) {
+        long now = System.currentTimeMillis();
+        instanceSince = since(instanceSince, inInstance(), now);
+        if (instanceSince != 0) {
+            // the walker cannot path out of the fight's instance: wait for it to end rather than spend walk failures
+            if (now - instanceSince < INSTANCE_WAIT_MS) return Outcome.cont();
+            instanceSince = 0;
+            return Outcome.parked("quest: still inside the fight's instance after " + INSTANCE_WAIT_MS / 1000
+                    + "s, so the walk " + place + " cannot start; talk to Mudfoot or leave the instance by hand");
+        }
         walkPlace = place;
         walking = true;
         try {
@@ -952,15 +1019,35 @@ public final class MudfootActivity implements Activity {
         return fail("could not reach " + place, true);
     }
 
+    private static boolean inInstance() {
+        return Microbot.getClientThread().runOnClientThreadOptional(() -> {
+            net.runelite.api.WorldView wv = Microbot.getClient().getTopLevelWorldView();
+            return wv != null && wv.getScene() != null && wv.getScene().isInstance();
+        }).orElse(false);
+    }
+
     private void next() {
         if (known) return;
         save(Step.values()[Math.min(step.ordinal() + 1, Step.values().length - 1)]);
+    }
+
+    /** The same words at another stage are not a repeat: what was heard last belongs to the stage it was heard at. */
+    void forgetTalk() {
+        lastRead = "";
+        talked = false;
+        markAtLastTalk = null;
+    }
+
+    /** When a condition was first seen holding; 0 while it does not. */
+    static long since(long since, boolean holds, long now) {
+        return !holds ? 0 : since == 0 ? now : since;
     }
 
     private void save(Step to) {
         if (to == step) return;
         log.info("Account Starter: quest step {} -> {}", step, to);
         step = to;
+        forgetTalk();
         fought = false;
         styleSet = false;
         prepared = false;

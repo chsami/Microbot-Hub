@@ -9,6 +9,7 @@ import net.runelite.api.EquipmentInventorySlot;
 import java.util.List;
 import java.util.Random;
 import java.util.Set;
+import java.util.function.BooleanSupplier;
 import java.util.function.IntPredicate;
 import java.util.function.IntSupplier;
 import java.util.stream.Collectors;
@@ -22,6 +23,7 @@ import net.runelite.client.plugins.microbot.accountstarter.AccountStarterConfig;
 import net.runelite.client.plugins.microbot.accountstarter.ResumeStore;
 import net.runelite.client.plugins.microbot.accountstarter.logic.AccountSnapshot;
 import net.runelite.client.plugins.microbot.accountstarter.logic.ApPace;
+import net.runelite.client.plugins.microbot.accountstarter.logic.BankView;
 import net.runelite.client.plugins.microbot.accountstarter.logic.Decision;
 import net.runelite.client.plugins.microbot.accountstarter.logic.JonReply;
 import net.runelite.client.plugins.microbot.accountstarter.logic.ResumeState;
@@ -29,7 +31,6 @@ import net.runelite.client.plugins.microbot.accountstarter.logic.RewardSpace;
 import net.runelite.client.plugins.microbot.accountstarter.logic.StepCheck;
 import net.runelite.client.plugins.microbot.accountstarter.model.ApTask;
 import net.runelite.client.plugins.microbot.util.Global;
-import net.runelite.client.plugins.microbot.util.bank.Rs2Bank;
 import net.runelite.client.plugins.microbot.util.dialogues.Rs2Dialogue;
 import net.runelite.client.plugins.microbot.util.inventory.Rs2Inventory;
 import net.runelite.client.plugins.microbot.util.inventory.Rs2ItemModel;
@@ -80,10 +81,12 @@ public final class JonActivity implements Activity {
     private boolean membersGraced;
     /** Jon did not hand over a members reward: the script stops asking for them this session. */
     private boolean membersStalled;
+    private final Hands hands;
 
     public JonActivity(Decision.Kind kind, List<ApTask> unclaimed, ResumeStore store, String accountKey,
                        ResumeState state, ApPace pace, Random random, AccountStarterConfig config, boolean burying,
                        Set<Integer> usedLater, IntSupplier membersClaimedNow) {
+        this.hands = Hands.live();
         this.membersClaimedNow = membersClaimedNow;
         if (kind != Decision.Kind.STARTER_KIT && kind != Decision.Kind.CLAIM_AT_JON) {
             throw new IllegalArgumentException("JonActivity cannot run " + kind);
@@ -288,61 +291,80 @@ public final class JonActivity implements Activity {
     }
 
     private Outcome bank(AccountSnapshot s) {
-        if (!Kit.openBank()) {
+        if (hands.bank().open() != BankView.LIVE) {
             return fail("the bank did not open");
         }
         int want = RewardSpace.bankTarget(slotsWanted(s), Rs2Inventory.emptySlotCount(), saidNoSpace, heldForGood());
-        Global.sleep((int) pace.reactionMs(random));
+        hands.waits().pause((int) pace.reactionMs(random));
         // a player clears the bag in one go, not exactly the slots needed; held items (lamps, kits) stay
-        if (heldForGood() == 0) {
-            Rs2Bank.depositAll();
-        } else {
-            // live slot ids, so noted items deposit too
-            List<Integer> ids = Rs2Inventory.items().filter(Kit.depositable(Set.of(), burying)).map(Rs2ItemModel::getId)
-                    .distinct().collect(Collectors.toList());
-            for (int id : ids) {
-                Global.sleep((int) pace.reactionMs(random));
-                Rs2Bank.depositAll(id);
-                Global.sleepUntil(() -> !Rs2Inventory.hasItem(id), 2000);
-            }
-        }
-        needBank = Rs2Inventory.emptySlotCount() < want;
-        Rs2Bank.closeBank();
+        needBank = !freeSpace(hands, burying, want, Rs2Inventory::emptySlotCount);
         return needBank ? fail("could not free inventory space") : Outcome.cont();
     }
 
+    /** One checked deposit of everything that may be banked, then the bank shut: true once {@code want} slots are free. */
+    static boolean freeSpace(Hands h, boolean burying, int want, IntSupplier emptySlots) {
+        if (h.bag().hasUnwanted(Set.of(), burying)) {
+            h.bank().depositUnwanted(Set.of(), burying);
+            if (!h.waits().until(() -> !h.bag().hasUnwanted(Set.of(), burying), 3000)) log.info("Account Starter: claim at Jon: the bag was not banked");
+        }
+        boolean free = emptySlots.getAsInt() >= want;
+        h.bank().close();
+        h.waits().until(() -> !h.bank().isOpen(), 2000);
+        return free;
+    }
+
     private Outcome bankRewards(AccountSnapshot s) {
-        if (!Kit.openBank()) {
+        if (hands.bank().open() != BankView.LIVE) {
             return fail("the bank did not open");
         }
-        wearUpgrades(s);
-        for (int id : rewardsCarried()) {
-            Global.sleep((int) pace.reactionMs(random));
-            Rs2Bank.depositAll(id);
-            Global.sleepUntil(() -> !Rs2Inventory.hasItem(id), 2000);
-        }
+        Set<Integer> rewards = RewardSpace.toBank(unclaimed, usedLater);
+        // what is carried now and is not a reward stays; what a worn upgrade replaces is banked with the rewards
+        Set<Integer> keep = Rs2Inventory.items().map(i -> i.isNoted() ? i.getUnNotedId() : i.getId())
+                .filter(id -> !rewards.contains(id)).collect(Collectors.toSet());
+        keep.addAll(usedLater);
+        String missed = wearAndBank(hands, upgrades(s), keep, burying, () -> rewardsCarried().isEmpty(), (int) pace.reactionMs(random));
         boolean left = !rewardsCarried().isEmpty();
         // the next task's kit sorts at this same open bank; a lamp, voucher or kit in the bag is used next, so close for it
-        if (left || usedNext()) Rs2Bank.closeBank();
-        return left ? fail("could not bank the rewards") : Outcome.done("Jon: " + claimed + ", rewards banked");
+        if (left || usedNext()) {
+            hands.bank().close();
+            hands.waits().until(() -> !hands.bank().isOpen(), 2000);
+        }
+        if (left) return fail("could not bank the rewards");
+        return Outcome.done("Jon: " + claimed + ", rewards banked" + (missed == null ? "" : "; " + missed));
     }
 
     /**
      * A claimed reward that beats what is worn for the style in use goes on at this open bank, as a player would wear
-     * a new sword or chainbody (live 2026-12-08: mithril was banked while the quest was fought in bronze). What it
-     * replaces is banked with the rewards below.
+     * a new sword or chainbody (live 2026-12-08: mithril was banked while the quest was fought in bronze).
      */
-    private void wearUpgrades(AccountSnapshot s) {
+    private static List<Integer> upgrades(AccountSnapshot s) {
         Rs2ItemModel weapon = Rs2Equipment.get(EquipmentInventorySlot.WEAPON);
         String name = weapon == null || weapon.getName() == null ? "" : weapon.getName().toLowerCase(Locale.ENGLISH);
         Skill style = name.contains("staff") ? Skill.MAGIC : name.contains("bow") ? Skill.RANGED : Skill.ATTACK;
         List<Integer> picks = new ArrayList<>(GearPlan.bestArmour(s, style));
         GearPlan.bestWeapon(style, s).ifPresent(picks::add);
-        for (int id : picks) {
-            if (!Rs2Inventory.hasItem(id) || Rs2Equipment.isWearing(id)) continue;
-            Global.sleep((int) pace.reactionMs(random));
-            if (Rs2Bank.wearItem(id)) Global.sleepUntil(() -> Rs2Equipment.isWearing(id), 2000);
+        return picks;
+    }
+
+    /**
+     * Wears each carried upgrade at the open bank and banks everything not kept, each step checked. Null when every
+     * upgrade went on; else which did not (a missed wear is reported, the rewards are banked all the same).
+     */
+    static String wearAndBank(Hands h, List<Integer> upgrades, Set<Integer> keep, boolean burying, BooleanSupplier banked, int reactionMs) {
+        List<Integer> notWorn = new ArrayList<>();
+        for (int id : upgrades) {
+            if (h.bag().quantity(id) == 0 || h.bag().wearing(id)) continue;
+            h.waits().pause(reactionMs);
+            if (!h.bank().wear(id) || !h.waits().until(() -> h.bag().wearing(id), 2000)) notWorn.add(id);
         }
+        if (h.bag().hasUnwanted(keep, burying)) {
+            h.waits().pause(reactionMs);
+            h.bank().depositUnwanted(keep, burying);
+            h.waits().until(banked, 3000);
+        }
+        if (notWorn.isEmpty()) return null;
+        log.info("Account Starter: claim at Jon: could not wear {}", notWorn);
+        return "could not wear " + notWorn;
     }
 
     private static boolean usedNext() {

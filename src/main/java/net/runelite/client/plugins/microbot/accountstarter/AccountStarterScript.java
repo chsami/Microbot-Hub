@@ -610,7 +610,7 @@ public class AccountStarterScript extends StateMachineScript<Phase> {
             }
             case DO_QUEST: {
                 boolean fighting = Rs2Player.isInCombat() || Rs2Player.getInteracting() != null || Rs2Dialogue.isInDialogue();
-                if (!config.questOnly() && !recovery.foodBlocked(System.currentTimeMillis()) && MudfootActivity.foodRunWanted(state.getMudfootStep(), fighting, Rs2Bank.getBankLiveEpoch() > 0,
+                if (!config.questOnly() && !recovery.foodBlocked(System.currentTimeMillis()) && MudfootActivity.foodRunWanted(MudfootActivity.stepOrdinal(s.getQuestStage(), state.getMudfootStep()), fighting, Rs2Bank.getBankLiveEpoch() > 0,
                         Needs.edible(s), Needs.bankedFood(s), NeedResolver.canCatchAndCook(s))) {
                     return new FoodRunActivity(ApTask.RANGED_5, c, this::read, pace, random, spotSeed, MudfootActivity.MIN_FOOD);
                 }

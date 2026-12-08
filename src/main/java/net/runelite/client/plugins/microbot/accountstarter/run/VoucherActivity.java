@@ -6,6 +6,7 @@ import java.util.Locale;
 import java.util.Optional;
 import java.util.Random;
 import java.util.Set;
+import java.util.function.IntSupplier;
 import java.util.function.Predicate;
 import java.util.stream.Collectors;
 import lombok.extern.slf4j.Slf4j;
@@ -16,12 +17,12 @@ import net.runelite.client.plugins.microbot.api.npc.models.Rs2NpcModel;
 import net.runelite.client.plugins.microbot.breakhandler.BreakHandlerScript;
 import net.runelite.client.plugins.microbot.accountstarter.logic.AccountSnapshot;
 import net.runelite.client.plugins.microbot.accountstarter.logic.ApPace;
+import net.runelite.client.plugins.microbot.accountstarter.logic.BankView;
 import net.runelite.client.plugins.microbot.accountstarter.logic.Spots;
 import net.runelite.client.plugins.microbot.accountstarter.model.ApTask;
 import net.runelite.client.plugins.microbot.accountstarter.model.RewardItem;
 import net.runelite.client.plugins.microbot.accountstarter.model.VoucherReward;
 import net.runelite.client.plugins.microbot.util.Global;
-import net.runelite.client.plugins.microbot.util.bank.Rs2Bank;
 import net.runelite.client.plugins.microbot.util.dialogues.Rs2Dialogue;
 import net.runelite.client.plugins.microbot.util.inventory.Rs2Inventory;
 import net.runelite.client.plugins.microbot.util.inventory.Rs2ItemModel;
@@ -41,8 +42,16 @@ public final class VoucherActivity implements Activity {
     private final Random random;
     private final boolean burying;
     private int failures;
+    private final Hands hands;
+    private final IntSupplier emptySlots;
 
     public VoucherActivity(VoucherReward reward, ApPace pace, Random random, boolean burying) {
+        this(reward, pace, random, burying, Hands.live(), Rs2Inventory::emptySlotCount);
+    }
+
+    VoucherActivity(VoucherReward reward, ApPace pace, Random random, boolean burying, Hands hands, IntSupplier emptySlots) {
+        this.hands = hands;
+        this.emptySlots = emptySlots;
         this.reward = reward;
         this.pace = pace;
         this.random = random;
@@ -131,24 +140,25 @@ public final class VoucherActivity implements Activity {
         }
     }
 
-    private Outcome bank() {
-        if (!Kit.openBank()) {
+    /** One checked bank session: room for the reward and the voucher in the bag, judged from the bag afterwards. */
+    Outcome bank() {
+        if (hands.bank().open() != BankView.LIVE) {
             return fail("could not open a bank");
         }
-        Predicate<Rs2ItemModel> unwanted = Kit.depositable(Set.of(), burying);
-        if (Rs2Inventory.emptySlotCount() < SLOTS && Rs2Inventory.items().anyMatch(unwanted)) {
-            Global.sleep((int) pace.reactionMs(random));
-            Rs2Bank.depositAll(unwanted);
-            Global.sleepUntil(() -> Rs2Inventory.emptySlotCount() >= SLOTS, 3000);
+        if (emptySlots.getAsInt() < SLOTS && hands.bag().hasUnwanted(Set.of(), burying)) {
+            hands.waits().pause((int) pace.reactionMs(random));
+            hands.bank().depositUnwanted(Set.of(), burying);
+            hands.waits().until(() -> emptySlots.getAsInt() >= SLOTS, 3000);
         }
-        if (!Rs2Inventory.hasItem(ApTask.VOUCHER_ID) && Rs2Bank.hasItem(ApTask.VOUCHER_ID)) {
-            Global.sleep((int) pace.reactionMs(random));
-            Rs2Bank.withdrawOne(ApTask.VOUCHER_ID);
-            Global.sleepUntil(() -> Rs2Inventory.hasItem(ApTask.VOUCHER_ID), 2000);
+        if (hands.bag().quantity(ApTask.VOUCHER_ID) == 0) {
+            hands.waits().pause((int) pace.reactionMs(random));
+            if (hands.bank().noteMode()) hands.bank().itemMode();
+            hands.bank().withdraw(ApTask.VOUCHER_ID, 1, false);
+            hands.waits().until(() -> hands.bag().quantity(ApTask.VOUCHER_ID) > 0, 2000);
         }
-        boolean ready = Rs2Inventory.emptySlotCount() >= SLOTS && Rs2Inventory.hasItem(ApTask.VOUCHER_ID);
-        Rs2Bank.closeBank();
-        Global.sleepUntil(() -> !Rs2Bank.isOpen(), 2000);
+        boolean ready = emptySlots.getAsInt() >= SLOTS && hands.bag().quantity(ApTask.VOUCHER_ID) > 0;
+        hands.bank().close();
+        hands.waits().until(() -> !hands.bank().isOpen(), 2000);
         return ready ? Outcome.cont() : fail("could not get the voucher and two free slots");
     }
 
@@ -159,12 +169,15 @@ public final class VoucherActivity implements Activity {
         // the Apothecary pays his potions noted
         Predicate<Rs2ItemModel> rewards = i -> isReward(i.isNoted() ? i.getUnNotedId() : i.getId());
         if (Rs2Inventory.items().noneMatch(rewards)) return Outcome.done(claimedText + ", rewards banked");
-        if (Kit.openBank()) {
-            Global.sleep((int) pace.reactionMs(random));
-            Rs2Bank.depositAll(rewards);
-            Global.sleepUntil(() -> Rs2Inventory.items().noneMatch(rewards), 3000);
-            Rs2Bank.closeBank();
-            Global.sleepUntil(() -> !Rs2Bank.isOpen(), 2000);
+        if (hands.bank().open() == BankView.LIVE) {
+            // everything carried that is not a reward stays
+            Set<Integer> keep = Rs2Inventory.items().map(i -> i.isNoted() ? i.getUnNotedId() : i.getId())
+                    .filter(id -> !isReward(id)).collect(Collectors.toSet());
+            hands.waits().pause((int) pace.reactionMs(random));
+            hands.bank().depositUnwanted(keep, burying);
+            hands.waits().until(() -> Rs2Inventory.items().noneMatch(rewards), 3000);
+            hands.bank().close();
+            hands.waits().until(() -> !hands.bank().isOpen(), 2000);
             if (Rs2Inventory.items().noneMatch(rewards)) return Outcome.done(claimedText + ", rewards banked");
         }
         return ++failures >= MAX_FAILURES ? Outcome.done(claimedText + ", rewards left in the inventory") : Outcome.cont();

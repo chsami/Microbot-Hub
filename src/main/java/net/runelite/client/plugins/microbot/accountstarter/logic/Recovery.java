@@ -79,14 +79,17 @@ public final class Recovery {
     private final Map<ApTask, Integer> parkXp = new EnumMap<>(ApTask.class);
     private final Map<Decision.Kind, Integer> stepFails = new EnumMap<>(Decision.Kind.class);
     private final Map<String, Budget> budgets = new HashMap<>();
-    /** Lamps that failed this session; the planner leaves them alone until restart. */
-    private final Set<Integer> lampsSetAside = ConcurrentHashMap.newKeySet();
+    /** Lamp id -> when the planner may try it again; Long.MAX_VALUE once it failed STEP_TRIES times or cannot be used. */
+    private final Map<Integer, Long> lampsSetAside = new ConcurrentHashMap<>();
+    private final Map<Integer, Integer> lampFails = new ConcurrentHashMap<>();
     /** Voucher rewards whose redemption failed this session; the planner tries the next one. */
     private final Set<VoucherReward> vouchersSetAside = ConcurrentHashMap.newKeySet();
     /** Jon gave no members reward this session: members rewards stop counting as pending so the run can finish. */
     @Getter
     private volatile boolean membersBlocked;
     private int questParks;
+    /** The quest stage at the last park: parks at different stages are unrelated, so the count starts again. */
+    private int questParkStage = -1;
     private volatile long questRetryAt;
     private volatile boolean questLatched;
     private volatile boolean questGaveUp;
@@ -119,7 +122,9 @@ public final class Recovery {
     /** The budgets' view on the snapshot: the script's read() passes every snapshot through here. */
     public AccountSnapshot overlay(AccountSnapshot base, long now, boolean questAllowed) {
         questPending = base.isMudfootToDo() && questAllowed && !questGaveUp;
-        AccountSnapshot s = base.toBuilder().setAside(Set.copyOf(lampsSetAside)).voucherSetAside(Set.copyOf(vouchersSetAside))
+        Set<Integer> lamps = lampsSetAside.entrySet().stream().filter(e -> now < e.getValue()).map(Map.Entry::getKey)
+                .collect(Collectors.toSet());
+        AccountSnapshot s = base.toBuilder().setAside(Set.copyOf(lamps)).voucherSetAside(Set.copyOf(vouchersSetAside))
                 .membersBlocked(membersBlocked)
                 // a parked quest waits its turn: the planner carries on with other work meanwhile
                 .mudfootToDo(questPending && now >= questRetryAt).questLatched(questLatched)
@@ -269,8 +274,12 @@ public final class Recovery {
             return settled(Verdict.STOP, o.getReason());
         }
         if (a.getSource() == Source.LAMP) {
-            log.info("Account Starter: lamp {} set aside for this session, carrying on: {}", a.getLampId(), o.getReason());
-            lampsSetAside.add(a.getLampId());
+            // one transient failure must not shelve the lamps for the session: retry later, up to STEP_TRIES failures
+            int fails = lampFails.merge(a.getLampId(), 1, Integer::sum);
+            long until = fails >= STEP_TRIES ? Long.MAX_VALUE : LoopRules.retryAtMs(o, now, random).orElse(Long.MAX_VALUE);
+            lampsSetAside.put(a.getLampId(), until);
+            log.info("Account Starter: lamp {} set aside {}, carrying on: {}", a.getLampId(),
+                    until == Long.MAX_VALUE ? "for this session" : "for " + (until - now) / 60_000 + " min", o.getReason());
             return clear(o);
         }
         if (a.getSource() == Source.FOOD_RUN) {
@@ -295,6 +304,11 @@ public final class Recovery {
             return clear(o);
         }
         if (d != null && d.getKind() == Decision.Kind.DO_QUEST) {
+            int stage = a.getAfter() == null ? -1 : a.getAfter().getQuestStage();
+            if (stage != questParkStage) {
+                questParkStage = stage;
+                questParks = 0;
+            }
             if (++questParks < QUEST_TRIES) {
                 long delay = LoopRules.questRetryDelayMs(o.getRetryAfterMs(), random);
                 questRetryAt = now + delay;
