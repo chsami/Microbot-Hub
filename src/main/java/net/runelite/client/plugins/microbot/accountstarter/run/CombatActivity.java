@@ -262,7 +262,9 @@ public final class CombatActivity extends WalkingActivity {
             }
             return Outcome.parked("the combat style left " + style + " mid-fight; stopped attacking");
         }
-        if (skill == Skill.RANGED && ammoFor(s).stream().noneMatch(id -> s.carried(id) > 0)) {
+        if (skill == Skill.RANGED && quiverEmpty(s.getEquipment())) {
+            // arrows in the bag do not fire: the attack stops until they are in the quiver
+            if (wieldArrows(s)) return Outcome.cont();
             target = null;
             stopAttacking();
             return Outcome.missing(OUT_OF_ARROWS);
@@ -524,9 +526,10 @@ public final class CombatActivity extends WalkingActivity {
             boolean banked = Needs.FOOD.stream().anyMatch(id -> s.getBank().getOrDefault(id, 0) > 0
                     || s.getNotedInventory().getOrDefault(id, 0) > 0);
             switch (outOfFood(s.isBankKnown(), banked, NeedResolver.canCatchAndCook(s))) {
-                case BANK:
-                    flee(OUT_OF_FOOD);
-                    return Outcome.outOfFood(OUT_OF_FOOD, false);
+                case BANK: {
+                    Outcome parked = flee(OUT_OF_FOOD);
+                    return parked != null ? parked : Outcome.outOfFood(OUT_OF_FOOD, false);
+                }
                 case FOOD_RUN:
                     log.info("Account Starter: out of food; catching and cooking more");
                     target = null;
@@ -540,10 +543,11 @@ public final class CombatActivity extends WalkingActivity {
         }
         // the server drops an inventory click made in the same tick as an attack
         if (now - lastAttackAt < TICK_MS) return Outcome.cont();
-        int before = Rs2Player.getBoostedSkillLevel(Skill.HITPOINTS);
+        // HP can hide the heal when a hit lands the same tick; the food leaving the bag cannot
+        int before = Rs2Inventory.itemQuantity(food);
         Global.sleep((int) pace.reactionMs(random));
         if (!Rs2Inventory.interact(food, "Eat")
-                || !Global.sleepUntil(() -> Rs2Player.getBoostedSkillLevel(Skill.HITPOINTS) > before, 2400)) {
+                || !Global.sleepUntil(() -> eaten(before, Rs2Inventory.itemQuantity(food)), 2400)) {
             log.info("Account Starter: combat: could not eat");
             if (++eatFails < MAX_FAILURES) return Outcome.cont();
             flee("could not eat");
@@ -553,7 +557,8 @@ public final class CombatActivity extends WalkingActivity {
         return Outcome.cont();
     }
 
-    private void flee(String why) {
+    /** Null once at the bank with the kit rearmed; a park once the bank-visit budget is spent (still walked to safety). */
+    private Outcome flee(String why) {
         log.info("Account Starter: {}; leaving the fight", why);
         target = null;
         fled = true;
@@ -561,9 +566,27 @@ public final class CombatActivity extends WalkingActivity {
             BankLocation bank = Kit.bankFor(Rs2Player.getWorldLocation());
             return bank != null ? Rs2Bank.walkToBank(bank) : Rs2Bank.walkToBank();
         });
-        // a flee is a bank visit too: without this, out-of-food flees rebuilt the kit without a bound
-        bankVisits++;
+        // a flee is a bank visit too: without the cap here, fight -> flee -> rearm looped forever
+        String spent = bankVisitsSpent(++bankVisits, task, why);
+        if (spent != null) return Outcome.parked(spent);
         kit = rearmedKit();
+        return null;
+    }
+
+    static String bankVisitsSpent(int visits, ApTask task, String why) {
+        if (visits <= MAX_BANK_VISITS) return null;
+        return "left the fight for the bank " + MAX_BANK_VISITS + " times without finishing " + task.name() + " (last: " + why
+                + "); bank more food or lower the target";
+    }
+
+    /** Only a drop in the food's count proves the eat; HP misses it when a hit lands the same tick. */
+    static boolean eaten(int foodBefore, int foodNow) {
+        return foodNow < foodBefore;
+    }
+
+    /** Nothing the bow fires is worn, whatever the bag holds. */
+    static boolean quiverEmpty(Map<Integer, Integer> equipment) {
+        return ownArrows(equipment).stream().noneMatch(equipment::containsKey);
     }
 
     private void startRest(long now) {

@@ -4,6 +4,11 @@ import lombok.Data;
 
 @Data
 public class ResumeState {
+    /** The file format this build writes; a file without a version predates it and reads as 0. */
+    public static final int VERSION = 1;
+
+    private int version = VERSION;
+    /** An ApTask or Decision.Kind name. */
     private String currentTask;
     private int coinsSpent;
     private boolean starterKitClaimed;

@@ -39,7 +39,7 @@ import javax.inject.Inject;
 )
 @Slf4j
 public class AccountStarterPlugin extends Plugin {
-    static final String version = "1.2.3";
+    static final String version = "1.2.4";
     static final String PREFIX = "<html>[<font color=#FF8FB1>irk</font>] ";
 
     @Inject
@@ -64,6 +64,20 @@ public class AccountStarterPlugin extends Plugin {
 
     @Override
     protected void startUp() {
+        try {
+            start();
+        } catch (RuntimeException | Error e) {
+            // a failed startUp gets no shutDown from the plugin manager: undo the script, antiban and break-handler changes here
+            try {
+                shutDown();
+            } catch (RuntimeException cleanup) {
+                e.addSuppressed(cleanup);
+            }
+            throw e;
+        }
+    }
+
+    private void start() {
         LiveRecorder.sync(config.liveTestRecording(), version, this::liveConfig);
         script.run(config, this, itemManager);
         overlayManager.add(overlay);

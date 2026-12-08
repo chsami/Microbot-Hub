@@ -19,6 +19,7 @@ import javax.inject.Singleton;
 import lombok.Getter;
 import lombok.extern.slf4j.Slf4j;
 import net.runelite.api.Skill;
+import net.runelite.api.gameval.VarPlayerID;
 import net.runelite.api.events.GameTick;
 import net.runelite.client.RuneLite;
 import net.runelite.client.game.ItemManager;
@@ -87,6 +88,9 @@ import net.runelite.client.plugins.microbot.util.player.Rs2Player;
 public class AccountStarterScript extends StateMachineScript<Phase> {
     private static final int MAX_LOOP_ERRORS = 20;
     private static final long ERROR_LOG_GAP_MS = 60_000L;
+    /** stopPlugin is fire-and-forget on the EDT: ask again this often while the loop still runs. */
+    static final long STOP_RETRY_MS = 30_000L;
+    private static final int MAX_STOP_RETRY_LOGS = 5;
     private static final Path DIR = RuneLite.RUNELITE_DIR.toPath().resolve("microbot").resolve("irked-adventurepaths");
 
     private AccountStarterConfig config;
@@ -126,6 +130,13 @@ public class AccountStarterScript extends StateMachineScript<Phase> {
     private volatile String status = "";
     /** stopPlugin toggles on the EDT later, so the loop must not plan once this is set. */
     private volatile boolean stopping;
+    /** When stop() last asked the plugin manager to stop this plugin; 0 when it has not. */
+    private volatile long stopAskedMs;
+    private int stopRetries;
+    /** The break lock was on before this run (another script's): not ours to release. */
+    private volatile boolean lockForeign;
+    /** Auto retaliate before this run first turned it off; null while untouched. */
+    private volatile Boolean retaliateWasOn;
     private int loopErrors;
     private BreakPreparation.Handle breakPrep;
     private SessionHistory history;
@@ -183,6 +194,9 @@ public class AccountStarterScript extends StateMachineScript<Phase> {
         lastPhase = Phase.STARTING;
         lastObjective = lastReason = "-";
         stopping = false;
+        stopAskedMs = 0;
+        stopRetries = 0;
+        retaliateWasOn = null;
         loopErrors = 0;
         lastErrorLogMs = 0;
         settled = false;
@@ -195,8 +209,9 @@ public class AccountStarterScript extends StateMachineScript<Phase> {
         sessionBaseline = null;
         stopReason = null;
         watchdogs = new Watchdogs(config, this::abortActivity);
-        // an earlier script may have left the lock on, and then no break would ever start
-        BreakHandlerScript.setLockState(false);
+        // a lock already on belongs to another script: releasing it would let a break start in the middle of its work
+        lockForeign = BreakHandlerScript.isLockState();
+        if (lockForeign) log.info("Account Starter: another script holds the break lock; leaving it alone");
         if (breakPrep != null) breakPrep.close();
         breakPrep = BreakPreparation.register("irked-accountstarter");
         AntiBan.setup();
@@ -211,7 +226,10 @@ public class AccountStarterScript extends StateMachineScript<Phase> {
 
     private void loop() {
         try {
-            if (stopping) return;
+            if (stopping) {
+                retryStop();
+                return;
+            }
             // the framework step() checks the base guard and evaluates the phase transitions, then calls onState
             if (!step()) {
                 watchdogs.paused();
@@ -286,9 +304,13 @@ public class AccountStarterScript extends StateMachineScript<Phase> {
         if (!watchdogs.armedFor(protectedNow)) {
             watchdogs.arm(s, protectedNow);
             // one hit back gives combat XP that cannot be taken away
-            if (Attackers.touchesCombat(protectedNow) && !Rs2Combat.setAutoRetaliate(false)) {
-                stop("could not turn auto retaliate off");
-                return;
+            if (Attackers.touchesCombat(protectedNow)) {
+                // the player's own setting, put back at shutdown
+                if (retaliateWasOn == null) retaliateWasOn = retaliateOn(Microbot.getVarbitPlayerValue(VarPlayerID.OPTION_NODEF));
+                if (!Rs2Combat.setAutoRetaliate(false)) {
+                    stop("could not turn auto retaliate off");
+                    return;
+                }
             }
         }
         Optional<Outcome> w = watchdogs.check(s, activityKey());
@@ -840,7 +862,47 @@ public class AccountStarterScript extends StateMachineScript<Phase> {
         log.info("Account Starter: stopping: {}", reason);
         abortCurrent();
         saveState();
+        stopAskedMs = System.currentTimeMillis();
         Microbot.stopPlugin(plugin);
+    }
+
+    /** The loop still firing after stop() means the plugin manager has not stopped the plugin: ask again. */
+    private void retryStop() {
+        long asked = stopAskedMs;
+        long now = System.currentTimeMillis();
+        if (asked == 0 || !stopRetryDue(now, asked)) return;
+        stopAskedMs = now;
+        if (++stopRetries <= MAX_STOP_RETRY_LOGS) {
+            log.warn("Account Starter: still running {} s after stopping ({}); asking the plugin manager again",
+                    (now - asked) / 1000, stopReason);
+        }
+        Microbot.stopPlugin(plugin);
+    }
+
+    static boolean stopRetryDue(long now, long askedMs) {
+        return now - askedMs >= STOP_RETRY_MS;
+    }
+
+    /** OPTION_NODEF is 0 while auto retaliate is on. */
+    static boolean retaliateOn(int optionNodef) {
+        return optionNodef == 0;
+    }
+
+    /** shutdown() runs on the EDT, and the tab switch and click wait on the game: their own thread does it. */
+    private static void restoreRetaliate() {
+        Thread t = new Thread(() -> {
+            if (!Microbot.isLoggedIn()) {
+                log.warn("Account Starter: logged out, so auto retaliate stays off; turn it back on in the Combat tab");
+                return;
+            }
+            if (Rs2Combat.setAutoRetaliate(true)) {
+                log.info("Account Starter: auto retaliate turned back on");
+            } else {
+                log.warn("Account Starter: could not turn auto retaliate back on; turn it on in the Combat tab");
+            }
+        }, "irked-accountstarter-retaliate");
+        t.setDaemon(true);
+        t.start();
     }
 
     /** Tells a waiting break handler it may go ahead; ignored when none has asked. */
@@ -855,7 +917,10 @@ public class AccountStarterScript extends StateMachineScript<Phase> {
         if (stopReason == null) stopReason = "stopped";
         super.shutdown();
         abortCurrent();
-        BreakHandlerScript.setLockState(false);
+        if (!lockForeign) BreakHandlerScript.setLockState(false);
+        Boolean wasOn = retaliateWasOn;
+        retaliateWasOn = null;
+        if (Boolean.TRUE.equals(wasOn)) restoreRetaliate();
         // the antiban settings are global statics: put back what the player had, like irkedMLM
         AntiBan.restore();
         HarlanClaim.clearSaver();
