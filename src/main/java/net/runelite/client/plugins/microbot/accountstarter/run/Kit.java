@@ -24,7 +24,11 @@ import net.runelite.client.plugins.microbot.breakhandler.BreakHandlerScript;
 import net.runelite.client.plugins.microbot.accountstarter.logic.AccountSnapshot;
 import net.runelite.client.plugins.microbot.accountstarter.logic.Action;
 import net.runelite.client.plugins.microbot.accountstarter.logic.ApPace;
+import net.runelite.client.plugins.microbot.accountstarter.logic.BankPlan;
+import net.runelite.client.plugins.microbot.accountstarter.logic.BankView;
 import net.runelite.client.plugins.microbot.accountstarter.logic.Choices;
+import net.runelite.client.plugins.microbot.accountstarter.logic.Loadout;
+import net.runelite.client.plugins.microbot.accountstarter.logic.PrepResult;
 import net.runelite.client.plugins.microbot.accountstarter.logic.FreeSource;
 import net.runelite.client.plugins.microbot.accountstarter.logic.HarlanClaim;
 import net.runelite.client.plugins.microbot.accountstarter.logic.GearPlan;
@@ -89,14 +93,8 @@ public final class Kit {
         }
         return true;
     }
-    private static final Set<Integer> WHOLE_STACK = Set.of(ItemID.FISHING_BAIT, ItemID.FEATHER);
     private static final int MAX_STEPS = 40;
     private static final int MAX_SHOP_CLICKS = 30;
-    private static final Set<Integer> NEVER_DEPOSIT = new HashSet<>(Set.of(ApTask.LAMP_ID, ApTask.QUEST_LAMP_ID, ApTask.VOUCHER_ID));
-
-    static {
-        NEVER_DEPOSIT.addAll(ApTask.STARTER_KIT_IDS);
-    }
 
     private final ApTask task;
     private final Choices choices;
@@ -109,6 +107,10 @@ public final class Kit {
     /** Told what a shop trip really spent, so the script adds it to the persisted coins-spent counter. */
     private final IntConsumer spent;
 
+    private final Hands hands;
+    /** Needs whose top-up came up short once with the minimum met: the bank is not visited again for them. */
+    private final Set<String> settled = new HashSet<>();
+
     private int failures;
     private int bankTrips;
     private int steps;
@@ -119,7 +121,7 @@ public final class Kit {
 
     public Kit(ApTask task, Choices choices, Supplier<AccountSnapshot> snapshots, ApPace pace, Random random,
                Function<AccountSnapshot, List<Integer>> carryAlso) {
-        this(task, choices, snapshots, pace, random, carryAlso, () -> walletBudget.getAsInt(), n -> walletSpent.accept(n));
+        this(task, choices, snapshots, pace, random, carryAlso, () -> walletBudget.getAsInt(), n -> walletSpent.accept(n), Hands.live());
     }
 
     // The script's spending limit, shared by every kit it builds. Unset (a test, a stopped script): shops stay shut.
@@ -138,6 +140,12 @@ public final class Kit {
 
     public Kit(ApTask task, Choices choices, Supplier<AccountSnapshot> snapshots, ApPace pace, Random random,
                Function<AccountSnapshot, List<Integer>> carryAlso, IntSupplier shopBudget, IntConsumer spent) {
+        this(task, choices, snapshots, pace, random, carryAlso, shopBudget, spent, Hands.live());
+    }
+
+    public Kit(ApTask task, Choices choices, Supplier<AccountSnapshot> snapshots, ApPace pace, Random random,
+               Function<AccountSnapshot, List<Integer>> carryAlso, IntSupplier shopBudget, IntConsumer spent, Hands hands) {
+        this.hands = hands;
         this.shopBudget = shopBudget;
         this.spent = spent;
         this.carryAlso = carryAlso;
@@ -153,12 +161,24 @@ public final class Kit {
         return owned >= least;
     }
 
+    /**
+     * A fresh attempt for a kit that is kept between bank visits: the step, trip and failure caps start again, while
+     * what was learned (a top-up that came up short) is remembered, so the next visit is not a repeat of the last.
+     */
+    public void restart() {
+        steps = 0;
+        bankTrips = 0;
+        failures = 0;
+    }
+
     public Outcome prepare(List<Need> needs, Set<Integer> keep) {
         if (++steps > MAX_STEPS) return Outcome.parked("the kit did not finish in " + MAX_STEPS + " steps");
         AccountSnapshot s = snapshots.get();
-        List<Need> fromBank = new ArrayList<>();
+        List<Need> candidates = new ArrayList<>();
         for (Need n : needs) {
             if (carried(n, s) >= n.getQuantity()) continue;
+            // a need below its minimum is a fresh problem, whatever a top-up did earlier
+            if (carried(n, s) < n.getMinimum()) settled.remove(n.getLabel());
             Resolution r = NeedResolver.resolve(n, s, false, shopBudget.getAsInt(), id -> 0, 1);
             switch (r.getKind()) {
                 case PARK:
@@ -173,59 +193,43 @@ public final class Kit {
                         int price = Needs.shopPrice(n.getBuyItemId());
                         if (left < price) {
                             // the planner resolved this need as owned when it had enough: carry on with what is held
-                            if (shopSkippable(n.getAnyOf().stream().mapToInt(s::owned).sum(), n.getLeast())) continue;
+                            if (shopSkippable(n.getAnyOf().stream().mapToInt(s::owned).sum(), n.getLeast())) {
+                                // ... but what sits in the bank is carried, or the kit reports ready with none in hand
+                                if (bankHolds(n, s)) candidates.add(n);
+                                continue;
+                            }
                             return Outcome.parked(NeedResolver.spendingLimit(n.getLabel(), left));
                         }
                         return shop(n, s, (int) needs.stream().filter(x -> x.getFree() == n.getFree()).count());
                     }
                     return tutor(n, s);
                 default:
-                    int owned = n.getAnyOf().stream().mapToInt(s::owned).sum();
-                    // below the minimum the task cannot run; a top-up to the full amount waits until a bank is at hand,
-                    // so a restart mid-task does not teleport home for one fish (live 2026-12-08)
-                    boolean short_ = carried(n, s) < Math.min(n.getMinimum(), owned);
-                    boolean topUp = carried(n, s) < Math.min(n.getQuantity(), owned) && (Rs2Bank.isOpen() || Rs2Bank.isNearBank(BANK_NEAR));
-                    if (!s.isBankKnown() || short_ || topUp) fromBank.add(n);
+                    candidates.add(n);
             }
         }
-        List<Integer> picks = LoopRules.gearPicks(task, s, choices);
-        List<Integer> extras = extras(s);
-        Set<Integer> wanted = new HashSet<>(keep);
-        wanted.addAll(extras);
-        wanted.addAll(NEVER_DEPOSIT);
-        wanted.addAll(picks);
-        if (burying()) wanted.addAll(LootRules.BONES);
-        needs.forEach(n -> wanted.addAll(n.getAnyOf()));
-        // loose loot (coins, drops) is banked on a trip that happens anyway, or when the bag is nearly full
-        boolean junk = s.getInventory().keySet().stream().anyMatch(id -> !wanted.contains(id)) || !s.getNotedInventory().isEmpty();
-        boolean deposit = junk && (Rs2Bank.isOpen() || Rs2Bank.isNearBank(BANK_NEAR) || s.getFreeSlots() < JUNK_FULL);
-        boolean pickInBank = picks.stream().anyMatch(id -> !s.getInventory().containsKey(id) && !s.getEquipment().containsKey(id));
-        boolean extraInBank = extrasMissing(extras, s.getInventory()).keySet().stream().anyMatch(s.getBank()::containsKey);
-        // a bank already open (Jon's claim) is used to put the gear on too, rather than shut and reopened
-        boolean wearAtOpenBank = Rs2Bank.isOpen()
-                && picks.stream().anyMatch(id -> s.getInventory().containsKey(id) && !s.getEquipment().containsKey(id));
-        if (deposit || pickInBank || extraInBank || !fromBank.isEmpty() || wearAtOpenBank) {
-            return bank(s, wanted, fromBank, picks, extras);
-        }
+        Loadout l = Loadout.forTask(task, s, choices, needs, extras(s), keep);
+        boolean open = hands.bank().isOpen();
+        BankPlan plan = BankPlan.diff(l, candidates, s, open, open || hands.bank().nearBank(BANK_NEAR), settled);
+        if (plan.needed()) return bank(l, candidates);
         // Jon's claim may have left the bank open: nothing to do there, so shut it before wearing anything
-        if (Rs2Bank.isOpen()) {
-            Rs2Bank.closeBank();
-            Global.sleepUntil(() -> !Rs2Bank.isOpen(), 2000);
+        if (open) {
+            hands.bank().close();
+            hands.waits().until(() -> !hands.bank().isOpen(), 2000);
             return Outcome.cont();
         }
         // metal lowers ranged and magic accuracy
         boolean tookOff = false;
-        for (int id : GearPlan.takeOff(task.skill())) {
+        for (int id : l.getTakeOff()) {
             if (!s.getEquipment().containsKey(id)) continue;
-            Global.sleep((int) pace.reactionMs(random));
-            if (!Rs2Equipment.unEquip(id) || !Global.sleepUntil(() -> !Rs2Equipment.isWearing(id), 2000)) {
+            hands.waits().pause((int) pace.reactionMs(random));
+            if (!hands.bag().unequip(id) || !hands.waits().until(() -> !hands.bag().wearing(id), 2000)) {
                 return fail("could not take off item " + id);
             }
             tookOff = true;
         }
         if (tookOff) return Outcome.cont();
         boolean wore = false;
-        for (int id : picks) {
+        for (int id : l.getPicks()) {
             // a spare of what is already worn is not a reason to wear it again, or the kit never ends
             if (!s.getInventory().containsKey(id) || s.getEquipment().containsKey(id)) continue;
             Outcome o = equip(id);
@@ -235,70 +239,89 @@ public final class Kit {
         return wore ? Outcome.cont() : Outcome.done("kit ready for " + task.name());
     }
 
+    /** Something this need could use waits in the bank, and not all of what can be carried is. */
+    private static boolean bankHolds(Need n, AccountSnapshot s) {
+        int owned = n.getAnyOf().stream().mapToInt(s::owned).sum();
+        return n.getAnyOf().stream().anyMatch(id -> s.getBank().getOrDefault(id, 0) > 0) && carried(n, s) < Math.min(n.getMinimum(), owned);
+    }
+
     private List<Integer> extras(AccountSnapshot s) {
         return new ArrayList<>(carryAlso.apply(s));
     }
 
     public static Map<Integer, Integer> extrasMissing(List<Integer> extras, Map<Integer, Integer> inventory) {
-        Map<Integer, Integer> out = new LinkedHashMap<>();
-        extras.forEach(id -> out.merge(id, 1, Integer::sum));
-        out.replaceAll((id, n) -> WHOLE_STACK.contains(id) ? (inventory.containsKey(id) ? 0 : 1) : n - inventory.getOrDefault(id, 0));
-        out.values().removeIf(n -> n <= 0);
-        return out;
+        return BankPlan.extrasMissing(extras, inventory);
     }
 
-    private Outcome bank(AccountSnapshot s, Set<Integer> wanted, List<Need> fromBank, List<Integer> picks, List<Integer> extras) {
+    /** One bank session: open and read it, deposit, withdraw, wear, close; every step checked against the bag and the worn items. */
+    private Outcome bank(Loadout l, List<Need> candidates) {
         if (++bankTrips > MAX_BANK_TRIPS) {
             return Outcome.parked("could not sort the kit at the bank");
         }
-        if (!Rs2Bank.isOpen()
-                && !openBank()) {
-            return fail("could not open a bank");
+        if (hands.bank().open() != BankView.LIVE) {
+            return settle(PrepResult.bankUnknown("could not open a bank"), l);
         }
-        Predicate<Rs2ItemModel> unwanted = depositable(wanted, burying());
-        if (Rs2Inventory.items().anyMatch(unwanted)) {
-            Global.sleep((int) pace.reactionMs(random));
-            Rs2Bank.depositAll(unwanted);
-            Global.sleepUntil(() -> Rs2Inventory.items().noneMatch(unwanted), 3000);
-        }
-        // the walk and the deposit changed what is carried: size the withdrawals from now, not from before
-        AccountSnapshot fresh = snapshots.get();
-        boolean withdraws = !fromBank.isEmpty() || picks.stream().anyMatch(Rs2Bank::hasItem) || extras.stream().anyMatch(Rs2Bank::hasItem);
-        if (withdraws && !itemMode()) {
-            Rs2Bank.closeBank();
+        // the walk changed what is carried, and the bank is read now: size everything from this snapshot
+        AccountSnapshot before = snapshots.get();
+        BankPlan plan = BankPlan.diff(l, candidates, before, true, true, settled);
+        if (!depositUnwanted(l)) return finish(l, before);
+        if (!plan.getWithdraw().isEmpty() && !itemMode()) {
+            hands.bank().close();
             return fail("could not switch the bank to withdraw items, not notes");
         }
-        for (Need n : fromBank) {
-            int missing = n.getQuantity() - carried(n, fresh);
-            if (missing <= 0) continue;
-            n.getAnyOf().stream().filter(Rs2Bank::hasItem).findFirst().ifPresent(id -> withdraw(id, missing, false));
+        for (BankPlan.Withdrawal w : plan.getWithdraw()) {
+            if (!hands.bank().isOpen()) return finish(l, before);
+            withdraw(w.getId(), w.getQuantity(), w.isAll());
         }
-        for (int id : picks) {
-            if (!fresh.getInventory().containsKey(id) && !fresh.getEquipment().containsKey(id) && Rs2Bank.hasItem(id)) {
-                withdraw(id, 1, false);
+        // put the gear on from the bank screen and bank what it replaced, so the bank shuts once with the kit matching;
+        // anything not worn here is worn from the bag after the close
+        for (int id : l.getPicks()) {
+            if (!hands.bank().isOpen()) return finish(l, before);
+            if (hands.bag().quantity(id) == 0 || hands.bag().wearing(id)) continue;
+            hands.waits().pause((int) pace.reactionMs(random));
+            // one miss does not end the visit (live 2026-12-08: the Magic kit reopened the bank for its robes)
+            if (!hands.bank().wear(id) || !hands.waits().until(() -> hands.bag().wearing(id), 2000)) {
+                log.info("Account Starter: kit: could not wear {} at the bank", id);
             }
         }
-        extrasMissing(extras, fresh.getInventory()).forEach((id, missing) -> {
-            if (Rs2Bank.hasItem(id)) withdraw(id, missing, WHOLE_STACK.contains(id));
-        });
-        // put the gear on from the bank screen and bank what it replaced, so the bank shuts once with the kit matching;
-        // anything not worn here is worn from the bag after the close, as before
-        boolean woreHere = false;
-        for (int id : picks) {
-            if (!Rs2Inventory.hasItem(id) || Rs2Equipment.isWearing(id)) continue;
-            Global.sleep((int) pace.reactionMs(random));
-            // one miss does not end the visit (live 2026-12-08: the Magic kit reopened the bank for its robes)
-            if (Rs2Bank.wearItem(id) && Global.sleepUntil(() -> Rs2Equipment.isWearing(id), 2000)) woreHere = true;
-            else log.info("Account Starter: kit: could not wear {} at the bank", id);
+        if (hands.bank().isOpen()) depositUnwanted(l);
+        return finish(l, before);
+    }
+
+    /** Deposits the unwanted and checks the bag really emptied of them; false when the bank was not there to take them. */
+    private boolean depositUnwanted(Loadout l) {
+        if (!hands.bag().hasUnwanted(l.getWanted(), l.isBurying())) return true;
+        hands.waits().pause((int) pace.reactionMs(random));
+        hands.bank().depositUnwanted(l.getWanted(), l.isBurying());
+        if (hands.waits().until(() -> !hands.bag().hasUnwanted(l.getWanted(), l.isBurying()), 3000)) return true;
+        log.info("Account Starter: kit: loose items were not banked");
+        return hands.bank().isOpen();
+    }
+
+    /** Shuts the bank (checked) and judges the session from what is carried and worn, not from the clicks. */
+    private Outcome finish(Loadout l, AccountSnapshot before) {
+        if (hands.bank().isOpen()) {
+            hands.bank().close();
+            if (!hands.waits().until(() -> !hands.bank().isOpen(), 2000)) log.info("Account Starter: kit: the bank did not close");
         }
-        if (Rs2Inventory.items().anyMatch(unwanted)) {
-            Global.sleep((int) pace.reactionMs(random));
-            Rs2Bank.depositAll(unwanted);
-            Global.sleepUntil(() -> Rs2Inventory.items().noneMatch(unwanted), 3000);
+        return settle(PrepResult.assess(l, before, snapshots.get()), l);
+    }
+
+    private Outcome settle(PrepResult r, Loadout l) {
+        log.info("Account Starter: kit: {} {}", r.getStatus(), r.getReason());
+        switch (r.getStatus()) {
+            case READY:
+                settled.addAll(r.getTopUpShort());
+                return r.toOutcome();
+            case SHORT:
+                // the bank still holds what is missing: the withdrawal did not land, so try again before calling it a supply problem
+                AccountSnapshot after = snapshots.get();
+                boolean held = l.getNeeds().stream().filter(n -> r.getShortBy().containsKey(n.getLabel()))
+                        .anyMatch(n -> n.getAnyOf().stream().anyMatch(id -> after.getBank().getOrDefault(id, 0) > 0));
+                return held ? fail("the withdrawal did not land: " + r.getReason()) : r.toOutcome();
+            default:
+                return fail(r.getReason());
         }
-        Rs2Bank.closeBank();
-        Global.sleepUntil(() -> !Rs2Bank.isOpen(), 2000);
-        return Outcome.cont();
     }
 
     /** Ids are canonical, so a noted item matches by its unnoted id (depositAll(int) would never match it). */
@@ -311,23 +334,17 @@ public final class Kit {
     }
 
     public static boolean deposits(int id, boolean noted, Set<Integer> keep, boolean burying) {
-        if (NEVER_DEPOSIT.contains(id)) return false;
-        if (burying && LootRules.BONES.contains(id)) return false;
-        return noted || !keep.contains(id);
+        return Loadout.deposits(id, noted, keep, burying);
     }
 
     public static boolean withdrawReady(boolean bankOpen, boolean noteMode) {
         return bankOpen && !noteMode;
     }
 
-    private static boolean itemMode() {
-        if (withdrawReady(Rs2Bank.isOpen(), Rs2Bank.hasWithdrawAsNote())) return true;
-        Rs2Bank.setWithdrawAsItem();
-        return withdrawReady(Rs2Bank.isOpen(), Rs2Bank.hasWithdrawAsNote());
-    }
-
-    private boolean burying() {
-        return choices.isBury() && XpGuard.allowed(Action.BURY, choices.getProtectedSkills());
+    private boolean itemMode() {
+        if (withdrawReady(hands.bank().isOpen(), hands.bank().noteMode())) return true;
+        hands.bank().itemMode();
+        return withdrawReady(hands.bank().isOpen(), hands.bank().noteMode());
     }
 
     /** Never withdraws with the bank shut or in note mode; true only once the unnoted quantity rose. */
@@ -336,17 +353,15 @@ public final class Kit {
             log.info("Account Starter: kit: bank not open in item mode, skipped withdrawing item {}", id);
             return false;
         }
-        Global.sleep((int) pace.reactionMs(random));
-        int before = Rs2Inventory.itemQuantity(id);
-        if (all) Rs2Bank.withdrawAll(id);
-        else if (quantity <= 1) Rs2Bank.withdrawOne(id);
-        else Rs2Bank.withdrawX(id, quantity);
-        return Global.sleepUntil(() -> Rs2Inventory.itemQuantity(id) > before, 2000);
+        hands.waits().pause((int) pace.reactionMs(random));
+        int before = hands.bag().quantity(id);
+        hands.bank().withdraw(id, quantity, all);
+        return hands.waits().until(() -> hands.bag().quantity(id) > before, 2000);
     }
 
     private Outcome equip(int id) {
-        Global.sleep((int) pace.reactionMs(random));
-        if (!Rs2Inventory.wield(id) || !Global.sleepUntil(() -> Rs2Equipment.isWearing(id), 2000)) {
+        hands.waits().pause((int) pace.reactionMs(random));
+        if (!hands.bag().wield(id) || !hands.waits().until(() -> hands.bag().wearing(id), 2000)) {
             return fail("could not wear item " + id);
         }
         return Outcome.cont();
@@ -374,15 +389,18 @@ public final class Kit {
         int canPay = Math.min(s.getCoins(), shopBudget.getAsInt()) / (Needs.shopPrice(item) * Math.max(1, sharers));
         int want = stockUp(n.getQuantity() - have, canPay, item == ItemID.BRONZE_ARROW ? 50 : 10, random.nextInt(3) == 0);
         if (want == 0) return Outcome.parked("no coins for " + n.getLabel() + " at " + npc);
-        if (Rs2Inventory.itemQuantity(ItemID.COINS) < want * Needs.shopPrice(item)) {
-            if (!Rs2Bank.isOpen()
-                    && !openBank()) {
+        if (hands.bag().quantity(ItemID.COINS) < want * Needs.shopPrice(item)) {
+            if (!hands.bank().isOpen() && hands.bank().open() != BankView.LIVE) {
                 return fail("could not open a bank");
             }
             // the price climbs as stock falls: bring all the coins the trip could use
-            Rs2Bank.withdrawAll(ItemID.COINS);
-            Global.sleepUntil(() -> Rs2Inventory.hasItem(ItemID.COINS), 2000);
-            Rs2Bank.closeBank();
+            int carriedCoins = hands.bag().quantity(ItemID.COINS);
+            hands.bank().withdraw(ItemID.COINS, 0, true);
+            boolean landed = hands.waits().until(() -> hands.bag().quantity(ItemID.COINS) > carriedCoins, 2000);
+            hands.bank().close();
+            hands.waits().until(() -> !hands.bank().isOpen(), 2000);
+            // coins already carried still shop; none at all is a failed trip, not a purchase with an empty purse
+            if (!landed && carriedCoins == 0) return fail("no coins came out of the bank for " + n.getLabel());
         }
         if (!Detour.walkTo(Spots.VARROCK.get(npc), 4)) return fail("could not reach " + npc, true);
         if (!Rs2Shop.openShop(npc, true) || !Global.sleepUntil(Rs2Shop::isOpen, 5000)) return fail(npc + "'s shop did not open");

@@ -39,7 +39,7 @@ import javax.inject.Inject;
 )
 @Slf4j
 public class AccountStarterPlugin extends Plugin {
-    static final String version = "1.2.1";
+    static final String version = "1.2.2";
     static final String PREFIX = "<html>[<font color=#FF8FB1>irk</font>] ";
 
     @Inject

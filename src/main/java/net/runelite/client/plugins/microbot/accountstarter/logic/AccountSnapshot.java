@@ -18,7 +18,8 @@ public class AccountSnapshot {
     @Builder.Default Map<Integer, Integer> inventory = Collections.emptyMap();
     @Builder.Default Map<Integer, Integer> equipment = Collections.emptyMap();
     @Builder.Default Map<Integer, Integer> bank = Collections.emptyMap();
-    boolean bankKnown;
+    /** Null reads as UNKNOWN; the builder's bankKnown(boolean) sets REMEMBERED or UNKNOWN. */
+    BankView bankView;
     int freeSlots;
     int coins;
     Progress progress;
@@ -54,6 +55,20 @@ public class AccountSnapshot {
     boolean membersBlocked;
     /** The task the game has in focus; the planner keeps it rather than clicking through the panel to change it. */
     net.runelite.client.plugins.microbot.accountstarter.model.ApTask gameFocus;
+
+    public BankView getBankView() {
+        return bankView == null ? BankView.UNKNOWN : bankView;
+    }
+
+    public boolean isBankKnown() {
+        return getBankView() != BankView.UNKNOWN;
+    }
+
+    public static class AccountSnapshotBuilder {
+        public AccountSnapshotBuilder bankKnown(boolean known) {
+            return bankView(known ? BankView.REMEMBERED : BankView.UNKNOWN);
+        }
+    }
 
     public int owned(int itemId) {
         return inventory.getOrDefault(itemId, 0) + equipment.getOrDefault(itemId, 0) + bank.getOrDefault(itemId, 0);

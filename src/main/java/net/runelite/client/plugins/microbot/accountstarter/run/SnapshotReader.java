@@ -22,6 +22,7 @@ import net.runelite.api.gameval.VarPlayerID;
 import net.runelite.client.game.ItemManager;
 import net.runelite.client.plugins.microbot.Microbot;
 import net.runelite.client.plugins.microbot.accountstarter.logic.AccountSnapshot;
+import net.runelite.client.plugins.microbot.accountstarter.logic.BankView;
 import net.runelite.client.plugins.microbot.accountstarter.logic.FocusPlan;
 import net.runelite.client.plugins.microbot.accountstarter.logic.HarlanClaim;
 import net.runelite.client.plugins.microbot.accountstarter.logic.Progress;
@@ -55,12 +56,14 @@ public final class SnapshotReader {
     public AccountSnapshot read(boolean bankKnown) {
         // WorldService.getWorlds() can block on the first fetch: never on the client thread
         boolean membersWorld = LoginManager.isMemberWorld(Microbot.getClient().getWorld());
+        // Rs2Bank.isOpen outside the client-thread hop; an open bank with a seen epoch is a verified mirror (Rs2Bank.verifyBankMirrorAfterOpen(true, 0))
+        BankView view = BankView.of(bankKnown, bankKnown && Rs2Bank.isOpen(), true);
         return Microbot.getClientThread().invoke(() -> {
-            return readNow(Microbot.getClient(), bankKnown, membersWorld);
+            return readNow(Microbot.getClient(), view, membersWorld);
         });
     }
 
-    private AccountSnapshot readNow(Client client, boolean bankKnown, boolean membersWorld) {
+    private AccountSnapshot readNow(Client client, BankView view, boolean membersWorld) {
         Player me = client.getLocalPlayer();
         boolean loggedIn = client.getGameState() == GameState.LOGGED_IN && me != null;
         Map<Skill, Integer> levels = new EnumMap<>(Skill.class);
@@ -83,7 +86,7 @@ public final class SnapshotReader {
         }
         Map<Integer, Integer> worn = container(client.getItemContainer(InventoryID.WORN));
         Map<Integer, Integer> bank = new HashMap<>();
-        if (bankKnown) {
+        if (view != BankView.UNKNOWN) {
             for (Rs2ItemModel m : Rs2Bank.bankItems()) {
                 // placeholders have quantity 0
                 if (m.getQuantity() > 0) bank.merge(itemManager.canonicalize(m.getId()), m.getQuantity(), Integer::sum);
@@ -107,7 +110,7 @@ public final class SnapshotReader {
                 .notedInventory(Collections.unmodifiableMap(noted))
                 .equipment(Collections.unmodifiableMap(worn))
                 .bank(Collections.unmodifiableMap(bank))
-                .bankKnown(bankKnown)
+                .bankView(view)
                 .freeSlots(28 - used)
                 .coins(inv.getOrDefault(ItemID.COINS, 0) + bank.getOrDefault(ItemID.COINS, 0))
                 .progress(progress)

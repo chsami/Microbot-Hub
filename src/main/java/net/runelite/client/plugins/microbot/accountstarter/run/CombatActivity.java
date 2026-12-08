@@ -95,6 +95,8 @@ public final class CombatActivity extends WalkingActivity {
     private final AtomicReference<String> sessionSpot;
 
     private Kit kit;
+    /** One kit for the whole activity: what it learned at one bank visit (a short top-up) must reach the next. */
+    private final Kit supplyKit;
     private boolean styleSet;
     private int bankVisits;
     private boolean fled;
@@ -141,7 +143,8 @@ public final class CombatActivity extends WalkingActivity {
         this.habits = habits;
         this.spotSeed = spotSeed;
         this.sessionSpot = sessionSpot;
-        this.kit = newKit();
+        this.supplyKit = newKit();
+        this.kit = supplyKit;
     }
 
     @Override
@@ -560,7 +563,7 @@ public final class CombatActivity extends WalkingActivity {
         });
         // a flee is a bank visit too: without this, out-of-food flees rebuilt the kit without a bound
         bankVisits++;
-        kit = newKit();
+        kit = rearmedKit();
     }
 
     private void startRest(long now) {
@@ -780,7 +783,7 @@ public final class CombatActivity extends WalkingActivity {
             return Outcome.parked("banked " + MAX_BANK_VISITS + " times without finishing " + task.name());
         }
         target = null;
-        kit = newKit();
+        kit = rearmedKit();
         return Outcome.cont();
     }
 
@@ -791,6 +794,11 @@ public final class CombatActivity extends WalkingActivity {
             WorldPoint at = Rs2Player.getWorldLocation();
             return at != null && at.getPlane() == to.getPlane() && at.distanceTo(to) <= arriveWithin ? Outcome.cont() : fail("could not reach " + place, true);
         });
+    }
+
+    private Kit rearmedKit() {
+        supplyKit.restart();
+        return supplyKit;
     }
 
     private Kit newKit() {

@@ -105,6 +105,7 @@ public final class FoodRunActivity extends WalkingActivity {
     private final int minStock;
 
     private Kit kit;
+    private final Kit fishKit;
     private final Kit tinderKit;
     private volatile boolean questDone;
     private int refusedTiles;
@@ -142,7 +143,8 @@ public final class FoodRunActivity extends WalkingActivity {
         this.spotSeed = spotSeed;
         this.minStock = minStock;
         Collections.shuffle(safeTiles, random);
-        this.kit = new Kit(ApTask.FISHING_5, choices, snapshots, pace, random, this::carry);
+        this.fishKit = new Kit(ApTask.FISHING_5, choices, snapshots, pace, random, this::carry);
+        this.kit = fishKit;
         // Wilfred is the Woodcutting tutor, so his kit is the one that walks to him
         this.tinderKit = new Kit(ApTask.WOODCUTTING_5, choices, snapshots, pace, random);
     }
@@ -220,7 +222,8 @@ public final class FoodRunActivity extends WalkingActivity {
         boolean canFish = XpGuard.allowed(Action.FISH, choices.getProtectedSkills());
         if (kit == null && canFish && fishing == Method.NET && !s.getInventory().containsKey(ItemID.NET)) {
             if (++netKits > MAX_TRIPS) return Outcome.parked("food run: a small fishing net never reached the inventory after " + MAX_TRIPS + " kit tries");
-            kit = new Kit(ApTask.FISHING_5, choices, snapshots, pace, random, this::carry);
+            fishKit.restart();
+            kit = fishKit;
         }
         // read direct: Rs2Player's quest cache can go stale
         questDone = Microbot.getClientThread().runOnClientThreadOptional(
