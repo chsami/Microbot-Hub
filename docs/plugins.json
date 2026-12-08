@@ -1786,6 +1786,32 @@
         "url": "https://github.com/chsami/Microbot-Hub/releases/download/latest-release/craftingplugin-1.0.9.jar"
     },
     {
+        "internalName": "GraardorPlugin",
+        "name": "GraarDoor-Altar",
+        "description": "GraarDoor-Altar: General Graardor with the door-altar method (4-tick ranged/magic), minions, loot and kill count",
+        "tags": [
+            "bandos",
+            "graardor",
+            "gwd",
+            "god wars",
+            "door altar",
+            "boss",
+            "pvm",
+            "bowfa"
+        ],
+        "version": "1.0.0",
+        "minClientVersion": "2.6.43",
+        "authors": [
+            "Syd"
+        ],
+        "iconUrl": "",
+        "cardUrl": "",
+        "disable": false,
+        "addedAt": "2026-12-08T20:16:51Z",
+        "sha256": "ed948f0722ce41fc62491d00870040a2ce79be98e34ea56ec8860404f07790bb",
+        "url": "https://github.com/chsami/Microbot-Hub/releases/download/latest-release/graardorplugin-1.0.0.jar"
+    },
+    {
         "internalName": "npcTannerPlugin",
         "name": "NPC Tanner",
         "description": "Tans any hide in the bank at Al-Kharid",
@@ -2970,6 +2996,29 @@
         "url": "https://github.com/chsami/Microbot-Hub/releases/download/latest-release/slayerplugin-1.1.12.jar"
     },
     {
+        "internalName": "EdgevilleJewelryAlcherPlugin",
+        "name": "Edgeville Jewelry & Alch",
+        "description": "All-in-one Edgeville amulet crafting, stringing, Grand Exchange restocking, and High Alchemy plugin.",
+        "tags": [
+            "microbot",
+            "crafting",
+            "magic",
+            "money making",
+            "f2p"
+        ],
+        "version": "1.0.12",
+        "minClientVersion": "2.6.64",
+        "authors": [
+            "blakito1248"
+        ],
+        "iconUrl": "",
+        "cardUrl": "",
+        "disable": false,
+        "addedAt": "2026-12-08T20:16:51Z",
+        "sha256": "77676a6e76092cec8ffbaa6d8009fa885b15f7d715445d8e3e76823199398a4d",
+        "url": "https://github.com/chsami/Microbot-Hub/releases/download/latest-release/edgevillejewelryalcherplugin-1.0.12.jar"
+    },
+    {
         "internalName": "CannonballSmelterPlugin",
         "name": "Cannonball Smelter",
         "description": "Makes cannonballs",
@@ -4054,7 +4103,7 @@
             "efficientwalker",
             "microbot"
         ],
-        "version": "1.3.103",
+        "version": "1.3.104",
         "minClientVersion": "2.6.55",
         "authors": [
             "droplugins"
@@ -4063,8 +4112,8 @@
         "cardUrl": "https://chsami.github.io/Microbot-Hub/DroSlayerPlugin/assets/card.png",
         "disable": false,
         "addedAt": "2026-11-14T21:25:20Z",
-        "sha256": "670f3e9162186d140dfbe55c1109fe061d16aab7530cb66fbecc6d106af60b61",
-        "url": "https://github.com/chsami/Microbot-Hub/releases/download/latest-release/droslayerplugin-1.3.103.jar"
+        "sha256": "c50e7586aa14532b1cef9da8dd6d7d586292d171ba1e65e51e4a59c0f11013e6",
+        "url": "https://github.com/chsami/Microbot-Hub/releases/download/latest-release/droslayerplugin-1.3.104.jar"
     },
     {
         "internalName": "GauntletHelperPlugin",
