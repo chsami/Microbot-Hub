@@ -10,7 +10,6 @@ import net.runelite.api.gameval.InterfaceID;
 import net.runelite.api.gameval.VarbitID;
 import net.runelite.api.widgets.Widget;
 import net.runelite.client.plugins.microbot.Microbot;
-import net.runelite.client.plugins.microbot.breakhandler.BreakHandlerScript;
 import net.runelite.client.plugins.microbot.globval.enums.InterfaceTab;
 import net.runelite.client.plugins.microbot.accountstarter.logic.AccountSnapshot;
 import net.runelite.client.plugins.microbot.accountstarter.logic.ApPace;
@@ -58,19 +57,19 @@ public final class FocusActivity implements Activity {
         }
         if (!needed()) {
             if (random.nextDouble() >= glanceChance) return Outcome.done("focus already on " + task);
-            BreakHandlerScript.setLockState(true);
+            BreakLock.lock();
             try {
                 String why = attempt();
                 if (why == null) Global.sleep((int) pace.readMs(taskName(), random));
             } finally {
                 close();
-                BreakHandlerScript.setLockState(false);
+                BreakLock.unlock();
             }
             return Outcome.done("looked at " + task + " in Adventure Paths");
         }
         long deadline = System.currentTimeMillis() + BUDGET_MS;
         String why = "out of time";
-        BreakHandlerScript.setLockState(true);
+        BreakLock.lock();
         try {
             for (int i = 0; i < MAX_ATTEMPTS && System.currentTimeMillis() < deadline; i++) {
                 why = attempt();
@@ -81,7 +80,7 @@ public final class FocusActivity implements Activity {
             }
         } finally {
             close();
-            BreakHandlerScript.setLockState(false);
+            BreakLock.unlock();
         }
         log.info("Account Starter: focus not set: {}", why);
         return Outcome.done("focus not set: " + why);
@@ -89,7 +88,7 @@ public final class FocusActivity implements Activity {
 
     @Override
     public void abort() {
-        BreakHandlerScript.setLockState(false);
+        BreakLock.unlock();
     }
 
     private String attempt() {

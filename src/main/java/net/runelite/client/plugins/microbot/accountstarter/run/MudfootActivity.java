@@ -29,7 +29,6 @@ import net.runelite.client.game.ItemStats;
 import net.runelite.client.plugins.microbot.Microbot;
 import net.runelite.client.plugins.microbot.api.npc.models.Rs2NpcModel;
 import net.runelite.client.plugins.microbot.api.tileitem.models.Rs2TileItemModel;
-import net.runelite.client.plugins.microbot.breakhandler.BreakHandlerScript;
 import net.runelite.client.plugins.microbot.accountstarter.logic.AccountSnapshot;
 import net.runelite.client.plugins.microbot.accountstarter.logic.Action;
 import net.runelite.client.plugins.microbot.accountstarter.logic.ApPace;
@@ -443,12 +442,12 @@ public final class MudfootActivity implements Activity {
             return talk("Mudfoot", at, WHERE_TO, null);
         }
         Global.sleep((int) pace.reactionMs(random));
-        BreakHandlerScript.setLockState(true);
+        BreakLock.lock();
         try {
             if (!HumanClick.npc(outlaw, op)) return fail("the outlaw could not be clicked");
             Global.sleepUntil(() -> Rs2Player.getInteracting() != null || Rs2Dialogue.isInDialogue(), 5000);
         } finally {
-            BreakHandlerScript.setLockState(false);
+            BreakLock.unlock();
         }
         return Outcome.cont();
     }
@@ -676,7 +675,10 @@ public final class MudfootActivity implements Activity {
             return Outcome.cont();
         }
         hands.waits().pause((int) pace.reactionMs(random));
-        if (!itemMode()) return fail("could not switch the bank to withdraw items, not notes");
+        if (!itemMode()) {
+            closeBank();
+            return fail("could not switch the bank to withdraw items, not notes");
+        }
         boolean landed = s.carried(kit.getStaff()) > 0 || withdraw(kit.getStaff(), 1, false);
         for (Map.Entry<Integer, Integer> e : kit.runes().entrySet()) {
             int missing = e.getValue() - s.carried(e.getKey());
@@ -829,7 +831,7 @@ public final class MudfootActivity implements Activity {
 
     private String converse(List<String> options) {
         StringBuilder read = new StringBuilder();
-        BreakHandlerScript.setLockState(true);
+        BreakLock.lock();
         try {
             for (int i = 0; i < MAX_DIALOGUE_STEPS; i++) {
                 // cutscenes pause between lines
@@ -869,7 +871,7 @@ public final class MudfootActivity implements Activity {
                 Global.sleepUntil(() -> !Rs2Dialogue.isInDialogue() || !text.equals(dialogueText()), 4000);
             }
         } finally {
-            BreakHandlerScript.setLockState(false);
+            BreakLock.unlock();
         }
         String all = plain(read.toString());
         if (stabComplaint(all)) styleSet = false;

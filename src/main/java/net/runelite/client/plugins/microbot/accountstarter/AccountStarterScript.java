@@ -8,6 +8,8 @@ import java.util.EnumMap;
 import java.util.EnumSet;
 import java.util.HashSet;
 import java.util.List;
+import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.Map;
 import java.util.Optional;
@@ -59,6 +61,7 @@ import net.runelite.client.plugins.microbot.accountstarter.model.ApTask;
 import net.runelite.client.plugins.microbot.accountstarter.model.TaskState;
 import net.runelite.client.plugins.microbot.accountstarter.run.Activity;
 import net.runelite.client.plugins.microbot.accountstarter.run.Attackers;
+import net.runelite.client.plugins.microbot.accountstarter.run.BreakLock;
 import net.runelite.client.plugins.microbot.accountstarter.run.AntiBan;
 import net.runelite.client.plugins.microbot.accountstarter.run.CombatActivity;
 import net.runelite.client.plugins.microbot.accountstarter.run.FocusActivity;
@@ -93,6 +96,11 @@ public class AccountStarterScript extends StateMachineScript<Phase> {
     /** stopPlugin is fire-and-forget on the EDT: ask again this often while the loop still runs. */
     static final long STOP_RETRY_MS = 30_000L;
     private static final int MAX_STOP_RETRY_LOGS = 5;
+    /** Stop requests, the first included, before the loop is cancelled here instead of asking again. */
+    static final int MAX_STOP_REQUESTS = 10;
+    static final String STOP_UNCONFIRMED = "stop not confirmed by the plugin manager";
+    /** Shared across runs: a shutdown's late restore must not undo a newer run's "off". */
+    private static final RetaliateRestore RETALIATE = new RetaliateRestore();
     private static final Path DIR = RuneLite.RUNELITE_DIR.toPath().resolve("microbot").resolve("irked-adventurepaths");
 
     private AccountStarterConfig config;
@@ -139,6 +147,7 @@ public class AccountStarterScript extends StateMachineScript<Phase> {
     private volatile boolean lockForeign;
     /** Auto retaliate before this run first turned it off; null while untouched. */
     private volatile Boolean retaliateWasOn;
+    private volatile int runGeneration;
     private int loopErrors;
     private BreakPreparation.Handle breakPrep;
     private SessionHistory history;
@@ -203,6 +212,9 @@ public class AccountStarterScript extends StateMachineScript<Phase> {
         stopAskedMs = 0;
         stopRetries = 0;
         retaliateWasOn = null;
+        runGeneration = RETALIATE.begin();
+        // the last run's restore is still owed and its thread now stands down: this run puts retaliate back instead
+        if (RETALIATE.inherit()) retaliateWasOn = true;
         loopErrors = 0;
         lastErrorLogMs = 0;
         settled = false;
@@ -217,7 +229,7 @@ public class AccountStarterScript extends StateMachineScript<Phase> {
         completion = null;
         watchdogs = new Watchdogs(config, this::abortActivity);
         // a lock already on belongs to another script: releasing it would let a break start in the middle of its work
-        lockForeign = BreakHandlerScript.isLockState();
+        lockForeign = BreakLock.begin();
         if (lockForeign) log.info("Account Starter: another script holds the break lock; leaving it alone");
         if (breakPrep != null) breakPrep.close();
         breakPrep = BreakPreparation.register("irked-accountstarter");
@@ -318,6 +330,14 @@ public class AccountStarterScript extends StateMachineScript<Phase> {
                     stop(Completion.FAILED, "could not turn auto retaliate off");
                     return;
                 }
+            }
+        } else if (Attackers.touchesCombat(protectedNow) && retaliateOn(Microbot.getVarbitPlayerValue(VarPlayerID.OPTION_NODEF))) {
+            // an earlier run's late restore, or the player, turned it back on: they want it on again at the end
+            log.info("Account Starter: auto retaliate is on while combat XP is protected; turning it off again");
+            retaliateWasOn = true;
+            if (!Rs2Combat.setAutoRetaliate(false)) {
+                stop(Completion.FAILED, "could not turn auto retaliate off");
+                return;
             }
         }
         Optional<Outcome> w = watchdogs.check(s, activityKey());
@@ -918,6 +938,16 @@ public class AccountStarterScript extends StateMachineScript<Phase> {
         long asked = stopAskedMs;
         long now = System.currentTimeMillis();
         if (asked == 0 || !stopRetryDue(now, asked)) return;
+        if (!mayAskAgain(stopRetries)) {
+            // the plugin manager never stopped us: end the loop here rather than ask forever
+            stopAskedMs = 0;
+            stopReason = stopReason + " (" + STOP_UNCONFIRMED + ")";
+            status = stopReason;
+            log.warn("Account Starter: {} after {} requests; cancelling the script loop", STOP_UNCONFIRMED, MAX_STOP_REQUESTS);
+            Events.emit("stop", "state", completion, "reason", STOP_UNCONFIRMED);
+            shutdown();
+            return;
+        }
         stopAskedMs = now;
         if (++stopRetries <= MAX_STOP_RETRY_LOGS) {
             log.warn("Account Starter: still running {} s after stopping ({}); asking the plugin manager again",
@@ -930,14 +960,23 @@ public class AccountStarterScript extends StateMachineScript<Phase> {
         return now - askedMs >= STOP_RETRY_MS;
     }
 
+    /** stop() made the first request; {@code retries} more have been made since. */
+    static boolean mayAskAgain(int retries) {
+        return 1 + retries < MAX_STOP_REQUESTS;
+    }
+
     /** OPTION_NODEF is 0 while auto retaliate is on. */
     static boolean retaliateOn(int optionNodef) {
         return optionNodef == 0;
     }
 
     /** shutdown() runs on the EDT, and the tab switch and click wait on the game: their own thread does it. */
-    private static void restoreRetaliate() {
+    private static void restoreRetaliate(int generation) {
         Thread t = new Thread(() -> {
+            if (!RETALIATE.claim(generation)) {
+                log.info("Account Starter: a newer run started; it puts auto retaliate back instead");
+                return;
+            }
             if (!Microbot.isLoggedIn()) {
                 log.warn("Account Starter: logged out, so auto retaliate stays off; turn it back on in the Combat tab");
                 return;
@@ -968,10 +1007,14 @@ public class AccountStarterScript extends StateMachineScript<Phase> {
         if (stopReason == null) stopReason = "stopped";
         super.shutdown();
         abortCurrent();
-        if (!lockForeign) BreakHandlerScript.setLockState(false);
+        // releases only a lock this run took: a lock another script held at start (lockForeign) stays on
+        BreakLock.unlock();
         Boolean wasOn = retaliateWasOn;
         retaliateWasOn = null;
-        if (Boolean.TRUE.equals(wasOn)) restoreRetaliate();
+        if (Boolean.TRUE.equals(wasOn)) {
+            RETALIATE.owe();
+            restoreRetaliate(runGeneration);
+        }
         // the antiban settings are global statics: put back what the player had, like irkedMLM
         AntiBan.restore();
         HarlanClaim.clearSaver();
@@ -983,4 +1026,31 @@ public class AccountStarterScript extends StateMachineScript<Phase> {
         saveState();
     }
 
+    /**
+     * Who puts auto retaliate back after a run turned it off: the shutdown's own thread, unless a newer run has started
+     * by then; that run takes the duty over, so a late restore never lands on top of its "off".
+     */
+    static final class RetaliateRestore {
+        private final AtomicInteger runs = new AtomicInteger();
+        private final AtomicBoolean owed = new AtomicBoolean();
+
+        /** A new run: its generation. */
+        int begin() {
+            return runs.incrementAndGet();
+        }
+
+        /** True once, when an earlier run's restore was still owed: the calling run now owes it. */
+        boolean inherit() {
+            return owed.getAndSet(false);
+        }
+
+        void owe() {
+            owed.set(true);
+        }
+
+        /** The restore thread's go-ahead: only while no newer run has started, and only once. */
+        boolean claim(int generation) {
+            return runs.get() == generation && owed.compareAndSet(true, false);
+        }
+    }
 }

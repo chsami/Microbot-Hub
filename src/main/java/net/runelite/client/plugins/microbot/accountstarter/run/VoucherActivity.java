@@ -14,7 +14,6 @@ import net.runelite.api.coords.WorldPoint;
 import net.runelite.api.widgets.Widget;
 import net.runelite.client.plugins.microbot.Microbot;
 import net.runelite.client.plugins.microbot.api.npc.models.Rs2NpcModel;
-import net.runelite.client.plugins.microbot.breakhandler.BreakHandlerScript;
 import net.runelite.client.plugins.microbot.accountstarter.logic.AccountSnapshot;
 import net.runelite.client.plugins.microbot.accountstarter.logic.ApPace;
 import net.runelite.client.plugins.microbot.accountstarter.logic.BankView;
@@ -87,12 +86,12 @@ public final class VoucherActivity implements Activity {
         if (!HumanClick.npc(npc, "Talk-to") || !Global.sleepUntil(Rs2Dialogue::isInDialogue, 5000)) {
             return fail(reward.npcName() + " did not answer");
         }
-        BreakHandlerScript.setLockState(true);
+        BreakLock.lock();
         try {
             converse();
             Dialogs.close();
         } finally {
-            BreakHandlerScript.setLockState(false);
+            BreakLock.unlock();
         }
         if (Global.sleepUntil(() -> claimed(reward), 3000)) {
             return finish();
@@ -103,7 +102,7 @@ public final class VoucherActivity implements Activity {
     @Override
     public void abort() {
         Rs2Walker.setTarget(null);
-        BreakHandlerScript.setLockState(false);
+        BreakLock.unlock();
     }
 
     public static Optional<String> voucherOption(List<String> options) {

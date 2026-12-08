@@ -18,7 +18,6 @@ import net.runelite.api.gameval.InterfaceID;
 import net.runelite.api.widgets.Widget;
 import net.runelite.client.plugins.microbot.Microbot;
 import net.runelite.client.plugins.microbot.api.npc.models.Rs2NpcModel;
-import net.runelite.client.plugins.microbot.breakhandler.BreakHandlerScript;
 import net.runelite.client.plugins.microbot.accountstarter.AccountStarterConfig;
 import net.runelite.client.plugins.microbot.accountstarter.ResumeStore;
 import net.runelite.client.plugins.microbot.accountstarter.logic.AccountSnapshot;
@@ -151,13 +150,13 @@ public final class JonActivity implements Activity {
             return fail("Adventurer Jon did not answer");
         }
         JonReply reply;
-        BreakHandlerScript.setLockState(true);
+        BreakLock.lock();
         try {
             reply = converse();
             // Jon reopens his menu after answering; close it so the next step does not read it
             Dialogs.close();
         } finally {
-            BreakHandlerScript.setLockState(false);
+            BreakLock.unlock();
         }
         store.save(accountKey, state);
         return settle(reply);
@@ -174,7 +173,7 @@ public final class JonActivity implements Activity {
     @Override
     public void abort() {
         Rs2Walker.setTarget(null);
-        BreakHandlerScript.setLockState(false);
+        BreakLock.unlock();
     }
 
     Outcome settle(JonReply reply) {

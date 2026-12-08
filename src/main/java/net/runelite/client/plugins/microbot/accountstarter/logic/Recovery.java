@@ -305,7 +305,8 @@ public final class Recovery {
         }
         if (d != null && d.getKind() == Decision.Kind.DO_QUEST) {
             int stage = a.getAfter() == null ? -1 : a.getAfter().getQuestStage();
-            if (stage != questParkStage) {
+            // 0 (unloaded mid-quest), odd and out-of-range reads are unknown: the last known stage's count carries on
+            if (knownQuestStage(stage) && stage != questParkStage) {
                 questParkStage = stage;
                 questParks = 0;
             }
@@ -468,5 +469,10 @@ public final class Recovery {
 
     private static Settled settled(Verdict v, String reason) {
         return new Settled(v, reason);
+    }
+
+    /** The in-progress stages MudfootActivity.stepFor maps: even, 2 to 30. */
+    static boolean knownQuestStage(int stage) {
+        return stage > 0 && stage <= 30 && stage % 2 == 0;
     }
 }

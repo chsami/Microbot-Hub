@@ -19,7 +19,6 @@ import net.runelite.api.Skill;
 import net.runelite.api.coords.WorldPoint;
 import net.runelite.api.gameval.ItemID;
 import net.runelite.client.plugins.microbot.Microbot;
-import net.runelite.client.plugins.microbot.breakhandler.BreakHandlerScript;
 import net.runelite.client.plugins.microbot.api.npc.models.Rs2NpcModel;
 import net.runelite.client.plugins.microbot.api.tileitem.models.Rs2TileItemModel;
 import net.runelite.client.plugins.microbot.accountstarter.logic.AccountSnapshot;
@@ -248,7 +247,8 @@ public final class CombatActivity extends WalkingActivity {
         if (aborted) lock = false;
         if (lock == breaksLocked) return;
         breaksLocked = lock;
-        BreakHandlerScript.setLockState(lock);
+        if (lock) BreakLock.lock();
+        else BreakLock.unlock();
     }
 
     private Outcome fighting(AccountSnapshot s, long now) {

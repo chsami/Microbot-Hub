@@ -17,7 +17,6 @@ import net.runelite.api.coords.WorldPoint;
 import net.runelite.api.events.GameTick;
 import net.runelite.api.gameval.InterfaceID;
 import net.runelite.client.plugins.microbot.Microbot;
-import net.runelite.client.plugins.microbot.breakhandler.BreakHandlerScript;
 import net.runelite.client.plugins.microbot.accountstarter.AccountStarterConfig;
 import net.runelite.client.plugins.microbot.accountstarter.logic.AccountSnapshot;
 import net.runelite.client.plugins.microbot.accountstarter.logic.Spots;
@@ -202,12 +201,11 @@ public final class Watchdogs {
         abortActivity.run();
         log.info("Account Starter: died; recovering items");
         boolean ok;
-        boolean wasLocked = BreakHandlerScript.isLockState();
-        BreakHandlerScript.setLockState(true);
+        BreakLock.lock();
         try {
             ok = Rs2Death.recoverItems(config.deathBudget(), config.useDeathsOffice());
         } finally {
-            BreakHandlerScript.setLockState(wasLocked);
+            BreakLock.unlock();
         }
         if (ok) {
             deathFailures = 0;

@@ -50,6 +50,20 @@ class RecoveryQuestLampTest {
     }
 
     @Test
+    void anUnknownStageDoesNotResetTheParkCount() {
+        assertEquals(Verdict.CLEAR, parkQuest(8, true));
+        assertEquals(Verdict.CLEAR, parkQuest(0, true), "0 mid-quest is an unloaded varbit, not a new stage");
+        assertEquals(Verdict.STOP, parkQuest(8, true), "the third park at stage 8 still gives up");
+    }
+
+    @Test
+    void anOddStageIsUnknownToo() {
+        assertTrue(Recovery.knownQuestStage(8));
+        assertTrue(!Recovery.knownQuestStage(0) && !Recovery.knownQuestStage(9) && !Recovery.knownQuestStage(32)
+                && !Recovery.knownQuestStage(-1));
+    }
+
+    @Test
     void oneLampFailureHoldsTheLampOffForAWhileNotTheSession() {
         failLamp(Outcome.parked("could not use the antique lamp"), NOW);
         assertEquals(Set.of(77), setAside(NOW));

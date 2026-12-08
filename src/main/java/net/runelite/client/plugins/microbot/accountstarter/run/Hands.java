@@ -50,6 +50,13 @@ public class Hands {
     BagOps bag;
     Waits waits;
 
+    /** A bank that may be open but was not read is closed again: no caller may take the open UI for a read bank. */
+    static BankView checked(BankOps bank, boolean verified) {
+        if (verified) return BankView.LIVE;
+        bank.close();
+        return BankView.UNKNOWN;
+    }
+
     public static Hands live() {
         return new Hands(new BankOps() {
             public boolean isOpen() { return Rs2Bank.isOpen(); }
@@ -58,11 +65,11 @@ public class Hands {
                 int epoch = Rs2Bank.getBankLiveEpoch();
                 if (!Kit.openBank()) {
                     Events.emit("bank_open", "source", "Hands", "view", BankView.UNKNOWN, "reason", "could not open");
-                    return BankView.UNKNOWN;
+                    return checked(this, false);
                 }
-                BankView view = Global.sleepUntil(() -> Rs2Bank.verifyBankMirrorAfterOpen(was, epoch), 3000) ? BankView.LIVE : BankView.UNKNOWN;
-                Events.emit("bank_open", "source", "Hands", "view", view);
-                return view;
+                boolean verified = Global.sleepUntil(() -> Rs2Bank.verifyBankMirrorAfterOpen(was, epoch), 3000);
+                Events.emit("bank_open", "source", "Hands", "view", verified ? BankView.LIVE : BankView.UNKNOWN);
+                return checked(this, verified);
             }
             public void close() {
                 boolean wasOpen = Rs2Bank.isOpen();

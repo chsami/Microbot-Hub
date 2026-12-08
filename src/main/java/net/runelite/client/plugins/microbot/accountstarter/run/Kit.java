@@ -20,7 +20,6 @@ import net.runelite.api.gameval.NpcID;
 import net.runelite.api.coords.WorldPoint;
 import net.runelite.client.plugins.microbot.Microbot;
 import net.runelite.client.plugins.microbot.api.npc.models.Rs2NpcModel;
-import net.runelite.client.plugins.microbot.breakhandler.BreakHandlerScript;
 import net.runelite.client.plugins.microbot.accountstarter.logic.AccountSnapshot;
 import net.runelite.client.plugins.microbot.accountstarter.logic.Action;
 import net.runelite.client.plugins.microbot.accountstarter.logic.ApPace;
@@ -437,13 +436,13 @@ public final class Kit {
         if (!HumanClick.npc(harlan, "Talk-to") || !Global.sleepUntil(Rs2Dialogue::isInDialogue, 5000)) return fail("Captain Harlan did not answer");
         String set = n.getAnyOf().contains(GearPlan.AIR) || n.getAnyOf().contains(GearPlan.MIND)
                 ? "Could I have a staff and some runes?" : "Could I have a shortbow and some arrows?";
-        BreakHandlerScript.setLockState(true);
+        BreakLock.lock();
         try {
             converse(List.of("Do you have any weapons I could have?", set));
             // he offers the other sets next: the menu is closed, not answered
             Dialogs.close();
         } finally {
-            BreakHandlerScript.setLockState(false);
+            BreakLock.unlock();
         }
         // counted even when he refuses, so a claim too soon is not repeated
         HarlanClaim.claimed(System.currentTimeMillis());
@@ -469,11 +468,11 @@ public final class Kit {
         if (!HumanClick.npc(npc, "Talk-to") || !Global.sleepUntil(Rs2Dialogue::isInDialogue, 5000)) {
             return fail("the " + skill + " tutor did not answer");
         }
-        BreakHandlerScript.setLockState(true);
+        BreakLock.lock();
         try {
             converse(toolOptions(skill));
         } finally {
-            BreakHandlerScript.setLockState(false);
+            BreakLock.unlock();
         }
         if (!Global.sleepUntil(() -> n.getAnyOf().stream().anyMatch(Rs2Inventory::hasItem), 3000)) {
             return fail("the " + skill + " tutor gave no " + n.getLabel());

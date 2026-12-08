@@ -24,7 +24,6 @@ import net.runelite.client.plugins.microbot.api.npc.models.Rs2NpcModel;
 import net.runelite.client.plugins.microbot.api.tileitem.models.Rs2TileItemModel;
 import net.runelite.client.plugins.microbot.api.tileobject.models.Rs2TileObjectModel;
 import net.runelite.client.plugins.microbot.api.tileobject.models.TileObjectType;
-import net.runelite.client.plugins.microbot.breakhandler.BreakHandlerScript;
 import net.runelite.client.plugins.microbot.accountstarter.logic.AccountSnapshot;
 import net.runelite.client.plugins.microbot.accountstarter.logic.Action;
 import net.runelite.client.plugins.microbot.accountstarter.logic.ApPace;
@@ -391,11 +390,11 @@ public final class FoodRunActivity extends WalkingActivity {
     private Outcome cookOn(Rs2TileObjectModel at, AccountSnapshot s) {
         int rawId = SideTraining.firstUsable(s.getInventory(), RAW_FOOD, cookingLevel);
         String why;
-        BreakHandlerScript.setLockState(true);
+        BreakLock.lock();
         try {
             why = GatherActivity.cookOn(at, rawId, pace, random);
         } finally {
-            BreakHandlerScript.setLockState(false);
+            BreakLock.unlock();
         }
         if (why != null) {
             Rs2Inventory.deselect();
