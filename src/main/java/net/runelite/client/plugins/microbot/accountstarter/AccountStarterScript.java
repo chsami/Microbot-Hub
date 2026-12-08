@@ -501,10 +501,10 @@ public class AccountStarterScript extends StateMachineScript<Phase> {
                 }
                 logOutIfWanted();
                 if (!r.parked().isEmpty()) {
-                    stop("finished what could be done; parked: " + r.parkedText() + membersNote());
+                    stop("finished what could be done; parked: " + r.parkedText() + membersNote() + r.claimNote());
                 } else {
                     finished = true;
-                    stop((config.questOnly() ? d.getReason() : "all chosen Adventure Path tasks done and claimed") + membersNote());
+                    stop((config.questOnly() ? d.getReason() : "all chosen Adventure Path tasks done and claimed") + membersNote() + r.claimNote());
                 }
                 return false;
             case STOP:

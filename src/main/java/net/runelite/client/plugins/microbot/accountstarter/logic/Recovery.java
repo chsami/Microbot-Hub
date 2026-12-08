@@ -103,6 +103,9 @@ public final class Recovery {
     private int claimParks;
     private int claimEarly;
     private volatile long claimParkedUntil;
+    /** Free slots when the claim was parked; more room later gives the claim one more chance. */
+    private int claimParkFree = -1;
+    private boolean claimRoomRetried;
     private volatile String claimReason;
     @Getter
     private volatile boolean recovering;
@@ -121,9 +124,26 @@ public final class Recovery {
                 // a parked quest waits its turn: the planner carries on with other work meanwhile
                 .mudfootToDo(questPending && now >= questRetryAt).questLatched(questLatched)
                 .foodBlocked(base.isFoodBlocked() || now < foodBlockedUntil).wantsFood(base.isWantsFood() || wantsFood)
-                .claimParked(now < claimParkedUntil).build();
+                .claimParked(claimStillParked(base, now)).build();
         if (wantsFood && Needs.edible(s) > 0) wantsFood = false;
         return s;
+    }
+
+    /** A parked claim un-parks once when the bag gains room (a full bag is the usual cause); later parks hold. */
+    private boolean claimStillParked(AccountSnapshot base, long now) {
+        if (now >= claimParkedUntil) {
+            claimParkFree = -1;
+            return false;
+        }
+        if (claimParkFree < 0) claimParkFree = base.getFreeSlots();
+        else if (base.getFreeSlots() > claimParkFree && !claimRoomRetried) {
+            claimRoomRetried = true;
+            claimParkedUntil = 0;
+            claimParkFree = -1;
+            log.info("Account Starter: the bag has more room; trying Jon's claim again");
+            return false;
+        }
+        return true;
     }
 
     /** A new activity started: what the last one expected and observed no longer applies. */
@@ -223,7 +243,12 @@ public final class Recovery {
         }
         stepFails.remove(d.getKind());
         recovering = false;
-        if (d.getKind() == Decision.Kind.CLAIM_AT_JON) claimReason = null;
+        if (d.getKind() == Decision.Kind.CLAIM_AT_JON) {
+            claimReason = null;
+            claimParks = 0;
+            claimParkedUntil = 0;
+            claimRoomRetried = false;
+        }
         String fp = LoopRules.fingerprint(after);
         if (LoopRules.repeatsWithoutProgress(lastStepKind, lastStepFingerprint, d.getKind(), fp)) {
             return settled(Verdict.STOP, d.getKind() == Decision.Kind.CLAIM_AT_JON
@@ -392,14 +417,19 @@ public final class Recovery {
         return d.getKind() + (d.getTask() != null ? " " + d.getTask() : d.getVoucher() != null ? " " + d.getVoucher() : "");
     }
 
-    /** Progress the snapshot shows for this objective; any change resets its budget. */
+    /**
+     * Progress the snapshot shows for this objective only; any change resets its budget. Other work in between
+     * (a food run, another task, eating, loot) must not reset it (Codex review of 1.2.0).
+     */
     static Object progressMark(Decision d, AccountSnapshot s) {
-        long xp = s.getXp().values().stream().mapToLong(Integer::longValue).sum();
-        if (d.getTask() != null) return Arrays.asList(s.getProgress() == null ? null : s.getProgress().of(d.getTask()), xp);
-        if (d.getKind() == Decision.Kind.DO_QUEST) {
-            return Arrays.asList(s.getQuestStage(), s.isMudfootToDo(), xp, s.getInventory(), s.getEquipment());
+        if (d.getTask() != null) {
+            return Arrays.asList(s.getProgress() == null ? null : s.getProgress().of(d.getTask()),
+                    s.getXp().getOrDefault(d.getTask().skill(), 0));
         }
-        return LoopRules.fingerprint(s);
+        if (d.getKind() == Decision.Kind.DO_QUEST) return Arrays.asList(s.getQuestStage(), s.isMudfootToDo());
+        // claims, kit, lamps, vouchers: the reward state, without the bag space that loot changes every fight
+        return Arrays.asList(s.getProgress(), s.isStarterKitClaimed(), s.owned(ApTask.LAMP_ID), s.owned(ApTask.VOUCHER_ID),
+                s.carried(ApTask.QUEST_LAMP_ID));
     }
 
     private Budget budget(Decision d, AccountSnapshot s) {

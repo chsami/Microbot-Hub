@@ -1,6 +1,7 @@
 package net.runelite.client.plugins.microbot.accountstarter.logic;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -174,6 +175,46 @@ class RecoveryTest {
         settle(DO_TASK, Outcome.parked("c"), snap(100, true, TaskState.NOT_DONE));
         rec.retryParked(NOW + 2 * LoopRules.PARK_RETRY_MS + 1);
         assertTrue(rec.parked().isEmpty());
+    }
+
+    @Test
+    void xpInAnotherSkillDoesNotResetATasksBudget() {
+        for (int i = 1; i <= Recovery.REPLANS_WITHOUT_PROGRESS; i++) {
+            AccountSnapshot other = snap().toBuilder().xp(Map.of(Skill.ATTACK, 0, Skill.FISHING, i * 100)).build();
+            assertEquals(Verdict.REPLAN, settle(DO_TASK, Outcome.missing("out of arrows"), other).getVerdict(), "replan " + i);
+        }
+        AccountSnapshot other = snap().toBuilder().xp(Map.of(Skill.ATTACK, 0, Skill.FISHING, 999)).build();
+        assertEquals(Verdict.CLEAR, settle(DO_TASK, Outcome.missing("out of arrows"), other).getVerdict());
+        assertTrue(rec.parked().containsKey(TASK), "a food run's Fishing XP is not progress on Attack 5");
+    }
+
+    @Test
+    void eatingOrLootDoesNotResetTheQuestBudget() {
+        Object a = Recovery.progressMark(QUEST, snap().toBuilder().questStage(4).inventory(Map.of(379, 5)).build());
+        Object b = Recovery.progressMark(QUEST, snap().toBuilder().questStage(4).inventory(Map.of(379, 4, 526, 1)).build());
+        assertEquals(a, b);
+        assertNotEquals(a, Recovery.progressMark(QUEST, snap().toBuilder().questStage(6).build()));
+    }
+
+    @Test
+    void aClaimParkedForTheSessionGetsOneMoreTryWhenTheBagGainsRoom() {
+        for (int i = 0; i < 3; i++) settle(JON, Outcome.parked("inventory too full for the rewards"), snap());
+        AccountSnapshot full = snap().toBuilder().freeSlots(1).build();
+        assertTrue(rec.overlay(full, NOW, true).isClaimParked());
+        AccountSnapshot room = snap().toBuilder().freeSlots(6).build();
+        assertFalse(rec.overlay(room, NOW, true).isClaimParked(), "room in the bag: try Jon again");
+        settle(JON, Outcome.parked("inventory too full for the rewards"), snap());
+        assertTrue(rec.overlay(full, NOW, true).isClaimParked());
+        assertTrue(rec.overlay(room.toBuilder().freeSlots(20).build(), NOW, true).isClaimParked(), "only one extra try per session");
+    }
+
+    @Test
+    void aSuccessfulClaimClearsTheClaimParks() {
+        settle(JON, Outcome.parked("Adventurer Jon not found"), snap());
+        settle(JON, Outcome.parked("Adventurer Jon not found"), snap());
+        settle(JON, Source.OTHER, Outcome.done("Jon: claimed"), snap(0, true, TaskState.DONE_UNCLAIMED), snap(0, true, TaskState.CLAIMED), false);
+        settle(JON, Outcome.parked("Adventurer Jon not found"), snap());
+        assertFalse(view(NOW + 2 * LoopRules.PARK_RETRY_MS + 1).isClaimParked(), "the count started over: one park, not three");
     }
 
     @Test
