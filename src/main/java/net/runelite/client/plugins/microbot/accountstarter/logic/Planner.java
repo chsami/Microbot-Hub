@@ -91,7 +91,9 @@ public final class Planner {
         if (s.isQuestLatched()) return true;
         boolean rangedOrMagic = c.getChosen().stream()
                 .anyMatch(x -> RANGED_MAGIC.contains(x.skill()) && s.getProgress().of(x) == TaskState.NOT_DONE);
-        return rangedOrMagic && MELEE.stream().allMatch(sk -> s.getLevels().getOrDefault(sk, 1) >= QUEST_MELEE);
+        // a melee skill switched off cannot be trained, so it does not gate the quest (sim 2026-12-08)
+        return rangedOrMagic && MELEE.stream().filter(sk -> !c.getProtectedSkills().contains(sk))
+                .allMatch(sk -> s.getLevels().getOrDefault(sk, 1) >= QUEST_MELEE);
     }
 
     public static Decision questOnly(AccountSnapshot s, boolean lampPicked) {

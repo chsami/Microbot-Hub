@@ -3,12 +3,10 @@ package net.runelite.client.plugins.microbot.accountstarter.sim;
 import net.runelite.api.Skill;
 import net.runelite.client.plugins.microbot.accountstarter.logic.Choices;
 import net.runelite.client.plugins.microbot.accountstarter.logic.PacingMode;
-import org.junit.jupiter.api.Disabled;
 import org.junit.jupiter.api.Test;
 
 /** Real planner problems the sim found. Each stays here, disabled, until the owner decides what the planner should do. */
-class DisabledBugs {
-    @Disabled("BUG: Planner.questDue needs Attack, Strength AND Defence at level 5 even when one is switched off, so Ranged with Defence off never gets Mudfoot's bow and the run STOPs")
+class QuestGateRegressionTest {
     @Test
     void rangedWithAMeleeSkillOffNeverGetsABow() {
         SimWorld w = Snapshots.fresh();
