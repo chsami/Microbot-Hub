@@ -47,6 +47,23 @@ class BreakLockTest {
     }
 
     @Test
+    void anEndedRunsStragglersNeitherTakeNorRelease() {
+        lock.take();
+        lock.finish();
+        assertFalse(global.get(), "released before shutdown returns");
+        global.set(true); // a newer run (another classloader's copy) holds it now
+        lock.take();
+        lock.release();
+        assertTrue(global.get(), "the old copy's late unlock leaves it on");
+        global.set(false);
+        lock.take();
+        assertFalse(global.get(), "the old copy no longer takes it");
+        assertFalse(lock.start(), "a new run in this classloader starts clean");
+        lock.take();
+        assertTrue(global.get());
+    }
+
+    @Test
     void anUnreadBankIsClosedBeforeUnknown() {
         FakeHands fake = new FakeHands();
         fake.open = true;

@@ -3,6 +3,7 @@ package net.runelite.client.plugins.microbot.accountstarter;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.Collection;
 import java.util.Collections;
 import java.util.EnumMap;
 import java.util.EnumSet;
@@ -16,6 +17,7 @@ import java.util.Optional;
 import java.util.Random;
 import java.util.Set;
 import java.util.concurrent.TimeUnit;
+import java.util.function.Predicate;
 import java.util.stream.Collectors;
 import javax.inject.Singleton;
 import lombok.Getter;
@@ -25,6 +27,7 @@ import net.runelite.api.gameval.VarPlayerID;
 import net.runelite.api.events.GameTick;
 import net.runelite.client.RuneLite;
 import net.runelite.client.game.ItemManager;
+import net.runelite.client.plugins.Plugin;
 import net.runelite.client.plugins.microbot.Microbot;
 import net.runelite.client.plugins.microbot.statemachine.StateMachineScript;
 import net.runelite.client.plugins.microbot.statemachine.Transition;
@@ -960,7 +963,8 @@ public class AccountStarterScript extends StateMachineScript<Phase> {
             status = stopReason;
             log.warn("Account Starter: {} after {} requests; cancelling the script loop", STOP_UNCONFIRMED, MAX_STOP_REQUESTS);
             Events.emit("stop", "state", completion, "reason", STOP_UNCONFIRMED);
-            shutdown();
+            // the plugin's own cleanup, not just the loop: event handlers, overlay and recorder go too
+            plugin.cleanUp();
             return;
         }
         stopAskedMs = now;
@@ -986,10 +990,17 @@ public class AccountStarterScript extends StateMachineScript<Phase> {
     }
 
     /** shutdown() runs on the EDT, and the tab switch and click wait on the game: their own thread does it. */
-    private static void restoreRetaliate(int generation) {
+    private static void restoreRetaliate(int generation, Plugin self) {
         Thread t = new Thread(() -> {
             if (!RETALIATE.claim(generation)) {
                 log.info("Account Starter: a newer run started; it puts auto retaliate back instead");
+                return;
+            }
+            // shortcut: RETALIATE is per classloader, so after a jar hot-swap only this plugin-manager check sees the new
+            // run, and a run starting after it can still race; upgrade with a client-side owner-token API for retaliate
+            if (anotherRunLive(Microbot.getPluginManager().getPlugins(), self,
+                    p -> Microbot.getPluginManager().isPluginActive(p) || Microbot.getPluginManager().isPluginEnabled(p))) {
+                log.info("Account Starter: another Account Starter is running; it owns auto retaliate now");
                 return;
             }
             if (!Microbot.isLoggedIn()) {
@@ -1004,6 +1015,19 @@ public class AccountStarterScript extends StateMachineScript<Phase> {
         }, "irked-accountstarter-retaliate");
         t.setDaemon(true);
         t.start();
+    }
+
+    /**
+     * Another Account Starter instance, from any classloader, that is on or about to start. Matched by class name,
+     * since a hot-swapped jar's class is a different Class object.
+     */
+    static boolean anotherRunLive(Collection<Plugin> plugins, Plugin self, Predicate<Plugin> live) {
+        for (Plugin p : plugins) {
+            if (p != self && p.getClass().getSimpleName().equals(AccountStarterPlugin.class.getSimpleName()) && live.test(p)) {
+                return true;
+            }
+        }
+        return false;
     }
 
     /** Tells a waiting break handler it may go ahead; ignored when none has asked. */
@@ -1022,13 +1046,13 @@ public class AccountStarterScript extends StateMachineScript<Phase> {
         if (stopReason == null) stopReason = "stopped";
         super.shutdown();
         abortCurrent();
-        // releases only a lock this run took: a lock another script held at start (lockForeign) stays on
-        BreakLock.unlock();
+        // releases only a lock this run took, before returning; a lock another script held at start (lockForeign) stays on
+        BreakLock.end();
         Boolean wasOn = retaliateWasOn;
         retaliateWasOn = null;
         if (Boolean.TRUE.equals(wasOn)) {
             RETALIATE.owe();
-            restoreRetaliate(runGeneration);
+            restoreRetaliate(runGeneration, plugin);
         }
         // the antiban settings are global statics: put back what the player had, like irkedMLM
         AntiBan.restore();

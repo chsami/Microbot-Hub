@@ -48,7 +48,6 @@ When it starts, it checks what you set and logs one `[AS] event=config` line. No
 - Mudfoot's Big Adventure can't run with this skill setup (Ranged or Magic left out, or no stab style allowed).
 - **Quest only** ignores Paths and the skill settings.
 - A lamp skill you left out: where the lamps go instead, or that they stay unused.
-- **Buy at Varrock shops** is on but **Spending limit** is 0, so nothing will be bought.
 
 ## How a run ends
 - **Finished**: everything chosen is done and claimed.

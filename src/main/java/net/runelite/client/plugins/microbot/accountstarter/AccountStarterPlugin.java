@@ -22,6 +22,7 @@ import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.concurrent.atomic.AtomicBoolean;
 import javax.inject.Inject;
 
 /** No @Subscribe handlers: they break for sideloaded plugins, so any event wiring is registered by hand. */
@@ -39,7 +40,7 @@ import javax.inject.Inject;
 )
 @Slf4j
 public class AccountStarterPlugin extends Plugin {
-    static final String version = "1.2.8";
+    static final String version = "1.2.9";
     static final String PREFIX = "<html>[<font color=#FF8FB1>irk</font>] ";
 
     @Inject
@@ -56,6 +57,8 @@ public class AccountStarterPlugin extends Plugin {
     private AccountStarterOverlay overlay;
     private EventBus.Subscriber tickSubscriber;
     private final List<EventBus.Subscriber> liveSubscribers = new ArrayList<>();
+    /** Set by start(); cleanUp() runs its steps only while it is set, so shutDown and a capped stop never undo twice. */
+    private final AtomicBoolean started = new AtomicBoolean();
 
     @Provides
     AccountStarterConfig provideConfig(ConfigManager configManager) {
@@ -78,6 +81,7 @@ public class AccountStarterPlugin extends Plugin {
     }
 
     private void start() {
+        started.set(true);
         LiveRecorder.sync(config.liveTestRecording(), version, this::liveConfig);
         script.run(config, this, itemManager);
         overlayManager.add(overlay);
@@ -97,6 +101,15 @@ public class AccountStarterPlugin extends Plugin {
 
     @Override
     protected void shutDown() {
+        cleanUp();
+    }
+
+    /**
+     * Everything shutDown undoes, at most once per start: also called by the script when the plugin manager never
+     * confirms a stop, so the event handlers, overlay, recorder, break lock and antiban settings are not left behind.
+     */
+    void cleanUp() {
+        if (!started.getAndSet(false)) return;
         if (tickSubscriber != null) {
             eventBus.unregister(tickSubscriber);
             tickSubscriber = null;

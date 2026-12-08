@@ -30,6 +30,7 @@ import net.runelite.api.Client;
 import net.runelite.api.gameval.InventoryID;
 import net.runelite.api.Item;
 import net.runelite.api.ItemContainer;
+import net.runelite.api.NPC;
 import net.runelite.api.Player;
 import net.runelite.api.Skill;
 import net.runelite.api.coords.WorldPoint;
@@ -198,11 +199,12 @@ public final class LiveRecorder {
     public static void onClick(MenuOptionClicked e) {
         if (!on()) return;
         try {
-            String target = e.getMenuTarget() == null ? "" : Text.removeTags(e.getMenuTarget());
+            String action = e.getMenuAction() == null ? null : e.getMenuAction().name();
+            String target = clickTarget(action, e.getMenuTarget() == null ? "" : Text.removeTags(e.getMenuTarget()));
             String option = e.getMenuOption() == null ? "" : Text.removeTags(e.getMenuOption());
             lastClickTarget = target;
             emit("click", "option", option, "target", target, "id", e.getId(),
-                    "action", e.getMenuAction() == null ? null : e.getMenuAction().name(), "param0", e.getParam0(), "param1", e.getParam1());
+                    "action", action, "param0", e.getParam0(), "param1", e.getParam1());
             log.info("[AS-{}] {} {}", tagFor(target), option, target);
         } catch (RuntimeException ex) {
             failed(ex);
@@ -212,6 +214,7 @@ public final class LiveRecorder {
     public static void onChat(ChatMessage e) {
         if (!on() || !gameChat(e.getType())) return;
         try {
+            if (e.getName() != null && !e.getName().isEmpty()) Events.player(Text.removeTags(e.getName()));
             emit("chat", "type", e.getType().name(), "text", Text.removeTags(e.getMessage()));
         } catch (RuntimeException ex) {
             failed(ex);
@@ -288,11 +291,15 @@ public final class LiveRecorder {
         if (!on()) return;
         try {
             int n = ++tick;
+            Client c = Microbot.getClient();
+            Player me = c == null ? null : c.getLocalPlayer();
+            // NPCs and game text often say our own name
+            if (me != null) Events.player(me.getName());
             if (Rs2Dialogue.isInDialogue()) {
-                String question = Rs2Dialogue.getQuestion();
+                String question = Events.redact(Rs2Dialogue.getQuestion());
                 List<String> options = Rs2Dialogue.getDialogueOptions().stream()
-                        .map(w -> Text.removeTags(w.getText())).collect(Collectors.toList());
-                String text = Rs2Dialogue.getDialogueText();
+                        .map(w -> Events.redact(Text.removeTags(w.getText()))).collect(Collectors.toList());
+                String text = Events.redact(Rs2Dialogue.getDialogueText());
                 if (dialogue.changed(question, options, text)) {
                     emit("dialogue", "question", question, "options", options, "text", text);
                     String tag = tagFor(lastClickTarget);
@@ -314,11 +321,37 @@ public final class LiveRecorder {
         WorldPoint at = p.getWorldLocation();
         if (at == null) return;
         Actor target = p.getInteracting();
+        Object[] who = actor(target);
         emit("sample", "x", at.getX(), "y", at.getY(), "plane", at.getPlane(), "hp", c.getBoostedSkillLevel(Skill.HITPOINTS),
-                "run", c.getEnergy() / 100, "anim", p.getAnimation(), "interacting", target == null ? null : target.getName());
+                "run", c.getEnergy() / 100, "anim", p.getAnimation(), "interacting", who[0], "interactingId", who[1],
+                "interactingName", who[2]);
     }
 
     // ---- pure helpers (unit tested) ----
+
+    /** {type, npc id, npc name}: a player is only "player", its name is remembered for redaction and never written. */
+    static Object[] actor(Actor a) {
+        if (a instanceof NPC) return new Object[]{"npc", ((NPC) a).getId(), a.getName()};
+        if (a instanceof Player) {
+            Events.player(a.getName());
+            return new Object[]{"player", null, null};
+        }
+        return new Object[]{a == null ? null : "other", null, null};
+    }
+
+    /** A click on a player (any menu action naming PLAYER) records "&lt;player&gt;", never the name. */
+    static String clickTarget(String action, String target) {
+        if (action == null || !action.contains("PLAYER")) return target;
+        Events.player(target);
+        return "<player>";
+    }
+
+    /** Free text in a record, nested lists included, goes through {@link Events#redact} before it is serialised. */
+    static Object scrub(Object v) {
+        if (v instanceof String) return Events.redact((String) v);
+        if (v instanceof List) return ((List<?>) v).stream().map(LiveRecorder::scrub).collect(Collectors.toList());
+        return v;
+    }
 
     static String line(long t, int tick, String kind, Map<String, Object> fields) {
         JsonObject o = new JsonObject();
@@ -390,7 +423,7 @@ public final class LiveRecorder {
         if (e == null || f == null || bytes.get() > MAX_BYTES) return;
         try {
             Map<String, Object> fields = new LinkedHashMap<>();
-            for (int i = 0; i + 1 < kv.length; i += 2) fields.put((String) kv[i], kv[i + 1]);
+            for (int i = 0; i + 1 < kv.length; i += 2) fields.put((String) kv[i], scrub(kv[i + 1]));
             String s = line(System.currentTimeMillis(), tick, kind, fields) + "\n";
             bytes.addAndGet(s.getBytes(StandardCharsets.UTF_8).length);
             e.execute(() -> {
