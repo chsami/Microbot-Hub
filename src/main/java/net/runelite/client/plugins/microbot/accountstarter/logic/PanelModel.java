@@ -55,6 +55,8 @@ public final class PanelModel {
         /** How the run ended; null while it runs. */
         Completion completion;
         String stopReason;
+        /** ConfigCheck notes: what the settings will do that the player may not expect. */
+        List<String> notes;
     }
 
     @Value
@@ -90,6 +92,8 @@ public final class PanelModel {
         String recovery;
         /** "Finished: reason", null while the run goes on. */
         String ending;
+        /** ConfigCheck notes, shown as rows; empty when there are none. */
+        List<String> notes;
     }
 
     public static View from(AccountSnapshot s, Choices choices, Decision current, Map<ApTask, String> parked, Live live) {
@@ -127,6 +131,7 @@ public final class PanelModel {
                 .rewards(rewards(c, p))
                 .recovery(live.getRecovery() == null || "-".equals(live.getRecovery()) ? null : live.getRecovery())
                 .ending(ending(live))
+                .notes(live.getNotes() == null ? Collections.emptyList() : live.getNotes())
                 .footer(footer(task == null ? null : done + " of " + chosen + " tasks", p));
         String head = doing;
         String tail = "";

@@ -35,6 +35,7 @@ import net.runelite.client.plugins.microbot.accountstarter.logic.Action;
 import net.runelite.client.plugins.microbot.accountstarter.logic.ApPace;
 import net.runelite.client.plugins.microbot.accountstarter.logic.Choices;
 import net.runelite.client.plugins.microbot.accountstarter.logic.Completion;
+import net.runelite.client.plugins.microbot.accountstarter.logic.ConfigCheck;
 import net.runelite.client.plugins.microbot.accountstarter.logic.Decision;
 import net.runelite.client.plugins.microbot.accountstarter.logic.FreeSource;
 import net.runelite.client.plugins.microbot.accountstarter.logic.Habits;
@@ -234,6 +235,9 @@ public class AccountStarterScript extends StateMachineScript<Phase> {
         if (breakPrep != null) breakPrep.close();
         breakPrep = BreakPreparation.register("irked-accountstarter");
         AntiBan.setup();
+        ConfigCheck.Result check = configCheck();
+        Events.emit("config", "blocked", check.blocked(), "errors", String.join(" | ", check.getErrors()),
+                "notes", String.join(" | ", check.getNotes()));
         log.info("Account Starter {} started", AccountStarterPlugin.version);
         mainScheduledFuture = scheduledExecutorService.scheduleWithFixedDelay(this::loop, 0, 300, TimeUnit.MILLISECONDS);
         return true;
@@ -267,8 +271,19 @@ public class AccountStarterScript extends StateMachineScript<Phase> {
         }
     }
 
+    /** What the player set, checked against what the plugin can do; cheap, so the panel asks every frame. */
+    public ConfigCheck.Result configCheck() {
+        return ConfigCheck.check(choices(), config.preset(), config.questOnly(), config.doMudfoot(), config.lampSkill(),
+                config.questLampSkill(), config.buyAtVarrockShops(), config.coinBudget());
+    }
+
     private void tick() {
         if (stopping) return;
+        ConfigCheck.Result check = configCheck();
+        if (check.blocked()) {
+            stop(Completion.BLOCKED, check.getErrors().get(0));
+            return;
+        }
         if (!Microbot.isLoggedIn()) {
             watchdogs.paused();
             // a scene load or world hop is not a logout: pause, keep the settle, XP baseline and watchdogs

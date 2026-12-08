@@ -11,6 +11,7 @@ import lombok.Value;
 @Value
 @AllArgsConstructor(access = AccessLevel.PRIVATE)
 public class Outcome {
+    // shortcut: Kind duplicates Cause for the activity-facing checks (DONE, CONTINUE, NATURAL_POINT) and 8 callers read it; fold it into Cause only with a behaviour-neutral mapping, e.g. when Recovery is next reworked
     public enum Kind { CONTINUE, NATURAL_POINT, DONE, PARKED, UNAVAILABLE }
 
     public enum Cause {

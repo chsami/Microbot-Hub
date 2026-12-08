@@ -671,7 +671,10 @@ public final class MudfootActivity implements Activity {
             deposited = true;
             hands.waits().pause((int) pace.reactionMs(random));
             hands.bank().depositUnwanted(Set.of(), false);
-            if (!hands.waits().until(() -> !hands.bag().hasUnwanted(Set.of(), false), 2400)) return fail("the bag was not banked for the magic kit");
+            if (!hands.waits().until(() -> !hands.bag().hasUnwanted(Set.of(), false), 2400)) {
+                closeBank();
+                return fail("the bag was not banked for the magic kit");
+            }
             return Outcome.cont();
         }
         hands.waits().pause((int) pace.reactionMs(random));
@@ -684,6 +687,7 @@ public final class MudfootActivity implements Activity {
             int missing = e.getValue() - s.carried(e.getKey());
             if (missing > 0) landed &= withdraw(e.getKey(), missing, false);
         }
+        if (!landed) closeBank();
         return landed ? Outcome.cont() : fail("the magic kit did not come out of the bank");
     }
 

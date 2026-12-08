@@ -10,9 +10,11 @@ import java.util.List;
 import java.util.Map;
 import java.util.Random;
 import java.util.Set;
+import net.runelite.api.Skill;
 import net.runelite.api.gameval.ItemID;
 import net.runelite.client.plugins.microbot.accountstarter.logic.ApPace;
 import net.runelite.client.plugins.microbot.accountstarter.logic.Choices;
+import net.runelite.client.plugins.microbot.accountstarter.logic.GearPlan;
 import net.runelite.client.plugins.microbot.accountstarter.logic.HarlanClaim;
 import net.runelite.client.plugins.microbot.accountstarter.model.ApTask;
 import net.runelite.client.plugins.microbot.accountstarter.model.VoucherReward;
@@ -82,6 +84,21 @@ class QuestClaimBankFixesTest {
         assertTrue(m.kitDropped(), "a LIVE empty bank is empty, not still loading");
         assertEquals(1, fake.opens);
         assertEquals(1, fake.closes);
+    }
+
+    @Test
+    void aMagicKitThatDoesNotComeOutClosesTheBank() {
+        FakeHands fake = new FakeHands();
+        fake.bank.put(GearPlan.STAFF, 1);
+        fake.bank.put(GearPlan.AIR, 1000);
+        fake.bank.put(GearPlan.MIND, 1000);
+        fake.ignoreWithdraw.add(GearPlan.STAFF);
+        MudfootActivity m = quest(fake);
+        m.loadKit(fake.snapshot());
+        assertTrue(fake.open);
+        Outcome o = m.loadKit(fake.snapshot().toBuilder().levels(Map.of(Skill.MAGIC, 10, Skill.ATTACK, 10)).build());
+        assertTrue(o.getReason().contains("magic kit did not come out"), o.getReason());
+        assertFalse(fake.open, "the failure return leaves the bank closed");
     }
 
     @Test

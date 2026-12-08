@@ -76,6 +76,7 @@ public class AccountStarterOverlay extends Overlay {
                 .recovery(script.getRecoveryStatus())
                 .completion(script.getCompletion())
                 .stopReason(script.getStopReason())
+                .notes(script.configCheck().getNotes())
                 .build();
         PanelModel.View v = PanelModel.from(script.getLastSnapshot(), script.choices(), script.getCurrentDecision(),
                 script.getParked(), live);
@@ -207,15 +208,17 @@ public class AccountStarterOverlay extends Overlay {
         return new Dimension(w, h);
     }
 
-    /** Muted rows under the footer: path variant and phase, counts, rewards, objective, goals, supplies, recovery, ending; empty ones are left out. */
+    /** Muted rows under the footer: path variant and phase, counts, rewards, objective, goals, supplies, recovery, ending, config notes; empty ones are left out. */
     private static String[] extraRows(PanelModel.View v) {
         String head = v.getVariant() == null ? v.getPhase()
                 : v.getPhase() == null ? v.getVariant() : v.getVariant() + " \u00b7 " + v.getPhase();
         String now = v.getObjective() == null ? null : "Now: " + v.getObjective()
                 + (v.getUpNext() == null ? "" : " · Then: " + v.getUpNext());
-        return java.util.stream.Stream.of(head, now, v.getGoals(), v.getCounts(), v.getRewards(),
+        java.util.stream.Stream<String> rows = java.util.stream.Stream.of(head, now, v.getGoals(), v.getCounts(), v.getRewards(),
                 v.getNext() == null ? null : "Next: " + v.getNext(), v.getSupplies(),
-                v.getRecovery() == null ? null : "Recovery: " + v.getRecovery(), v.getEnding()).filter(java.util.Objects::nonNull).toArray(String[]::new);
+                v.getRecovery() == null ? null : "Recovery: " + v.getRecovery(), v.getEnding());
+        return java.util.stream.Stream.concat(rows, (v.getNotes() == null ? java.util.stream.Stream.<String>empty() : v.getNotes().stream()).map(n -> "Note: " + n))
+                .filter(java.util.Objects::nonNull).toArray(String[]::new);
     }
 
     private static String[] wrap(FontMetrics fm, String text, int width) {

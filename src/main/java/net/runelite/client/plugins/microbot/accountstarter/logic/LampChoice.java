@@ -18,6 +18,9 @@ public enum LampChoice {
         this.skill = skill;
     }
 
+    /** The skill asked for; null for Automatic. */
+    public Skill skill() { return skill; }
+
     public Optional<Skill> resolve(Choices c, Map<Skill, Integer> levels) {
         if (skill != null && !c.getProtectedSkills().contains(skill)) return Optional.of(skill);
         return Planner.lampSkill(c, levels);
