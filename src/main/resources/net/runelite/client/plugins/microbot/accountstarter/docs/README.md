@@ -1,24 +1,26 @@
 # Account Starter
 
-I wrote this to set up a fresh free-to-play account for me. It works through the Combat and Gatherer **Adventure Paths**, claims every reward, and does **Mudfoot's Big Adventure** along the way. On a main account, turn on **Quest only** and it just does the quest.
+I wrote this to set up a fresh account for me, free or members. It works through the Combat and Gatherer **Adventure Paths**, claims every reward, and does **Mudfoot's Big Adventure** along the way. On a main account, turn on **Quest only** and it just does the quest.
 
 ![Info panel](assets/panel.png)
 
 ## Credits
 - chsami and the Microbot contributors, for the client and the APIs this is built on.
 - The OSRS Wiki, for the task, reward and quest details.
+- KSPOG, whose unofficial 1.1.1 build found several of the bugs fixed in 1.0.3 (lamp skill, banking quantities, walls next to rocks and trees).
 
 ## What you need
 - An account that told the Gielinor Guide it is new or returning (so Adventure Paths are on). Not an ironman.
 - Start in Lumbridge if you can. Adventurer Jon stands there.
 - Quest only has neither limit: it works on any account that hasn't done the quest, members worlds included.
+- A members account can use members worlds. A free account stays on free worlds and the plugin stops, with the reason, if it ends up on a members world.
 
 ## What it does
 - Gets the Combat path starter kit from Adventurer Jon and opens it.
-- Trains Attack, Strength, Defence, Ranged, Magic, Fishing, Woodcutting and Mining to the task levels (5, 10 and 20 for combat, 5 for gathering) at free-to-play spots around Lumbridge.
+- Trains Attack, Strength, Defence, Ranged, Magic, Fishing, Woodcutting and Mining to the task levels (5, 10 and 20 for combat, 5 for gathering) at spots around Lumbridge.
 - Picks up free tools from the Lumbridge tutors (Finlay, Wilfred and Monlum), sorts the kit at the bank, and buries bones as it loots them.
-- Does Mudfoot's Big Adventure once melee is done and before Ranged and Magic. The quest gives a bow, arrows, a staff, runes, 500 coins and four combat lamps.
-- Claims finished task rewards from Jon, uses the Lamp of the Gatherer on your lowest chosen gathering skill, claims the Combat path voucher rewards from the Varrock NPCs and banks them. It can log out when it's finished.
+- Does Mudfoot's Big Adventure after the chosen melee tasks, once Attack, Strength and Defence are 5 or more, and before Ranged and Magic (Warrior, Wizard and Ranger path accounts too). The quest gives a bow, arrows, a staff, runes, 500 coins and four combat lamps. Its fights need a stab melee style, Ranged and Magic, so it is skipped (and logged) when Ranged or Magic is protected or no melee style can train an allowed skill.
+- Claims finished task rewards from Jon (members rewards too, on a members world with a members account), uses the Lamp of the Gatherer on your lowest chosen gathering skill, claims the Combat path voucher rewards from the Varrock NPCs and banks them. It can log out when it's finished.
 - Sets the task it's working on as the in-game focus, like you would.
 - Remembers where each account got to, so it carries on when you turn it back on.
 - Works with either break handler: it finishes a fight or a conversation first, then lets the break start. If you get logged out and Auto Login is off, it logs back in with your Microbot profile.
@@ -28,6 +30,15 @@ I wrote this to set up a fresh free-to-play account for me. It works through the
 - **Skiller (gathering only)**: Fishing, Woodcutting and Mining only. Hitpoints and the combat skills stay untouched.
 - **Combat only**: just the combat tasks.
 - **Choose skills**: set a target for each skill in the Choose skills section, or Off to leave it alone.
+
+## Path variants
+It follows the path your account has: the standard Combat and Gatherer paths, or the Warrior, Wizard and Ranger A/B variants. The panel shows which variant it found.
+
+## Spending limit
+**Spending limit** is the most coins it may spend in total, in shops and on the Grand Exchange. The default is 0: it never spends coins, and supplies come only from tutors, kits, rewards and your bank. Raise it if you want it to buy things.
+
+## Debug recording
+**Debug recording** is off by default. Turn it on to write a JSONL session file and tagged log lines for troubleshooting.
 
 ## Task order
 - **Smart order**: picks the cheapest next step, for example a task whose reward another task needs.
@@ -47,11 +58,11 @@ After Mudfoot's Big Adventure, Captain Harlan hands out a shortbow and 40 bronze
 **Pick up arrows** collects your own arrows near each Ranged kill.
 
 ## Panel
-Shows the current task, progress, what it's doing, the next step and why, parked tasks and why, rewards waiting at Jon, the session time and the version. Right-click it to switch between full and compact.
+Shows the current task, progress, what it's doing, the next step and why, parked tasks and why, rewards waiting at Jon, the session time and the version. It also shows your path variant, rewards achieved versus claimed, the next reward and the supplies it has. Right-click it to switch between full and compact.
 
 ## Safety rules
 - Never goes into the Wilderness. Unsafe routes are refused, and if it ever ends up there it walks out and stops.
-- Never uses the Grand Exchange, never trades with other players, and closes trade windows.
+- Never spends more than the Spending limit (0 by default), never trades with other players, and closes trade windows.
 - Skills you leave out never get XP. If one ever does, it stops and tells you which.
 - With Hitpoints left out, auto-retaliate is turned off so a hit back can't give XP.
 - It starts every fight itself, in a safe style.
@@ -61,5 +72,4 @@ Shows the current task, progress, what it's doing, the next step and why, parked
 - Never picks a dialogue option it doesn't recognise.
 
 ## Known limits
-- Warrior, Wizard and Ranger path accounts aren't supported yet; those tasks are parked.
-- Free-to-play worlds only. It stops on a members world unless Quest only is on, so members rewards stay with Jon.
+- A free account only works on free worlds; members rewards wait until a members account is on a members world.

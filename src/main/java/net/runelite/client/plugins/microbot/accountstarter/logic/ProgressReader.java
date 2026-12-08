@@ -6,7 +6,6 @@ import net.runelite.client.plugins.microbot.accountstarter.model.ApTask;
 import net.runelite.client.plugins.microbot.accountstarter.model.TaskState;
 import net.runelite.client.plugins.microbot.accountstarter.model.VoucherReward;
 
-import java.util.Arrays;
 import java.util.EnumMap;
 import java.util.EnumSet;
 import java.util.Map;
@@ -31,10 +30,23 @@ public final class ProgressReader {
                 vouchers.add(v);
             }
         }
+        Set<ApPath> alt = EnumSet.noneOf(ApPath.class);
+        for (ApPath p : ApPath.values()) {
+            if (p.alternative() && varbit.applyAsInt(p.selectorVarbit()) != 0) alt.add(p);
+        }
+        Set<ApTask> membersTasks = EnumSet.noneOf(ApTask.class);
+        for (ApTask t : ApTask.values()) {
+            if (varbit.applyAsInt(t.p2pVarbit()) != 0) membersTasks.add(t);
+        }
+        Set<ApPath> membersPaths = EnumSet.noneOf(ApPath.class);
+        for (ApPath p : ApPath.values()) {
+            if (varbit.applyAsInt(p.p2pVarbit()) != 0) membersPaths.add(p);
+        }
         return new Progress(tasks, paths, vouchers,
                 varbit.applyAsInt(ApTask.PARTICIPATING) != 0,
-                Arrays.stream(ApTask.ALT_PATH_SELECTORS).anyMatch(id -> varbit.applyAsInt(id) != 0),
-                varbit.applyAsInt(VarbitID.IRONMAN) != 0);
+                alt,
+                varbit.applyAsInt(VarbitID.IRONMAN) != 0,
+                membersTasks, membersPaths);
     }
 
     private static TaskState state(IntUnaryOperator varbit, int done, int f2p) {

@@ -62,6 +62,28 @@ class AccountPersonalityTest {
     }
 
     @Test
+    void corruptSeedFileKeepsTheRealKeyWithAStableSeed() throws Exception {
+        AccountPersonality first = AccountPersonality.load(dir, 1L);
+        Files.writeString(dir.resolve("personality").resolve(first.key() + ".json"), "{garbage");
+        AccountPersonality a = AccountPersonality.load(dir, 1L);
+        assertFalse(a.persistent());
+        assertEquals(first.key(), a.key());
+        Files.writeString(dir.resolve("personality").resolve(first.key() + ".json"), "{garbage");
+        assertEquals(a.seedFor("x"), AccountPersonality.load(dir, 1L).seedFor("x"));
+    }
+
+    @Test
+    void lockFallbackPublishesOnceAndNeverOverwrites() throws Exception {
+        Path file = dir.resolve("salt");
+        Path one = Files.writeString(dir.resolve("one.tmp"), "first");
+        Path two = Files.writeString(dir.resolve("two.tmp"), "second");
+        assertTrue(AccountPersonality.moveUnderLock(dir, "salt", one, file));
+        assertFalse(AccountPersonality.moveUnderLock(dir, "salt", two, file));
+        assertEquals("first", Files.readString(file));
+        assertTrue(Files.exists(dir.resolve(".salt.lock")));
+    }
+
+    @Test
     void blankSaltIsNotAccepted() throws Exception {
         Files.writeString(dir.resolve("salt"), "  \n");
         assertFalse(AccountPersonality.load(dir, 1L).persistent());

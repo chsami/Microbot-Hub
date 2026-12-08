@@ -18,7 +18,7 @@ public final class GearPlan {
     public static final int STAFF = 1379;
     /** Fires only TRAINING_ARROWS. */
     public static final int TRAINING_BOW = 9705, TRAINING_ARROWS = 9706;
-    static final int BRONZE_ARROWS = 882, IRON_ARROWS = 884;
+    public static final int BRONZE_ARROWS = 882, IRON_ARROWS = 884;
     public static final int QUEST_CASTS = 50;
     /** {staff, rune it stands in for (0 none), Attack and Magic to wield}, staffs that save most first. */
     static final int[][] KIT_STAFFS = {
@@ -224,6 +224,11 @@ public final class GearPlan {
 
     public static int casts(Rs2CombatSpells spell, int xpNeeded) {
         return Math.max(MIN_CASTS, (int) Math.ceil(xpNeeded / baseXp(spell) - 1e-9));
+    }
+
+    /** Casts still needed counting splashes only (base XP): an upper bound, no MIN_CASTS floor. */
+    public static int castsLeft(Rs2CombatSpells spell, int xpNeeded) {
+        return xpNeeded <= 0 ? 0 : (int) Math.ceil(xpNeeded / baseXp(spell) - 1e-9);
     }
 
     /** Strike damage follows the Magic level, not the spell: max 2/4/6/8 from 1/5/9/13. */

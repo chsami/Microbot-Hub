@@ -17,6 +17,7 @@ import net.runelite.client.plugins.microbot.accountstarter.logic.ApPace;
 import net.runelite.client.plugins.microbot.accountstarter.logic.FocusPlan;
 import net.runelite.client.plugins.microbot.accountstarter.model.ApTask;
 import net.runelite.client.plugins.microbot.util.Global;
+import net.runelite.client.plugins.microbot.util.bank.Rs2Bank;
 import net.runelite.client.plugins.microbot.util.keyboard.Rs2Keyboard;
 import net.runelite.client.plugins.microbot.util.tabs.Rs2Tab;
 import net.runelite.client.plugins.microbot.util.widget.Rs2Widget;
@@ -51,6 +52,8 @@ public final class FocusActivity implements Activity {
     public Outcome tick(AccountSnapshot s) {
         if (!cleared) {
             Dialogs.close();
+            // Jon's claim leaves the bank open for the next kit; the quest panel needs it shut
+            if (Rs2Bank.isOpen()) Rs2Bank.closeBank();
             cleared = true;
         }
         if (!needed()) {

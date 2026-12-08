@@ -54,7 +54,7 @@ class GearPlanTest {
                 .bank(Map.of(1381, 1, 1385, 1, 556, 400, 558, 400)).build();
         assertEquals(Rs2CombatSpells.EARTH_STRIKE, GearPlan.bestStrike(10, GearPlan.ownedMap(s)));
         assertEquals(1385, GearPlan.bestWeapon(Skill.MAGIC, s).getAsInt());
-        assertEquals(Map.of(556, 225, 558, 225), runeNeeds(s));
+        assertEquals(Map.of(556, 350, 558, 350), runeNeeds(s));
     }
 
     @Test
@@ -63,7 +63,7 @@ class GearPlanTest {
                 .bank(Map.of(1381, 1, 1385, 1, 557, 700, 558, 400)).build();
         assertEquals(Rs2CombatSpells.EARTH_STRIKE, GearPlan.bestStrike(10, GearPlan.ownedMap(s)));
         assertEquals(1381, GearPlan.bestWeapon(Skill.MAGIC, s).getAsInt());
-        assertEquals(Map.of(557, 450, 558, 225), runeNeeds(s));
+        assertEquals(Map.of(557, 700, 558, 350), runeNeeds(s));
     }
 
     @Test
@@ -72,7 +72,7 @@ class GearPlanTest {
                 .bank(Map.of(1381, 1, 1385, 1, 558, 250)).build();
         assertEquals(Rs2CombatSpells.WIND_STRIKE, GearPlan.bestStrike(10, GearPlan.ownedMap(s)));
         assertEquals(1381, GearPlan.bestWeapon(Skill.MAGIC, s).getAsInt());
-        assertEquals(Map.of(558, 308), runeNeeds(s));
+        assertEquals(Map.of(558, 603), runeNeeds(s));
     }
 
     @Test
@@ -80,7 +80,10 @@ class GearPlanTest {
         AccountSnapshot s = AccountSnapshot.builder().levels(Map.of(Skill.MAGIC, 1)).build();
         Map<Integer, Integer> out = new HashMap<>();
         for (Need n : Needs.forTask(ApTask.MAGIC_5, s)) if (n.getLabel().equals("runes")) out.put(n.getBuyItemId(), n.getQuantity());
-        assertEquals(Map.of(556, 57, 558, 57), out);
+        assertEquals(Map.of(556, 71, 558, 71), out); // worst case: every cast splashes
+        assertEquals(71, GearPlan.castsLeft(Rs2CombatSpells.WIND_STRIKE, 388));
+        assertEquals(0, GearPlan.castsLeft(Rs2CombatSpells.WIND_STRIKE, 0));
+        assertEquals(1, GearPlan.castsLeft(Rs2CombatSpells.WIND_STRIKE, 5));
         assertEquals(57, GearPlan.casts(Rs2CombatSpells.WIND_STRIKE, 1, 388));
         assertEquals(71, GearPlan.casts(Rs2CombatSpells.WIND_STRIKE, 388));
         assertEquals(GearPlan.MIN_CASTS, GearPlan.casts(Rs2CombatSpells.FIRE_STRIKE, 20));

@@ -1,6 +1,9 @@
 package net.runelite.client.plugins.microbot.accountstarter.logic;
 
+import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.Collections;
+import java.util.Comparator;
 import java.util.EnumMap;
 import java.util.List;
 import java.util.Locale;
@@ -11,8 +14,10 @@ import lombok.Builder;
 import lombok.Value;
 import net.runelite.api.Experience;
 import net.runelite.api.Skill;
+import net.runelite.client.plugins.microbot.accountstarter.model.ApPath;
 import net.runelite.client.plugins.microbot.accountstarter.model.ApTask;
 import net.runelite.client.plugins.microbot.accountstarter.model.TaskState;
+import net.runelite.client.plugins.microbot.accountstarter.model.VoucherReward;
 
 public final class PanelModel {
     private static final int MAX_PARKED_ROWS = 3;
@@ -44,6 +49,7 @@ public final class PanelModel {
         XpSample sample;
         long nowMs;
         long sessionMs;
+        String phase;
     }
 
     @Value
@@ -62,11 +68,18 @@ public final class PanelModel {
         int moreParked;
         String footer;
         String compact;
+        String variant;
+        String phase;
+        /** "a achieved \u00b7 c claimed of n", null without progress. */
+        String counts;
+        String next;
+        String supplies;
     }
 
-    public static View from(AccountSnapshot s, Choices c, Decision current, Map<ApTask, String> parked, Live live) {
+    public static View from(AccountSnapshot s, Choices choices, Decision current, Map<ApTask, String> parked, Live live) {
         ApTask task = current == null ? null : current.getTask();
         Progress p = s == null ? null : s.getProgress();
+        Choices c = p == null ? choices : choices.withAlternatives(p);
         int chosen = c.getChosen().size();
         long done = p == null ? 0 : c.getChosen().stream().filter(t -> p.of(t) != TaskState.NOT_DONE).count();
 
@@ -87,6 +100,11 @@ public final class PanelModel {
                 .status(status)
                 .parked(Collections.unmodifiableList(shown))
                 .moreParked(left.size() - shown.size())
+                .variant(variant(c))
+                .phase(live.getPhase())
+                .counts(counts(c, p))
+                .next(next(task, s))
+                .supplies(supplies(s))
                 .footer(footer(task == null ? null : done + " of " + chosen + " tasks", p));
         String head = doing;
         String tail = "";
@@ -115,6 +133,49 @@ public final class PanelModel {
         }
         if (status != Status.RECOVERING && !allParked.isEmpty()) tail += " · " + allParked.size() + " parked";
         return v.compact(head + tail).build();
+    }
+
+    static String variant(Choices c) {
+        String v = c.getChosen().stream().map(ApTask::path).distinct()
+                .sorted(Comparator.comparing((ApPath x) -> x == ApPath.GATHERER).thenComparing(Comparator.naturalOrder()))
+                .map(x -> x.name().charAt(0) + x.name().substring(1).toLowerCase(Locale.ENGLISH))
+                .collect(Collectors.joining(" + "));
+        return v.isEmpty() ? null : v;
+    }
+
+    static String counts(Choices c, Progress p) {
+        if (p == null || c.getChosen().isEmpty()) return null;
+        long achieved = c.getChosen().stream().filter(t -> p.of(t) != TaskState.NOT_DONE).count();
+        long claimed = c.getChosen().stream().filter(t -> p.of(t) == TaskState.CLAIMED).count();
+        return achieved + " achieved \u00b7 " + claimed + " claimed of " + c.getChosen().size();
+    }
+
+    static String next(ApTask task, AccountSnapshot s) {
+        if (task != null) return name(task) + " -> reward at Jon";
+        Progress p = s == null ? null : s.getProgress();
+        // the Planner's rule: the voucher is only still to redeem while it is held (or the bank is unchecked)
+        if (p == null || !ObjectiveState.voucherPending(p) || (s.owned(ApTask.VOUCHER_ID) <= 0 && s.isBankKnown())) return null;
+        return Arrays.stream(VoucherReward.values()).filter(v -> !p.getVoucherClaimed().contains(v)).findFirst()
+                .map(v -> "voucher: " + v.npcName()).orElse(null);
+    }
+
+    /** Food eaten, arrows and strike casts the carried runes pay for (a worn staff stands in for its rune). */
+    static String supplies(AccountSnapshot s) {
+        if (s == null) return null;
+        List<String> out = new ArrayList<>();
+        int food = Needs.edible(s);
+        if (food > 0) out.add("food " + food);
+        int arrows = s.carried(GearPlan.BRONZE_ARROWS) + s.carried(GearPlan.IRON_ARROWS) + s.carried(GearPlan.TRAINING_ARROWS);
+        if (arrows > 0) out.add("arrows " + arrows);
+        int casts = Integer.MAX_VALUE;
+        for (Map.Entry<Integer, Integer> e : GearPlan.cost(GearPlan.magic(s.getLevels().getOrDefault(Skill.MAGIC, 1),
+                GearPlan.ownedMap(s), 0).getSpell()).entrySet()) {
+            int staff = GearPlan.staffFor(e.getKey());
+            if (staff != 0 && s.getEquipment().containsKey(staff)) continue;
+            casts = Math.min(casts, s.carried(e.getKey()) / e.getValue());
+        }
+        if (casts > 0 && casts != Integer.MAX_VALUE) out.add("casts " + casts);
+        return out.isEmpty() ? null : String.join(" \u00b7 ", out);
     }
 
     static Status status(Decision current, Live live, boolean nothingParked) {

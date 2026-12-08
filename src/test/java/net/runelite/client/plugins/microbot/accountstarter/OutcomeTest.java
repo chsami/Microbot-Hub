@@ -17,5 +17,7 @@ class OutcomeTest {
         assertEquals("c", Outcome.parked("c").getReason());
         assertEquals(Outcome.Kind.FAILED, Outcome.failed("d").getKind());
         assertEquals("d", Outcome.failed("d").getReason());
+        assertEquals(Outcome.Kind.UNAVAILABLE, Outcome.unavailable("e").getKind());
+        assertEquals("e", Outcome.unavailable("e").getReason());
     }
 }

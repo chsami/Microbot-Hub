@@ -1,5 +1,6 @@
 package net.runelite.client.plugins.microbot.accountstarter.run;
 
+import java.util.Arrays;
 import java.util.Collections;
 import java.util.EnumMap;
 import java.util.HashMap;
@@ -16,9 +17,12 @@ import net.runelite.api.Skill;
 import net.runelite.api.coords.WorldPoint;
 import net.runelite.api.gameval.InventoryID;
 import net.runelite.api.gameval.ItemID;
+import net.runelite.api.gameval.VarbitID;
+import net.runelite.api.gameval.VarPlayerID;
 import net.runelite.client.game.ItemManager;
 import net.runelite.client.plugins.microbot.Microbot;
 import net.runelite.client.plugins.microbot.accountstarter.logic.AccountSnapshot;
+import net.runelite.client.plugins.microbot.accountstarter.logic.FocusPlan;
 import net.runelite.client.plugins.microbot.accountstarter.logic.HarlanClaim;
 import net.runelite.client.plugins.microbot.accountstarter.logic.Progress;
 import net.runelite.client.plugins.microbot.accountstarter.logic.ProgressReader;
@@ -28,6 +32,7 @@ import net.runelite.client.plugins.microbot.accountstarter.model.ApTask;
 import net.runelite.client.plugins.microbot.accountstarter.model.TaskState;
 import net.runelite.client.plugins.microbot.util.bank.Rs2Bank;
 import net.runelite.client.plugins.microbot.util.inventory.Rs2ItemModel;
+import net.runelite.client.plugins.microbot.util.security.LoginManager;
 
 /** Item ids are canonical (unnoted). */
 public final class SnapshotReader {
@@ -48,12 +53,14 @@ public final class SnapshotReader {
     }
 
     public AccountSnapshot read(boolean bankKnown) {
+        // WorldService.getWorlds() can block on the first fetch: never on the client thread
+        boolean membersWorld = LoginManager.isMemberWorld(Microbot.getClient().getWorld());
         return Microbot.getClientThread().invoke(() -> {
-            return readNow(Microbot.getClient(), bankKnown);
+            return readNow(Microbot.getClient(), bankKnown, membersWorld);
         });
     }
 
-    private AccountSnapshot readNow(Client client, boolean bankKnown) {
+    private AccountSnapshot readNow(Client client, boolean bankKnown, boolean membersWorld) {
         Player me = client.getLocalPlayer();
         boolean loggedIn = client.getGameState() == GameState.LOGGED_IN && me != null;
         Map<Skill, Integer> levels = new EnumMap<>(Skill.class);
@@ -89,9 +96,9 @@ public final class SnapshotReader {
         }
         int total = levels.values().stream().mapToInt(Integer::intValue).sum();
         boolean kit = state.isStarterKitClaimed()
-                || owned(ApTask.STARTER_KIT_ID, inv, worn, bank)
+                || kitOwned(inv, worn, bank)
                 || KIT_ONLY.stream().anyMatch(id -> owned(id, inv, worn, bank))
-                || ApTask.of(ApPath.COMBAT).stream().anyMatch(t -> progress.of(t) != TaskState.NOT_DONE);
+                || Arrays.stream(ApTask.values()).filter(t -> t.path() != ApPath.GATHERER).anyMatch(t -> progress.of(t) != TaskState.NOT_DONE);
         return AccountSnapshot.builder()
                 .loggedIn(loggedIn)
                 .levels(Collections.unmodifiableMap(levels))
@@ -104,6 +111,11 @@ public final class SnapshotReader {
                 .freeSlots(28 - used)
                 .coins(inv.getOrDefault(ItemID.COINS, 0) + bank.getOrDefault(ItemID.COINS, 0))
                 .progress(progress)
+                .gameFocus(FocusPlan.focused(client.getVarbitValue(VarbitID.ADVENTUREPATH_PATH_IN_FOCUS),
+                        client.getVarbitValue(VarbitID.ADVENTUREPATH_COMBAT_TASK_FOCUS),
+                        client.getVarbitValue(VarbitID.ADVENTUREPATH_GATHERER_TASK_FOCUS)))
+                .members(client.getVarpValue(VarPlayerID.ACCOUNT_CREDIT) > 0)
+                .membersWorld(membersWorld)
                 .location(me == null ? NOWHERE : me.getWorldLocation())
                 .starterKitClaimed(kit)
                 .mudfootToDo(!mudfootDone)
@@ -118,6 +130,10 @@ public final class SnapshotReader {
             if (i.getId() > 0 && i.getQuantity() > 0) m.merge(itemManager.canonicalize(i.getId()), i.getQuantity(), Integer::sum);
         }
         return m;
+    }
+
+    static boolean kitOwned(Map<Integer, Integer> inv, Map<Integer, Integer> worn, Map<Integer, Integer> bank) {
+        return ApTask.STARTER_KIT_IDS.stream().anyMatch(id -> owned(id, inv, worn, bank));
     }
 
     private static boolean owned(int id, Map<Integer, Integer> inv, Map<Integer, Integer> worn, Map<Integer, Integer> bank) {

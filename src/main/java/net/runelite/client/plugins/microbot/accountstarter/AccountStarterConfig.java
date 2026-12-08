@@ -45,9 +45,9 @@ public interface AccountStarterConfig extends Config {
     default PacingMode pacing() { return PacingMode.SMART; }
 
     @ConfigItem(keyName = "buryBones", name = "Bury bones",
-            description = "Bury bones from fights for Prayer; off keeps Prayer untouched.",
+            description = "Pick up and bury bones from fights for Prayer. Off by default: it leaves the bones and Prayer untouched.",
             section = SETUP_SECTION, position = 2)
-    default boolean buryBones() { return true; }
+    default boolean buryBones() { return false; }
 
     @ConfigItem(keyName = "cookFood", name = "Cook food",
             description = "Catch and cook food when combat needs it: on the Lumbridge kitchen range after Cook's Assistant, otherwise on a fire you light. Off keeps Cooking and Firemaking untouched.",
@@ -149,9 +149,9 @@ public interface AccountStarterConfig extends Config {
 
     @Range(min = 0)
     @ConfigItem(keyName = "coinBudget", name = "Spending limit",
-            description = "Most coins this account may spend in total; only used when buying is on.",
-            hidden = true, position = 2)
-    default int coinBudget() { return 5000; }
+            description = "Most coins the plugin may spend in total in shops. 0 = never spend coins; supplies then come only from tutors, kits, rewards and your bank.",
+            position = 0)
+    default int coinBudget() { return 0; }
 
     @Range(min = 0)
     @ConfigItem(keyName = "coinReserve", name = "Coins to keep",
@@ -171,10 +171,15 @@ public interface AccountStarterConfig extends Config {
             hidden = true, position = 1)
     default boolean useDeathsOffice() { return false; }
 
+    @ConfigItem(keyName = "liveTestRecording", name = "Debug recording",
+            description = "Write a JSONL session file and tagged log lines for troubleshooting.",
+            position = 1)
+    default boolean liveTestRecording() { return false; }
+
     @ConfigSection(
             name = "Overlay",
             description = "The in-game session panel.",
-            position = 2
+            position = 3
     )
     String OVERLAY_SECTION = "overlay";
     String COMPACT_PANEL_KEY = "compactPanel";

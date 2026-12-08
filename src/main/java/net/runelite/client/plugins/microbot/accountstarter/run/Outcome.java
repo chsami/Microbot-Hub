@@ -4,7 +4,7 @@ import lombok.Value;
 
 @Value
 public class Outcome {
-    public enum Kind { CONTINUE, NATURAL_POINT, DONE, PARKED, FAILED }
+    public enum Kind { CONTINUE, NATURAL_POINT, DONE, PARKED, FAILED, UNAVAILABLE }
 
     Kind kind;
     String reason;
@@ -16,4 +16,6 @@ public class Outcome {
     public static Outcome done(String reason) { return new Outcome(Kind.DONE, reason, false); }
     public static Outcome parked(String reason) { return new Outcome(Kind.PARKED, reason, false); }
     public static Outcome failed(String reason) { return new Outcome(Kind.FAILED, reason, false); }
+    /** Permanent for this run (a protected skill, a missing capability): never retried. */
+    public static Outcome unavailable(String reason) { return new Outcome(Kind.UNAVAILABLE, reason, false); }
 }

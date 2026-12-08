@@ -1,8 +1,16 @@
 package net.runelite.client.plugins.microbot.accountstarter.run;
 
+import java.util.Locale;
+import java.util.ArrayList;
+import net.runelite.client.plugins.microbot.accountstarter.logic.GearPlan;
+import net.runelite.client.plugins.microbot.util.equipment.Rs2Equipment;
+import net.runelite.api.Skill;
+import net.runelite.api.EquipmentInventorySlot;
 import java.util.List;
 import java.util.Random;
 import java.util.Set;
+import java.util.function.IntPredicate;
+import java.util.function.IntSupplier;
 import java.util.stream.Collectors;
 import lombok.extern.slf4j.Slf4j;
 import net.runelite.api.gameval.InterfaceID;
@@ -18,6 +26,7 @@ import net.runelite.client.plugins.microbot.accountstarter.logic.Decision;
 import net.runelite.client.plugins.microbot.accountstarter.logic.JonReply;
 import net.runelite.client.plugins.microbot.accountstarter.logic.ResumeState;
 import net.runelite.client.plugins.microbot.accountstarter.logic.RewardSpace;
+import net.runelite.client.plugins.microbot.accountstarter.logic.StepCheck;
 import net.runelite.client.plugins.microbot.accountstarter.model.ApTask;
 import net.runelite.client.plugins.microbot.util.Global;
 import net.runelite.client.plugins.microbot.util.bank.Rs2Bank;
@@ -37,6 +46,8 @@ public final class JonActivity implements Activity {
     private static final int MAX_FAILURES = 3;
     private static final int MAX_UNKNOWN = 2;
     private static final int MAX_SPACE_TRIPS = 2;
+    /** Each part claim gave something, so these are not failures; the bound only stops a loop that never ends. */
+    private static final int MAX_PART_CLAIMS = 10;
     private static final int MAX_DIALOGUE_STEPS = 20;
     // the kit opens into 12 items
     private static final int KIT_SLOTS = 12;
@@ -60,10 +71,20 @@ public final class JonActivity implements Activity {
     private int failures;
     private int unknowns;
     private int spaceTrips;
+    private int partClaims;
+    private boolean saidNoSpace;
+    /** Members world and membership at the first tick: only then does "members rewards left" mean claim again. */
+    private boolean membersClaim;
+    private final IntSupplier membersClaimedNow;
+    private int membersSeen;
+    private boolean membersGraced;
+    /** Jon did not hand over a members reward: the script stops asking for them this session. */
+    private boolean membersStalled;
 
     public JonActivity(Decision.Kind kind, List<ApTask> unclaimed, ResumeStore store, String accountKey,
                        ResumeState state, ApPace pace, Random random, AccountStarterConfig config, boolean burying,
-                       Set<Integer> usedLater) {
+                       Set<Integer> usedLater, IntSupplier membersClaimedNow) {
+        this.membersClaimedNow = membersClaimedNow;
         if (kind != Decision.Kind.STARTER_KIT && kind != Decision.Kind.CLAIM_AT_JON) {
             throw new IllegalArgumentException("JonActivity cannot run " + kind);
         }
@@ -89,6 +110,8 @@ public final class JonActivity implements Activity {
         if (!started) {
             started = true;
             rejoin = !s.getProgress().isParticipating();
+            membersClaim = s.isMembersWorld() && s.isMembers();
+            membersSeen = StepCheck.membersClaims(s);
             needBank = !rejoin && s.getFreeSlots() < slotsWanted(s);
         }
         if (rejoinAskedAt > 0) {
@@ -98,21 +121,26 @@ public final class JonActivity implements Activity {
             return bank(s);
         }
         if (claimed != null) {
-            return bankRewards();
+            return bankRewards(s);
         }
-        if (kit && Rs2Inventory.hasItem(ApTask.STARTER_KIT_ID)) {
-            return openKit();
+        if (kit && carriedKit(Rs2Inventory::hasItem) != 0) {
+            Outcome o = openKit();
+            if (o.getKind() == Outcome.Kind.DONE) {
+                state.setStarterKitClaimed(true);
+                store.save(accountKey, state);
+            }
+            return o;
         }
         if (!Rs2Walker.walkTo(ApTask.JON_TILE, 4)) {
             return fail("could not reach Adventurer Jon");
         }
-        Rs2NpcModel jon = Microbot.getRs2NpcCache().query().withId(ApTask.JON_NPC_ID).nearestOnClientThread();
+        Rs2NpcModel jon = Microbot.getRs2NpcCache().query().fromWorldView().withId(ApTask.JON_NPC_ID).nearestOnClientThread();
         if (jon == null) {
             return fail("Adventurer Jon not found");
         }
         Global.sleep((int) pace.reactionMs(random));
         // an opted-out account is only offered to rejoin through Talk-to
-        if (!jon.click(kit || rejoin ? "Talk-to" : "Claim")) {
+        if (!HumanClick.npc(jon, kit || rejoin ? "Talk-to" : "Claim")) {
             return fail("could not click Adventurer Jon");
         }
         if (!Global.sleepUntil(Rs2Dialogue::isInDialogue, 5000)) {
@@ -141,32 +169,48 @@ public final class JonActivity implements Activity {
 
     @Override
     public void abort() {
+        Rs2Walker.setTarget(null);
         BreakHandlerScript.setLockState(false);
     }
 
-    private Outcome settle(JonReply reply) {
+    Outcome settle(JonReply reply) {
         switch (reply) {
             case KIT_GIVEN:
             case KIT_ALREADY_CLAIMED:
                 state.setStarterKitClaimed(true);
                 store.save(accountKey, state);
                 return reply == JonReply.KIT_GIVEN ? openKit() : Outcome.done("starter kit already claimed");
-            case ALL_GIVEN:
             case ALL_GIVEN_MEMBERS_LEFT:
+                if (membersClaim && ++partClaims <= MAX_PART_CLAIMS && membersProgress(membersClaimedNow.getAsInt())) {
+                    return Outcome.cont();
+                }
+                membersStalled |= membersClaim;
+                // on a free world, past the bound, or with no members claim gained, it is as good as ALL_GIVEN
+            case ALL_GIVEN:
                 if (!rewardsCarried().isEmpty()) {
                     claimed = reply;
                     return Outcome.cont();
                 }
                 return Outcome.done("Jon: " + reply);
-            case NO_REWARDS:
             case MEMBERS_LEFT_ONLY:
+                membersStalled = true;
                 return Outcome.done("Jon: " + reply);
-            case NEED_SPACE_NOTHING_GIVEN:
+            case NO_REWARDS:
+                return Outcome.done("Jon: " + reply);
             case NEED_SPACE_PART_GIVEN:
+                // Jon handed over what fitted: bank it and claim again, so a claim never needs an empty bag
+                if (++partClaims > MAX_PART_CLAIMS) {
+                    return Outcome.parked(TOO_FULL);
+                }
+                needBank = true;
+                saidNoSpace = true;
+                return Outcome.cont();
+            case NEED_SPACE_NOTHING_GIVEN:
                 if (++spaceTrips > MAX_SPACE_TRIPS) {
                     return Outcome.parked(TOO_FULL);
                 }
                 needBank = true;
+                saidNoSpace = true;
                 return Outcome.cont();
             case NOT_PARTICIPATING:
                 if (!config.allowOptIn()) {
@@ -178,6 +222,21 @@ public final class JonActivity implements Activity {
             default:
                 return ++unknowns >= MAX_UNKNOWN ? Outcome.parked("Adventurer Jon's reply was not recognised") : Outcome.cont();
         }
+    }
+
+    /** Another claim only pays when the members-claimed count rose since the last reply; one reply of grace for a late varbit. */
+    boolean membersProgress(int now) {
+        if (now > membersSeen) {
+            membersSeen = now;
+            return true;
+        }
+        if (membersGraced) return false;
+        membersGraced = true;
+        return true;
+    }
+
+    public boolean isMembersStalled() {
+        return membersStalled;
     }
 
     private JonReply converse() {
@@ -229,38 +288,66 @@ public final class JonActivity implements Activity {
     }
 
     private Outcome bank(AccountSnapshot s) {
-        if (!Rs2Bank.walkToBankAndUseBank() || !Global.sleepUntil(Rs2Bank::isOpen, Kit.BANK_OPEN_MS)) {
-            return fail("could not open a bank");
+        if (!Kit.openBank()) {
+            return fail("the bank did not open");
         }
-        int want = Math.min(slotsWanted(s), 28);
-        // live slot ids, so noted items deposit too
-        List<Integer> ids = Rs2Inventory.items().filter(Kit.depositable(Set.of(), burying)).map(Rs2ItemModel::getId)
-                .distinct().collect(Collectors.toList());
-        for (int id : ids) {
-            if (Rs2Inventory.emptySlotCount() >= want) {
-                break;
+        int want = RewardSpace.bankTarget(slotsWanted(s), Rs2Inventory.emptySlotCount(), saidNoSpace, heldForGood());
+        Global.sleep((int) pace.reactionMs(random));
+        // a player clears the bag in one go, not exactly the slots needed; held items (lamps, kits) stay
+        if (heldForGood() == 0) {
+            Rs2Bank.depositAll();
+        } else {
+            // live slot ids, so noted items deposit too
+            List<Integer> ids = Rs2Inventory.items().filter(Kit.depositable(Set.of(), burying)).map(Rs2ItemModel::getId)
+                    .distinct().collect(Collectors.toList());
+            for (int id : ids) {
+                Global.sleep((int) pace.reactionMs(random));
+                Rs2Bank.depositAll(id);
+                Global.sleepUntil(() -> !Rs2Inventory.hasItem(id), 2000);
             }
-            Global.sleep((int) pace.reactionMs(random));
-            Rs2Bank.depositAll(id);
-            Global.sleepUntil(() -> !Rs2Inventory.hasItem(id), 2000);
         }
         needBank = Rs2Inventory.emptySlotCount() < want;
         Rs2Bank.closeBank();
         return needBank ? fail("could not free inventory space") : Outcome.cont();
     }
 
-    private Outcome bankRewards() {
-        if (!Rs2Bank.walkToBankAndUseBank() || !Global.sleepUntil(Rs2Bank::isOpen, Kit.BANK_OPEN_MS)) {
-            return fail("could not open a bank");
+    private Outcome bankRewards(AccountSnapshot s) {
+        if (!Kit.openBank()) {
+            return fail("the bank did not open");
         }
+        wearUpgrades(s);
         for (int id : rewardsCarried()) {
             Global.sleep((int) pace.reactionMs(random));
             Rs2Bank.depositAll(id);
             Global.sleepUntil(() -> !Rs2Inventory.hasItem(id), 2000);
         }
         boolean left = !rewardsCarried().isEmpty();
-        Rs2Bank.closeBank();
+        // the next task's kit sorts at this same open bank; a lamp, voucher or kit in the bag is used next, so close for it
+        if (left || usedNext()) Rs2Bank.closeBank();
         return left ? fail("could not bank the rewards") : Outcome.done("Jon: " + claimed + ", rewards banked");
+    }
+
+    /**
+     * A claimed reward that beats what is worn for the style in use goes on at this open bank, as a player would wear
+     * a new sword or chainbody (live 2026-12-08: mithril was banked while the quest was fought in bronze). What it
+     * replaces is banked with the rewards below.
+     */
+    private void wearUpgrades(AccountSnapshot s) {
+        Rs2ItemModel weapon = Rs2Equipment.get(EquipmentInventorySlot.WEAPON);
+        String name = weapon == null || weapon.getName() == null ? "" : weapon.getName().toLowerCase(Locale.ENGLISH);
+        Skill style = name.contains("staff") ? Skill.MAGIC : name.contains("bow") ? Skill.RANGED : Skill.ATTACK;
+        List<Integer> picks = new ArrayList<>(GearPlan.bestArmour(s, style));
+        GearPlan.bestWeapon(style, s).ifPresent(picks::add);
+        for (int id : picks) {
+            if (!Rs2Inventory.hasItem(id) || Rs2Equipment.isWearing(id)) continue;
+            Global.sleep((int) pace.reactionMs(random));
+            if (Rs2Bank.wearItem(id)) Global.sleepUntil(() -> Rs2Equipment.isWearing(id), 2000);
+        }
+    }
+
+    private static boolean usedNext() {
+        return Rs2Inventory.hasItem(ApTask.LAMP_ID) || Rs2Inventory.hasItem(ApTask.QUEST_LAMP_ID)
+                || Rs2Inventory.hasItem(ApTask.VOUCHER_ID) || carriedKit(Rs2Inventory::hasItem) != 0;
     }
 
     private List<Integer> rewardsCarried() {
@@ -270,21 +357,40 @@ public final class JonActivity implements Activity {
                 .map(Rs2ItemModel::getId).distinct().collect(Collectors.toList());
     }
 
+    /** The id of whichever starter kit is carried (the Combat kit or an alternative path's), 0 when none. */
+    static int carriedKit(IntPredicate has) {
+        return ApTask.STARTER_KIT_IDS.stream().mapToInt(Integer::intValue).filter(has).findFirst().orElse(0);
+    }
+
+    /** The Combat kit's option is "Search" (live 2026-12-08); "Open" is kept for any kit that still says it. */
+    private static String kitAction(int id) {
+        Rs2ItemModel kit = Rs2Inventory.get(id);
+        String[] actions = kit == null ? null : kit.getInventoryActions();
+        return actions != null && java.util.Arrays.asList(actions).contains("Open") ? "Open" : "Search";
+    }
+
     private Outcome openKit() {
         Global.sleep((int) pace.reactionMs(random));
-        if (!Rs2Inventory.interact(ApTask.STARTER_KIT_ID, "Open")
-                || !Global.sleepUntil(() -> !Rs2Inventory.hasItem(ApTask.STARTER_KIT_ID), 3000)) {
+        int id = carriedKit(Rs2Inventory::hasItem);
+        if (id == 0 || !Rs2Inventory.interact(id, kitAction(id))
+                || !Global.sleepUntil(() -> !Rs2Inventory.hasItem(id), 3000)) {
             return fail("could not open the starter kit");
         }
         return Outcome.done("starter kit opened");
     }
 
+    /** Slots to free: items that can never be banked (bones being buried, vouchers, lamps, kits) stay in the bag. */
     private int slotsWanted(AccountSnapshot s) {
-        return kit ? KIT_SLOTS : RewardSpace.slotsNeeded(unclaimed, s.getInventory());
+        return RewardSpace.freeTarget(kit ? KIT_SLOTS
+                : RewardSpace.slotsNeeded(unclaimed, s.getInventory(), s.getProgress().getPaths(), RewardSpace.membersPending(s)), heldForGood());
+    }
+
+    private int heldForGood() {
+        return (int) Rs2Inventory.items().filter(Kit.depositable(Set.of(), burying).negate()).count();
     }
 
     private Outcome fail(String reason) {
-        log.info("Account Starter: Jon: {}", reason);
+        log.info("Account Starter: claim at Jon: {}", reason);
         return ++failures >= MAX_FAILURES ? Outcome.parked(reason) : Outcome.cont();
     }
 

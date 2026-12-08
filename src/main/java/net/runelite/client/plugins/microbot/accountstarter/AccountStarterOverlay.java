@@ -72,6 +72,7 @@ public class AccountStarterOverlay extends Overlay {
                 .sample(script.getXpSample())
                 .nowMs(now)
                 .sessionMs(now - script.getSessionStartMs())
+                .phase(script.getPhase())
                 .build();
         PanelModel.View v = PanelModel.from(script.getLastSnapshot(), script.choices(), script.getCurrentDecision(),
                 script.getParked(), live);
@@ -139,6 +140,9 @@ public class AccountStarterOverlay extends Overlay {
         int footerBase = bottom + 4 + fs.getAscent();
         bottom = footerBase + fs.getDescent();
         int rowH = fs.getHeight() + 1;
+        String[] extra = extraRows(v);
+        int extraBase = bottom + 2 + fs.getAscent();
+        if (extra.length > 0) bottom = extraBase + (extra.length - 1) * rowH + fs.getDescent();
         int rows = v.getParked().size();
         int div2 = bottom + 5;
         int noticeBase = div2 + 5 + fs.getAscent();
@@ -182,6 +186,8 @@ public class AccountStarterOverlay extends Overlay {
         if (v.getFooter() != null) text(g, fit(fs, v.getFooter(), right - left - versionW - 8), left, footerBase, MUTED);
         text(g, VERSION, right - versionW, footerBase, MUTED);
 
+        for (int i = 0; i < extra.length; i++) text(g, fit(fs, extra[i], right - left), left, extraBase + i * rowH, MUTED);
+
         if (rows > 0) {
             hairline(g, left, right, div2);
             String more = v.getMoreParked() > 0 ? "+" + v.getMoreParked() : "";
@@ -196,6 +202,14 @@ public class AccountStarterOverlay extends Overlay {
         }
         if (history != null) text(g, fit(fs, history, right - left), left, historyBase, MUTED);
         return new Dimension(w, h);
+    }
+
+    /** Muted rows under the footer: path variant and phase, counts, next objective, supplies; empty ones are left out. */
+    private static String[] extraRows(PanelModel.View v) {
+        String head = v.getVariant() == null ? v.getPhase()
+                : v.getPhase() == null ? v.getVariant() : v.getVariant() + " \u00b7 " + v.getPhase();
+        return java.util.stream.Stream.of(head, v.getCounts(), v.getNext() == null ? null : "Next: " + v.getNext(),
+                v.getSupplies()).filter(java.util.Objects::nonNull).toArray(String[]::new);
     }
 
     private static String[] wrap(FontMetrics fm, String text, int width) {

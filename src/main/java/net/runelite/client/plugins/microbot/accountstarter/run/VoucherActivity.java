@@ -25,6 +25,7 @@ import net.runelite.client.plugins.microbot.util.bank.Rs2Bank;
 import net.runelite.client.plugins.microbot.util.dialogues.Rs2Dialogue;
 import net.runelite.client.plugins.microbot.util.inventory.Rs2Inventory;
 import net.runelite.client.plugins.microbot.util.inventory.Rs2ItemModel;
+import net.runelite.client.plugins.microbot.util.walker.Rs2Walker;
 
 /** Talking to the NPC with the voucher is enough: the reward's varbit is set during the opening lines. */
 @Slf4j
@@ -69,12 +70,12 @@ public final class VoucherActivity implements Activity {
         if (tile == null || !Detour.walkTo(tile, 4)) {
             return fail("could not reach " + reward.npcName());
         }
-        Rs2NpcModel npc = Microbot.getRs2NpcCache().query().withName(reward.npcName()).nearestOnClientThread();
+        Rs2NpcModel npc = Microbot.getRs2NpcCache().query().fromWorldView().withName(reward.npcName()).nearestOnClientThread();
         if (npc == null) {
             return fail(reward.npcName() + " not found");
         }
         Global.sleep((int) pace.reactionMs(random));
-        if (!npc.click("Talk-to") || !Global.sleepUntil(Rs2Dialogue::isInDialogue, 5000)) {
+        if (!HumanClick.npc(npc, "Talk-to") || !Global.sleepUntil(Rs2Dialogue::isInDialogue, 5000)) {
             return fail(reward.npcName() + " did not answer");
         }
         BreakHandlerScript.setLockState(true);
@@ -92,6 +93,7 @@ public final class VoucherActivity implements Activity {
 
     @Override
     public void abort() {
+        Rs2Walker.setTarget(null);
         BreakHandlerScript.setLockState(false);
     }
 
@@ -130,7 +132,7 @@ public final class VoucherActivity implements Activity {
     }
 
     private Outcome bank() {
-        if (!Rs2Bank.walkToBankAndUseBank() || !Global.sleepUntil(Rs2Bank::isOpen, Kit.BANK_OPEN_MS)) {
+        if (!Kit.openBank()) {
             return fail("could not open a bank");
         }
         Predicate<Rs2ItemModel> unwanted = Kit.depositable(Set.of(), burying);
@@ -157,7 +159,7 @@ public final class VoucherActivity implements Activity {
         // the Apothecary pays his potions noted
         Predicate<Rs2ItemModel> rewards = i -> isReward(i.isNoted() ? i.getUnNotedId() : i.getId());
         if (Rs2Inventory.items().noneMatch(rewards)) return Outcome.done(claimedText + ", rewards banked");
-        if (Rs2Bank.walkToBankAndUseBank() && Global.sleepUntil(Rs2Bank::isOpen, Kit.BANK_OPEN_MS)) {
+        if (Kit.openBank()) {
             Global.sleep((int) pace.reactionMs(random));
             Rs2Bank.depositAll(rewards);
             Global.sleepUntil(() -> Rs2Inventory.items().noneMatch(rewards), 3000);

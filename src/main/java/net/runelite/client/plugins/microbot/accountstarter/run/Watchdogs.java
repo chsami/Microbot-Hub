@@ -169,8 +169,13 @@ public final class Watchdogs {
         if (Rs2Death.hasDeathToHandle()) return Optional.of(recoverDeath());
         Optional<Outcome> st = checkStuck(s, activity);
         if (st.isPresent()) return st;
-        if (!config.questOnly() && membersWorld()) return Optional.of(stopWith("F2P worlds only (world " + Microbot.getClient().getWorld() + ", " + Microbot.getClient().getWorldType() + ")"));
+        if (!membersWorldAllowed(config.questOnly(), membersWorld(), s.isMembers())) return Optional.of(stopWith("members world " + Microbot.getClient().getWorld() + " needs a members account; log in to a free world"));
         return Optional.empty();
+    }
+
+    /** A members world is fine for a members account, or for Quest only (which never touches Adventure Paths rewards). */
+    static boolean membersWorldAllowed(boolean questOnly, boolean membersWorld, boolean member) {
+        return !membersWorld || questOnly || member;
     }
 
     private static boolean tradeVisible() {

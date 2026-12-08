@@ -57,7 +57,14 @@ class SpotsTest {
 
     @Test
     void onlyChickensGoblinsAndCowsServeEveryCombatTask() {
-        for (ApTask t : ApTask.of(ApPath.COMBAT)) assertEquals(SAFE_THREE, names(Spots.forTask(t)), t.name());
+        // chickens for the level-5 tier, goblins or cows above it
+        Set<String> seen = new java.util.HashSet<>();
+        for (ApTask t : ApTask.of(ApPath.COMBAT)) {
+            Set<String> got = names(Spots.forTask(t));
+            assertEquals(t.target() <= 5 ? Set.of("Lumbridge chickens") : Set.of("Lumbridge goblins", "Lumbridge cows"), got, t.name());
+            seen.addAll(got);
+        }
+        assertEquals(SAFE_THREE, seen);
     }
 
     @Test
@@ -72,14 +79,15 @@ class SpotsTest {
     @Test
     void theLiveAccountTrainsStrengthOnlyOnWeakTargets() {
         Map<Skill, Integer> live = levels(2, 9, 1, 11);
-        assertEquals(SAFE_THREE, names(Spots.usable(ApTask.STRENGTH_10, live, false, 0)));
+        Set<String> pastChickens = Set.of("Lumbridge goblins", "Lumbridge cows");
+        assertEquals(pastChickens, names(Spots.usable(ApTask.STRENGTH_10, live, false, 0)));
         Map<Skill, Integer> strong = levels(15, 15, 10, 18);
-        assertEquals(SAFE_THREE, names(Spots.usable(ApTask.STRENGTH_20, strong, false, 5)));
+        assertEquals(pastChickens, names(Spots.usable(ApTask.STRENGTH_20, strong, false, 5)));
     }
 
     @Test
     void safetyRuleChecksLevelMaxHitAndAttack() {
-        Spot goblins = Spots.forTask(ApTask.ATTACK_5).stream().filter(s -> s.getName().equals("Lumbridge goblins")).findFirst().get();
+        Spot goblins = Spots.forTask(ApTask.ATTACK_10).stream().filter(s -> s.getName().equals("Lumbridge goblins")).findFirst().get();
         Spot lvl10 = new Spot("x", goblins.getCenter(), 4, Set.of("x"), 1, 99, false, 10, 2);
         assertTrue(Spots.safe(goblins, Skill.ATTACK, 3, 10, 1, 0));
         assertFalse(Spots.safe(lvl10, Skill.STRENGTH, 6, 11, 2, 5));
@@ -142,7 +150,9 @@ class SpotsTest {
     @Test
     void everyBandHasTwoSpots() {
         for (ApTask t : ApTask.values()) {
-            assertTrue(Spots.forTask(t).size() >= 2, t.name());
+            // the chicken band has one pen; a busy pen falls back to the other combat spots (CombatActivity)
+            boolean chickenBand = t.path() != ApPath.GATHERER && t.target() <= 5;
+            assertTrue(Spots.forTask(t).size() >= (chickenBand ? 1 : 2), t.name());
         }
     }
 
@@ -164,5 +174,29 @@ class SpotsTest {
                 assertFalse(spot.getName().toLowerCase().contains("west swamp mine"), spot.getName());
             }
         });
+    }
+
+    @Test
+    void castleTreesWaitUntilTheMuggerStopsAttacking() {
+        java.util.Map<Skill, Integer> low = java.util.Map.of(Skill.WOODCUTTING, 1);
+        java.util.List<String> names = Spots.usable(ApTask.WOODCUTTING_5, low, false, 0).stream().map(Spot::getName)
+                .collect(java.util.stream.Collectors.toList());
+        assertFalse(names.contains("Lumbridge castle trees"));
+        assertTrue(names.contains("East Lumbridge trees"));
+        java.util.Map<Skill, Integer> strong = java.util.Map.of(Skill.WOODCUTTING, 1, Skill.ATTACK, 20, Skill.STRENGTH, 20,
+                Skill.DEFENCE, 20, Skill.HITPOINTS, 20);
+        assertTrue(Spots.usable(ApTask.WOODCUTTING_5, strong, false, 0).stream().anyMatch(sp -> sp.getName().equals("Lumbridge castle trees")));
+    }
+
+    @Test
+    void chickensUntilFiveThenGoblinsOrCows() {
+        List<String> low = Spots.usable(ApTask.ATTACK_5, Map.of(Skill.ATTACK, 1, Skill.HITPOINTS, 10), false, 0).stream()
+                .map(Spot::getName).collect(Collectors.toList());
+        assertEquals(List.of("Lumbridge chickens"), low);
+        List<String> high = Spots.usable(ApTask.ATTACK_10, Map.of(Skill.ATTACK, 5, Skill.HITPOINTS, 10), false, 0).stream()
+                .map(Spot::getName).collect(Collectors.toList());
+        assertFalse(high.contains("Lumbridge chickens"));
+        assertTrue(high.contains("Lumbridge cows"));
+        assertTrue(Spots.usable(ApTask.ATTACK_5, Map.of(Skill.ATTACK, 1, Skill.HITPOINTS, 10), false, 0, false).size() >= 2);
     }
 }

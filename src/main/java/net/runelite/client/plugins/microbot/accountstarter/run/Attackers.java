@@ -36,15 +36,21 @@ final class Attackers {
                 || !Collections.disjoint(protectedSkills, COMBAT)) return false;
         int max = Rs2Player.getRealSkillLevel(Skill.HITPOINTS);
         if (max <= 0 || Rs2Player.getBoostedSkillLevel(Skill.HITPOINTS) * 2 < max) return false;
-        if (Rs2Player.getInteracting() == attacker.getNpc()) return true;
+        if (engaged(attacker)) return true;
         Global.sleep((int) pace.reactionMs(random));
-        return attacker.click("Attack") && Global.sleepUntil(() -> Rs2Player.getInteracting() == attacker.getNpc(), 2400);
+        return HumanClick.npc(attacker, "Attack") && Global.sleepUntil(() -> engaged(attacker), 2400);
+    }
+
+    /** We are on this NPC. getInteracting() wraps an NPC in a new model each call, so match by index, never by ==. */
+    static boolean engaged(Rs2NpcModel npc) {
+        net.runelite.api.Actor a = Rs2Player.getInteracting();
+        return a instanceof Rs2NpcModel && ((Rs2NpcModel) a).getIndex() == npc.getIndex();
     }
 
     /** Attack-option NPCs only: random-event NPCs also face us, and walking away just drags them along. */
     static Rs2NpcModel onUs(int except) {
         Player me = Microbot.getClient().getLocalPlayer();
-        return Microbot.getRs2NpcCache().query()
+        return Microbot.getRs2NpcCache().query().fromWorldView()
                 .where(n -> n.getIndex() != except && n.getInteracting() == me && !n.isDead() && n.getHealthRatio() != 0
                         && attackable(n))
                 .nearestOnClientThread();
