@@ -50,6 +50,11 @@ public final class PanelModel {
         long nowMs;
         long sessionMs;
         String phase;
+        /** Recovery.lastRecovery; "-" or null when nothing is being retried. */
+        String recovery;
+        /** How the run ended; null while it runs. */
+        Completion completion;
+        String stopReason;
     }
 
     @Value
@@ -74,6 +79,17 @@ public final class PanelModel {
         String counts;
         String next;
         String supplies;
+        /** The objective the planner is on: a task, or the kind of step. */
+        String objective;
+        /** The next chosen task still to do after the current one. */
+        String upNext;
+        /** Chosen skills with their current level and the highest chosen target: "Attack 12/40 · Magic 5/20". */
+        String goals;
+        /** "c claimed · o outstanding", null without progress. */
+        String rewards;
+        String recovery;
+        /** "Finished: reason", null while the run goes on. */
+        String ending;
     }
 
     public static View from(AccountSnapshot s, Choices choices, Decision current, Map<ApTask, String> parked, Live live) {
@@ -105,6 +121,12 @@ public final class PanelModel {
                 .counts(counts(c, p))
                 .next(next(task, s))
                 .supplies(supplies(s))
+                .objective(objective(current))
+                .upNext(upNext(c, p, task))
+                .goals(goals(c, s))
+                .rewards(rewards(c, p))
+                .recovery(live.getRecovery() == null || "-".equals(live.getRecovery()) ? null : live.getRecovery())
+                .ending(ending(live))
                 .footer(footer(task == null ? null : done + " of " + chosen + " tasks", p));
         String head = doing;
         String tail = "";
@@ -148,6 +170,47 @@ public final class PanelModel {
         long achieved = c.getChosen().stream().filter(t -> p.of(t) != TaskState.NOT_DONE).count();
         long claimed = c.getChosen().stream().filter(t -> p.of(t) == TaskState.CLAIMED).count();
         return achieved + " achieved \u00b7 " + claimed + " claimed of " + c.getChosen().size();
+    }
+
+    static String objective(Decision d) {
+        if (d == null) return null;
+        if (d.getTask() != null) return name(d.getTask());
+        switch (d.getKind()) {
+            case CLAIM_AT_JON: return "Claim at Jon";
+            case STARTER_KIT: return "Starter kit";
+            case USE_LAMP: return "Use a lamp";
+            case REDEEM_VOUCHER: return "Redeem the voucher";
+            case DO_QUEST: return "Mudfoot's Big Adventure";
+            default: return null;
+        }
+    }
+
+    static String upNext(Choices c, Progress p, ApTask current) {
+        if (p == null) return null;
+        return c.getChosen().stream().filter(t -> t != current && p.of(t) == TaskState.NOT_DONE).findFirst()
+                .map(PanelModel::name).orElse(null);
+    }
+
+    static String goals(Choices c, AccountSnapshot s) {
+        if (s == null) return null;
+        Map<Skill, Integer> top = new EnumMap<>(Skill.class);
+        c.getChosen().stream().filter(t -> t.kind() == ApTask.Kind.LEVEL).forEach(t -> top.merge(t.skill(), t.target(), Math::max));
+        if (top.isEmpty()) return null;
+        return top.entrySet().stream()
+                .map(e -> skill(e.getKey()) + " " + s.getLevels().getOrDefault(e.getKey(), 1) + "/" + e.getValue())
+                .collect(Collectors.joining(" · "));
+    }
+
+    static String rewards(Choices c, Progress p) {
+        if (p == null || c.getChosen().isEmpty()) return null;
+        long claimed = c.getChosen().stream().filter(t -> p.of(t) == TaskState.CLAIMED).count();
+        return claimed + " claimed · " + (c.getChosen().size() - claimed) + " outstanding";
+    }
+
+    static String ending(Live live) {
+        if (live.getCompletion() == null) return null;
+        String why = live.getStopReason();
+        return live.getCompletion().label() + (why == null || why.isEmpty() ? "" : ": " + why);
     }
 
     static String next(ApTask task, AccountSnapshot s) {

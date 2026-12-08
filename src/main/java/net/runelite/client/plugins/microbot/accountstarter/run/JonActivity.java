@@ -135,6 +135,7 @@ public final class JonActivity implements Activity {
             return o;
         }
         if (!Rs2Walker.walkTo(ApTask.JON_TILE, 4)) {
+            Events.emit("walk", "target", "Adventurer Jon", "result", "failed");
             return fail("could not reach Adventurer Jon", true);
         }
         Rs2NpcModel jon = Microbot.getRs2NpcCache().query().fromWorldView().withId(ApTask.JON_NPC_ID).nearestOnClientThread();

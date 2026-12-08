@@ -359,4 +359,42 @@ class PanelModelTest {
         assertEquals("Wizard + Gatherer", view(AccountSnapshot.builder().loggedIn(true).progress(p).build(), EVERYTHING, null,
                 Collections.emptyMap()).getVariant());
     }
+
+    @Test
+    void diagnosticRowsFromTheModelOnly() {
+        Map<Skill, Integer> lv = new EnumMap<>(Skill.class);
+        lv.put(Skill.FISHING, 3);
+        PanelModel.View v = PanelModel.from(snap().levels(lv).build(), Choices.from(Preset.SKILLER, Collections.emptyMap(), true, true, true),
+                task(ApTask.MINING_5, Collections.emptyMap()), Collections.emptyMap(),
+                live("Mining").recovery("retry 1/3").build());
+        assertEquals("Mining 5", v.getObjective());
+        assertTrue(v.getGoals().contains("Fishing 3/5"), v.getGoals());
+        assertEquals("1 claimed · 2 outstanding", v.getRewards());
+        assertEquals("retry 1/3", v.getRecovery());
+        assertNull(v.getEnding());
+    }
+
+    @Test
+    void nothingToRetryAndNoEndingWhileRunning() {
+        PanelModel.View v = PanelModel.from(snap().build(), FISHING, null, Collections.emptyMap(), live("x").recovery("-").build());
+        assertNull(v.getRecovery());
+        assertNull(v.getEnding());
+        assertNull(v.getObjective());
+    }
+
+    @Test
+    void endingNamesHowTheRunEnded() {
+        PanelModel.Live done = live("done").completion(net.runelite.client.plugins.microbot.accountstarter.logic.Completion.BLOCKED)
+                .stopReason("parked: Mining 5").stopped(true).build();
+        assertEquals("Blocked: parked: Mining 5", PanelModel.from(snap().build(), FISHING, null, Collections.emptyMap(), done).getEnding());
+    }
+
+    @Test
+    void upNextSkipsTheCurrentAndDoneTasks() {
+        Choices both = Choices.from(Preset.SKILLER, Collections.emptyMap(), true, true, true);
+        PanelModel.View v = PanelModel.from(snap().build(), both, task(ApTask.MINING_5, Collections.emptyMap()),
+                Collections.emptyMap(), live("x").build());
+        assertEquals("Mining 5", v.getObjective());
+        assertNull(v.getUpNext());
+    }
 }

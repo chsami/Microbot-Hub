@@ -32,6 +32,7 @@ import net.runelite.client.plugins.microbot.accountstarter.logic.AccountSnapshot
 import net.runelite.client.plugins.microbot.accountstarter.logic.Action;
 import net.runelite.client.plugins.microbot.accountstarter.logic.ApPace;
 import net.runelite.client.plugins.microbot.accountstarter.logic.Choices;
+import net.runelite.client.plugins.microbot.accountstarter.logic.Completion;
 import net.runelite.client.plugins.microbot.accountstarter.logic.Decision;
 import net.runelite.client.plugins.microbot.accountstarter.logic.FreeSource;
 import net.runelite.client.plugins.microbot.accountstarter.logic.Habits;
@@ -73,6 +74,7 @@ import net.runelite.client.plugins.microbot.accountstarter.run.TabHome;
 import net.runelite.client.plugins.microbot.accountstarter.run.JonActivity;
 import net.runelite.client.plugins.microbot.accountstarter.run.LampActivity;
 import net.runelite.client.plugins.microbot.accountstarter.run.LiveRecorder;
+import net.runelite.client.plugins.microbot.accountstarter.run.Events;
 import net.runelite.client.plugins.microbot.accountstarter.run.Outcome;
 import net.runelite.client.plugins.microbot.accountstarter.run.SnapshotReader;
 import net.runelite.client.plugins.microbot.accountstarter.run.SessionSetup;
@@ -142,7 +144,11 @@ public class AccountStarterScript extends StateMachineScript<Phase> {
     private SessionHistory history;
     /** Task states when this session first read them; the history entry counts against these. */
     private Map<ApTask, TaskState> sessionBaseline;
+    @Getter
     private volatile String stopReason;
+    /** How the run ended, null while it runs; the panel and the final stop line read it. */
+    @Getter
+    private volatile Completion completion;
     @Getter
     private volatile String historyLine;
     private long lastErrorLogMs;
@@ -208,6 +214,7 @@ public class AccountStarterScript extends StateMachineScript<Phase> {
         historyLine = null;
         sessionBaseline = null;
         stopReason = null;
+        completion = null;
         watchdogs = new Watchdogs(config, this::abortActivity);
         // a lock already on belongs to another script: releasing it would let a break start in the middle of its work
         lockForeign = BreakHandlerScript.isLockState();
@@ -244,7 +251,7 @@ public class AccountStarterScript extends StateMachineScript<Phase> {
                 lastErrorLogMs = now;
                 log.warn("Account Starter: loop error ({} in a row): {}", loopErrors, e.toString());
             }
-            if (loopErrors >= MAX_LOOP_ERRORS) stop(MAX_LOOP_ERRORS + " loop errors in a row, last: " + e);
+            if (loopErrors >= MAX_LOOP_ERRORS) stop(Completion.FAILED, MAX_LOOP_ERRORS + " loop errors in a row, last: " + e);
         }
     }
 
@@ -258,7 +265,7 @@ public class AccountStarterScript extends StateMachineScript<Phase> {
             firstTick = -1;
             watchdogs.disarm();
             String why = setup.whileLoggedOut();
-            if (why != null) stop(why);
+            if (why != null) stop(Completion.STOPPED, why);
             return;
         }
         // runsWhileLoggedOut() skips super.run()'s world-location check: logged in but not placed yet is not ready
@@ -308,7 +315,7 @@ public class AccountStarterScript extends StateMachineScript<Phase> {
                 // the player's own setting, put back at shutdown
                 if (retaliateWasOn == null) retaliateWasOn = retaliateOn(Microbot.getVarbitPlayerValue(VarPlayerID.OPTION_NODEF));
                 if (!Rs2Combat.setAutoRetaliate(false)) {
-                    stop("could not turn auto retaliate off");
+                    stop(Completion.FAILED, "could not turn auto retaliate off");
                     return;
                 }
             }
@@ -365,6 +372,10 @@ public class AccountStarterScript extends StateMachineScript<Phase> {
     @Override
     protected void onTransition(Phase from, Phase to, String reason) {
         logPhase(from, to);
+    }
+
+    public String getRecoveryStatus() {
+        return recovery.getLastRecovery();
     }
 
     public String getPhase() {
@@ -519,22 +530,22 @@ public class AccountStarterScript extends StateMachineScript<Phase> {
                 if (holdOn(retrySoon() || questWaiting())) return false;
                 // a quest given up is not a full finish: no logout, and the reason says so
                 if (r.getQuestGaveUpReason() != null && !config.questOnly()) {
-                    stop(LoopRules.gaveUpFinish(r.getQuestGaveUpReason()) + (r.parked().isEmpty() ? "" : "; parked: " + r.parkedText()));
+                    stop(Completion.BLOCKED, LoopRules.gaveUpFinish(r.getQuestGaveUpReason()) + (r.parked().isEmpty() ? "" : "; parked: " + r.parkedText()));
                     return false;
                 }
                 logOutIfWanted();
                 if (!r.parked().isEmpty()) {
-                    stop("finished what could be done; parked: " + r.parkedText() + membersNote() + r.claimNote());
+                    stop(Completion.BLOCKED, "finished what could be done; parked: " + r.parkedText() + membersNote() + r.claimNote());
                 } else {
                     finished = true;
-                    stop((config.questOnly() ? d.getReason() : "all chosen Adventure Path tasks done and claimed") + membersNote() + r.claimNote());
+                    stop(Completion.FINISHED, (config.questOnly() ? d.getReason() : "all chosen Adventure Path tasks done and claimed") + membersNote() + r.claimNote());
                 }
                 return false;
             case STOP:
                 if (varbitStopFaded()) return false;
                 if (holdOn(harlanWaiting(s, planned, d) || questWaiting())) return false;
                 if (s.getProgress().isParticipating() && !s.getProgress().isIronman() && holdOn(retrySoon())) return false;
-                stop((r.parked().isEmpty() ? d.getReason() : d.getReason() + "; parked: " + r.parkedText()) + r.claimNote());
+                stop(r.parked().isEmpty() ? Completion.STOPPED : Completion.BLOCKED, (r.parked().isEmpty() ? d.getReason() : d.getReason() + "; parked: " + r.parkedText()) + r.claimNote());
                 return false;
             default:
                 break;
@@ -548,7 +559,7 @@ public class AccountStarterScript extends StateMachineScript<Phase> {
             String kind = d.getTask() != null ? (d.getTask().path() == ApPath.GATHERER ? "gathering" : "combat") : d.getKind().name();
             if (warnedUnbuilt.add(kind)) log.info("Account Starter: not built yet: {}", kind);
             if (d.getTask() == null) {
-                stop("not built yet: " + kind);
+                stop(Completion.FAILED, "not built yet: " + kind);
             } else {
                 r.parkUnbuilt(d.getTask(), "not built yet: " + kind);
             }
@@ -665,9 +676,16 @@ public class AccountStarterScript extends StateMachineScript<Phase> {
 
     /** Recovery decides; this only carries out its verdict. */
     private void settle(Outcome o, AccountSnapshot s) {
-        LiveRecorder.outcome(o);
         Activity a = current;
         Decision d = currentDecision;
+        String objective = objectiveOf(d);
+        boolean expectedWait = o.getCause() == Outcome.Cause.WAITING;
+        if (!expectedWait) {
+            Events.emit("outcome", "kind", o.getKind(), "cause", o.getCause(), "objective", objective, "reason", o.getReason());
+        }
+        Map<ApTask, String> parkedBefore = expectedWait ? null : new EnumMap<>(ApTask.class);
+        if (parkedBefore != null) parkedBefore.putAll(recovery.parked());
+        String recoveryBefore = recovery.getLastRecovery();
         Recovery.Source source = a instanceof LampActivity ? Recovery.Source.LAMP
                 : a instanceof FoodRunActivity ? Recovery.Source.FOOD_RUN : Recovery.Source.OTHER;
         AccountSnapshot after = s;
@@ -683,6 +701,7 @@ public class AccountStarterScript extends StateMachineScript<Phase> {
         Recovery.Attempt attempt = new Recovery.Attempt(d, source, a instanceof LampActivity ? ((LampActivity) a).getLampId() : 0,
                 a instanceof JonActivity && ((JonActivity) a).isMembersStalled(), stepBefore, after, config.questOnly());
         Recovery.Settled v = recovery.settle(attempt, o, System.currentTimeMillis(), random);
+        if (!expectedWait) settledEvents(o, d, objective, v, parkedBefore, recoveryBefore);
         switch (v.getVerdict()) {
             case PLAN:
                 plan(s);
@@ -695,9 +714,34 @@ public class AccountStarterScript extends StateMachineScript<Phase> {
                 clearCurrent();
                 return;
             case STOP:
-                stop(v.getReason());
+                stop(Completion.forCause(o.getCause()), v.getReason());
                 return;
             default:
+        }
+    }
+
+    private static String objectiveOf(Decision d) {
+        return d == null ? "-" : d.getTask() != null ? d.getTask().name() : d.getKind().name();
+    }
+
+    /** One line each for what Recovery decided: the verdict, a new park, a finished task, a Jon claim. */
+    private void settledEvents(Outcome o, Decision d, String objective, Recovery.Settled v, Map<ApTask, String> parkedBefore,
+                               String recoveryBefore) {
+        if (v.getVerdict() != Recovery.Verdict.KEEP) {
+            Events.emit("verdict", "verdict", v.getVerdict(), "objective", objective, "reason", v.getReason());
+        }
+        recovery.parked().forEach((t, why) -> {
+            if (!why.equals(parkedBefore.get(t))) Events.emit("park", "objective", t.name(), "reason", why);
+        });
+        String lr = recovery.getLastRecovery();
+        if (d != null && d.getKind() == Decision.Kind.CLAIM_AT_JON && "claim parked".equals(lr) && !lr.equals(recoveryBefore)) {
+            Events.emit("park", "objective", objective, "reason", o.getReason());
+        }
+        if (o.getCause() == Outcome.Cause.COMPLETED && d != null && d.getTask() != null) Events.emit("task_done", "task", objective);
+        if (d != null && d.getKind() == Decision.Kind.CLAIM_AT_JON && o.getCause() != Outcome.Cause.PROGRESS) {
+            String result = o.getCause() != Outcome.Cause.COMPLETED ? o.getCause().name().toLowerCase(java.util.Locale.ENGLISH)
+                    : v.getVerdict() == Recovery.Verdict.STOP ? "failed" : recovery.isRecovering() ? "retry" : "ok";
+            Events.emit("claim", "result", result);
         }
     }
 
@@ -853,11 +897,14 @@ public class AccountStarterScript extends StateMachineScript<Phase> {
         return true;
     }
 
-    private void stop(String reason) {
+    private void stop(Completion how, String reason) {
         if (stopping) return;
         stopping = true;
         status = reason;
         stopReason = reason;
+        completion = how;
+        // before the phase line: the summariser ends a session on the first of the two
+        Events.emit("stop", "state", how, "reason", reason);
         logPhaseIfChanged();
         log.info("Account Starter: stopping: {}", reason);
         abortCurrent();
@@ -913,6 +960,10 @@ public class AccountStarterScript extends StateMachineScript<Phase> {
 
     @Override
     public void shutdown() {
+        if (!stopping && stopReason == null) {
+            completion = Completion.CANCELLED;
+            Events.emit("stop", "state", Completion.CANCELLED, "reason", "stopped by the player");
+        }
         stopping = true;
         if (stopReason == null) stopReason = "stopped";
         super.shutdown();

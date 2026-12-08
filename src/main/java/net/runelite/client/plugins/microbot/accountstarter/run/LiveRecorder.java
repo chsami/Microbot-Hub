@@ -177,11 +177,14 @@ public final class LiveRecorder {
         log.info("[AS-ACT] {}", describe);
     }
 
-    /** Every outcome but an expected wait, with its cause (a below-cap failure is recorded too). */
-    public static void outcome(Outcome o) {
-        if (!on() || o.getCause() == Outcome.Cause.WAITING) return;
-        emit("outcome", "outcome", o.getKind().name(), "cause", o.getCause().name(), "reason", o.getReason());
-        log.info("[AS-ACT] outcome {}/{}: {}", o.getKind(), o.getCause(), o.getReason());
+    /** A structured {@link Events} event, same fields as its log line. */
+    public static void event(String event, Map<String, String> fields) {
+        if (!on()) return;
+        Map<String, Object> f = new LinkedHashMap<>();
+        f.put("event", event);
+        // the record's own t, tick and kind must not be overwritten by an event field of the same name
+        fields.forEach((k, v) -> f.put(k.equals("t") || k.equals("tick") || k.equals("kind") ? "f_" + k : k, v));
+        emit("event", f.entrySet().stream().flatMap(e -> Stream.of(e.getKey(), e.getValue())).toArray());
     }
 
     public static void status(String status) {

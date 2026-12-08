@@ -73,6 +73,9 @@ public class AccountStarterOverlay extends Overlay {
                 .nowMs(now)
                 .sessionMs(now - script.getSessionStartMs())
                 .phase(script.getPhase())
+                .recovery(script.getRecoveryStatus())
+                .completion(script.getCompletion())
+                .stopReason(script.getStopReason())
                 .build();
         PanelModel.View v = PanelModel.from(script.getLastSnapshot(), script.choices(), script.getCurrentDecision(),
                 script.getParked(), live);
@@ -204,12 +207,15 @@ public class AccountStarterOverlay extends Overlay {
         return new Dimension(w, h);
     }
 
-    /** Muted rows under the footer: path variant and phase, counts, next objective, supplies; empty ones are left out. */
+    /** Muted rows under the footer: path variant and phase, counts, rewards, objective, goals, supplies, recovery, ending; empty ones are left out. */
     private static String[] extraRows(PanelModel.View v) {
         String head = v.getVariant() == null ? v.getPhase()
                 : v.getPhase() == null ? v.getVariant() : v.getVariant() + " \u00b7 " + v.getPhase();
-        return java.util.stream.Stream.of(head, v.getCounts(), v.getNext() == null ? null : "Next: " + v.getNext(),
-                v.getSupplies()).filter(java.util.Objects::nonNull).toArray(String[]::new);
+        String now = v.getObjective() == null ? null : "Now: " + v.getObjective()
+                + (v.getUpNext() == null ? "" : " · Then: " + v.getUpNext());
+        return java.util.stream.Stream.of(head, now, v.getGoals(), v.getCounts(), v.getRewards(),
+                v.getNext() == null ? null : "Next: " + v.getNext(), v.getSupplies(),
+                v.getRecovery() == null ? null : "Recovery: " + v.getRecovery(), v.getEnding()).filter(java.util.Objects::nonNull).toArray(String[]::new);
     }
 
     private static String[] wrap(FontMetrics fm, String text, int width) {

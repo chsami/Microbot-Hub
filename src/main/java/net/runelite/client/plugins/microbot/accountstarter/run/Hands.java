@@ -56,10 +56,19 @@ public class Hands {
             public BankView open() {
                 boolean was = Rs2Bank.isOpen();
                 int epoch = Rs2Bank.getBankLiveEpoch();
-                if (!Kit.openBank()) return BankView.UNKNOWN;
-                return Global.sleepUntil(() -> Rs2Bank.verifyBankMirrorAfterOpen(was, epoch), 3000) ? BankView.LIVE : BankView.UNKNOWN;
+                if (!Kit.openBank()) {
+                    Events.emit("bank_open", "source", "Hands", "view", BankView.UNKNOWN, "reason", "could not open");
+                    return BankView.UNKNOWN;
+                }
+                BankView view = Global.sleepUntil(() -> Rs2Bank.verifyBankMirrorAfterOpen(was, epoch), 3000) ? BankView.LIVE : BankView.UNKNOWN;
+                Events.emit("bank_open", "source", "Hands", "view", view);
+                return view;
             }
-            public void close() { Rs2Bank.closeBank(); }
+            public void close() {
+                boolean wasOpen = Rs2Bank.isOpen();
+                Rs2Bank.closeBank();
+                if (wasOpen) Events.emit("bank_close");
+            }
             public boolean nearBank(int tiles) { return Rs2Bank.isNearBank(tiles); }
             public boolean noteMode() { return Rs2Bank.hasWithdrawAsNote(); }
             public void itemMode() { Rs2Bank.setWithdrawAsItem(); }
@@ -69,11 +78,19 @@ public class Hands {
                 else if (quantity <= 1) Rs2Bank.withdrawOne(id);
                 else Rs2Bank.withdrawX(id, quantity);
             }
-            public boolean wear(int id) { return Rs2Bank.wearItem(id); }
+            public boolean wear(int id) {
+                boolean ok = Rs2Bank.wearItem(id);
+                Events.emit("equip", "item", id, "via", "bank", "ok", ok);
+                return ok;
+            }
         }, new BagOps() {
             public int quantity(int id) { return Rs2Inventory.itemQuantity(id); }
             public boolean hasUnwanted(Set<Integer> keep, boolean burying) { return Rs2Inventory.items().anyMatch(Kit.depositable(keep, burying)); }
-            public boolean wield(int id) { return Rs2Inventory.wield(id); }
+            public boolean wield(int id) {
+                boolean ok = Rs2Inventory.wield(id);
+                Events.emit("equip", "item", id, "via", "inventory", "ok", ok);
+                return ok;
+            }
             public boolean unequip(int id) { return Rs2Equipment.unEquip(id); }
             public boolean wearing(int id) { return Rs2Equipment.isWearing(id); }
         }, new Waits() {

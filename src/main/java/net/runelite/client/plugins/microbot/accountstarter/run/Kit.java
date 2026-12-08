@@ -427,7 +427,10 @@ public final class Kit {
 
     /** Talk-to, not his Claim-weapons option: that gives nothing. */
     private Outcome harlan(Need n) {
-        if (!Rs2Walker.walkTo(MudfootActivity.HARLAN, 3)) return fail("could not reach Captain Harlan", true);
+        if (!Rs2Walker.walkTo(MudfootActivity.HARLAN, 3)) {
+            Events.emit("walk", "target", "Captain Harlan", "result", "failed");
+            return fail("could not reach Captain Harlan", true);
+        }
         Rs2NpcModel harlan = Microbot.getRs2NpcCache().query().fromWorldView().withNames("Captain Harlan").nearestOnClientThread();
         if (harlan == null) return fail("Captain Harlan is not here");
         Global.sleep((int) pace.reactionMs(random));
@@ -455,6 +458,7 @@ public final class Kit {
             return Outcome.parked(n.getLabel() + ": no tutor for " + skill);
         }
         if (!Rs2Walker.walkTo(tile, 4)) {
+            Events.emit("walk", "target", skill + " tutor", "result", "failed");
             return fail("could not reach the " + skill + " tutor", true);
         }
         Rs2NpcModel npc = Microbot.getRs2NpcCache().query().fromWorldView().withId(npcId).nearestOnClientThread();
