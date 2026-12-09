@@ -28,6 +28,7 @@ import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.BooleanSupplier;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyBoolean;
@@ -99,6 +100,30 @@ class EclipseMoonHandlerTest {
             global.verify(() -> Global.sleep(anyInt()), never());
             walker.verify(() -> Rs2Walker.walkCanvas(any()), never());
             verifyNoInteractions(normal);
+        }
+    }
+
+    @Test
+    void clonePhaseChecksTreatMissingPlayerLocationAsOffCenter() {
+        MoonsOfPerilConfig config = mock(MoonsOfPerilConfig.class);
+        Rs2InventorySetup normal = mock(Rs2InventorySetup.class);
+        Rs2InventorySetup clones = mock(Rs2InventorySetup.class);
+        Rs2NpcCache cache = npcCacheWithClonePhasePolls(ACTIVE_POLLS);
+
+        try (MockedStatic<Microbot> microbot = mockStatic(Microbot.class);
+             MockedStatic<Global> global = mockStatic(Global.class);
+             MockedStatic<Rs2Player> player = mockStatic(Rs2Player.class);
+             MockedStatic<Rs2Prayer> prayer = mockStatic(Rs2Prayer.class);
+             MockedStatic<Rs2LocalPoint> localPoint = mockStatic(Rs2LocalPoint.class)) {
+            microbot.when(Microbot::getRs2NpcCache).thenReturn(cache);
+            player.when(Rs2Player::getWorldLocation).thenReturn(null);
+            player.when(Rs2Player::getAnimation).thenReturn(-1);
+
+            EclipseMoonHandler handler = new EclipseMoonHandler(config, normal, clones);
+
+            assertFalse(handler.isClonePhaseActive());
+            assertFalse(handler.isSpecialAttack2Sequence());
+            verifyNoInteractions(clones);
         }
     }
 
