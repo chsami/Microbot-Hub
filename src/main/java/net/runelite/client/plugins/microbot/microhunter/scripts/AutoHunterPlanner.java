@@ -33,14 +33,15 @@ public final class AutoHunterPlanner {
                 || playerPersisted;
     }
 
-    static int foreignTrapCount(Set<WorldPoint> trapTiles, Set<WorldPoint> ownTrapTiles) {
-        if (trapTiles == null) return 0;
-        if (ownTrapTiles == null || ownTrapTiles.isEmpty()) return trapTiles.size();
-        return (int) trapTiles.stream().filter(tile -> !ownTrapTiles.contains(tile)).count();
-    }
-
-    static boolean ownTrapsApply(boolean verifyingHop, int sessionWorld, int currentWorld) {
-        return !verifyingHop && sessionWorld > 0 && sessionWorld == currentWorld;
+    static String layoutWaitReason(boolean useSpawnRing, boolean spawnTileKnown, boolean spawnWaitExpired,
+                                   long spawnWaitSeconds) {
+        if (useSpawnRing && !spawnWaitExpired) {
+            return spawnTileKnown
+                    ? "best spawn tile is blocked; building around the tile where you started soon"
+                    : "watching for chinchompa respawns for up to " + spawnWaitSeconds
+                    + "s after arriving, then building around the tile where you started";
+        }
+        return "waiting for a clear reachable layout";
     }
 
     static List<WorldPoint> layoutCandidateCenters(boolean useSpawnRing, WorldPoint bestSpawnTile,

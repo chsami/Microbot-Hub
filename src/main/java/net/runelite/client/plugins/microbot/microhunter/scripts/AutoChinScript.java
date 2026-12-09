@@ -40,7 +40,6 @@ import java.util.Comparator;
 import java.util.Collections;
 import java.util.EnumSet;
 import java.util.HashMap;
-import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -144,7 +143,6 @@ public class AutoChinScript extends Script {
     private boolean wasLoggedIn;
     private boolean worldArrivalPending;
     private int observedWorld = -1;
-    private int sessionWorld = -1;
     private long scanReadyAt;
     private long scanEndsAt;
     private long nearbyPlayerSeenSince;
@@ -208,7 +206,6 @@ public class AutoChinScript extends Script {
         wasLoggedIn = false;
         worldArrivalPending = false;
         observedWorld = -1;
-        sessionWorld = -1;
         worldHopAttempts = 0;
         hopTargetWorld = -1;
         hopSourceWorld = -1;
@@ -324,7 +321,6 @@ public class AutoChinScript extends Script {
 
     private void beginWorldArrival(AutoHunterConfig config, int world) {
         boolean verifyingHop = hopSourceWorld > 0 && world != hopSourceWorld;
-        if (sessionWorld < 0) sessionWorld = world;
         clearWorldSessionState();
         baselineUntil = System.currentTimeMillis() + SCENE_BASELINE_MS;
         hopTargetWorld = -1;
@@ -379,10 +375,7 @@ public class AutoChinScript extends Script {
         }
 
         int nearbyPlayers = countNearbyPlayers(center, huntingRadius);
-        boolean ownTrapsApply = AutoHunterPlanner.ownTrapsApply(currentState == State.VERIFYING_WORLD,
-                sessionWorld, Microbot.getClient().getWorld());
-        int nearbyTraps = countNearbyTrapEvidence(center, huntingRadius,
-                ownTrapsApply ? ownTrapTiles() : Collections.emptySet());
+        int nearbyTraps = countNearbyTrapEvidence(center, huntingRadius);
         if (nearbyPlayers > 0) {
             if (nearbyPlayerSeenSince == 0) nearbyPlayerSeenSince = now;
         } else {
@@ -392,7 +385,7 @@ public class AutoChinScript extends Script {
         boolean persistentPlayer = nearbyPlayerSeenSince > 0
                 && now - nearbyPlayerSeenSince >= PLAYER_PERSISTENCE_MS;
         if (AutoHunterPlanner.isHuntingAreaOccupied(nearbyPlayers, nearbyTraps, persistentPlayer)) {
-            String reason = "occupied: other players=" + nearbyPlayers + ", other traps=" + nearbyTraps;
+            String reason = "occupied: players=" + nearbyPlayers + " traps=" + nearbyTraps;
             rejectCurrentWorld(reason);
             requestRegionWorldHop(reason);
             return;
@@ -405,7 +398,7 @@ public class AutoChinScript extends Script {
             transition(State.MONITORING, "World " + world + " hunting area is clear");
             Microbot.log("AutoHunter occupancy: world " + world + " clear; starting layout");
         } else {
-            transition(currentState, "Scanning area: other players=" + nearbyPlayers + ", other traps=" + nearbyTraps);
+            transition(currentState, "Scanning area: players=" + nearbyPlayers + " traps=" + nearbyTraps);
         }
     }
 
@@ -419,21 +412,14 @@ public class AutoChinScript extends Script {
                 .toList().size();
     }
 
-    private int countNearbyTrapEvidence(WorldPoint center, int radius, Set<WorldPoint> ownTrapTiles) {
+    private int countNearbyTrapEvidence(WorldPoint center, int radius) {
         Set<WorldPoint> trapTiles = ConcurrentHashMap.newKeySet();
         Microbot.getRs2TileObjectCache().query().within(center, radius)
                 .where(this::isBoxTrapObject)
                 .toList().forEach(object -> addTrapTileIfPresent(trapTiles, object.getWorldLocation()));
         Microbot.getRs2TileItemCache().query().withId(ItemID.BOX_TRAP).within(center, radius)
                 .toList().forEach(item -> addTrapTileIfPresent(trapTiles, item.getWorldLocation()));
-        return AutoHunterPlanner.foreignTrapCount(trapTiles, ownTrapTiles);
-    }
-
-    private Set<WorldPoint> ownTrapTiles() {
-        if (hunterPlugin == null) return Collections.emptySet();
-        return Microbot.getClientThread().<Set<WorldPoint>>runOnClientThreadOptional(
-                () -> new HashSet<>(hunterPlugin.getTraps().keySet()))
-                .orElseGet(Collections::emptySet);
+        return trapTiles.size();
     }
 
     private void addTrapTileIfPresent(Set<WorldPoint> trapTiles, WorldPoint tile) {
@@ -744,14 +730,9 @@ public class AutoChinScript extends Script {
             return;
         }
         if (!ensureLayout(config)) {
-            long spawnWaitMs = spawnCenterWaitRemainingMs();
-            if (config.useSpawnRing() && bestSpawnTile == null && spawnWaitMs > 0) {
-                transition(State.BUILDING_LAYOUT, setupProgress()
-                        + ": watching for chinchompa respawns (falls back to start tile in "
-                        + ((spawnWaitMs + 999) / 1_000) + "s)");
-            } else {
-                transition(State.BUILDING_LAYOUT, setupProgress() + ": waiting for a clear reachable layout");
-            }
+            transition(State.BUILDING_LAYOUT, setupProgress() + ": " + AutoHunterPlanner.layoutWaitReason(
+                    config.useSpawnRing(), bestSpawnTile != null, spawnCenterWaitRemainingMs() == 0,
+                    (SCENE_BASELINE_MS + SPAWN_CENTER_WAIT_MS) / 1_000));
             return;
         }
         WorldPoint player = Rs2Player.getWorldLocation();
@@ -792,8 +773,8 @@ public class AutoChinScript extends Script {
                 bestRingTile = candidateSlots.get(0);
                 if (config.useSpawnRing() && !center.equals(spawnTile)) {
                     Microbot.log(spawnTile == null
-                            ? "AutoHunter layout: no chinchompa respawn seen in time; building around your start tile"
-                            : "AutoHunter layout: best spawn tile is blocked; building around your start tile");
+                            ? "AutoHunter layout: no chinchompa respawn seen in time; building around the tile where you started"
+                            : "AutoHunter layout: best spawn tile is blocked; building around the tile where you started");
                 }
                 Microbot.log("AutoHunter layout: center=" + layoutCenter + " slots=" + layoutSlots);
                 return true;

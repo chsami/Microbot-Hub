@@ -4,7 +4,6 @@ import net.runelite.api.coords.WorldPoint;
 import org.junit.jupiter.api.Test;
 
 import java.util.List;
-import java.util.Set;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
@@ -29,41 +28,15 @@ class AutoHunterPlannerTest {
     }
 
     @Test
-    void ownTrapsDoNotCountAsCompetingTrapEvidence() {
-        Set<WorldPoint> traps = Set.of(
-                new WorldPoint(1314, 3170, 0),
-                new WorldPoint(1316, 3170, 0),
-                new WorldPoint(1314, 3172, 0),
-                new WorldPoint(1316, 3172, 0));
-        assertEquals(0, AutoHunterPlanner.foreignTrapCount(traps, traps));
-        assertFalse(AutoHunterPlanner.isHuntingAreaOccupied(0,
-                AutoHunterPlanner.foreignTrapCount(traps, traps), false));
-        assertEquals(4, AutoHunterPlanner.foreignTrapCount(traps, Set.of()));
-        assertEquals(1, AutoHunterPlanner.foreignTrapCount(traps, Set.of(
-                new WorldPoint(1314, 3170, 0),
-                new WorldPoint(1316, 3170, 0),
-                new WorldPoint(1314, 3172, 0))));
-    }
-
-    @Test
-    void ownTrapsAreIgnoredOnlyOnTheSessionWorldBeforeAnyHop() {
-        assertTrue(AutoHunterPlanner.ownTrapsApply(false, 390, 390));
-        assertFalse(AutoHunterPlanner.ownTrapsApply(true, 390, 341));
-        assertFalse(AutoHunterPlanner.ownTrapsApply(false, 390, 341));
-        assertFalse(AutoHunterPlanner.ownTrapsApply(false, -1, 341));
-    }
-
-    @Test
-    void staleOwnTrapTilesDoNotHideCompetitorsAfterAHop() {
-        Set<WorldPoint> traps = Set.of(
-                new WorldPoint(1314, 3170, 0),
-                new WorldPoint(1316, 3170, 0),
-                new WorldPoint(1314, 3172, 0),
-                new WorldPoint(1316, 3172, 0));
-        Set<WorldPoint> own = AutoHunterPlanner.ownTrapsApply(true, 390, 341) ? traps : Set.of();
-        int competingTraps = AutoHunterPlanner.foreignTrapCount(traps, own);
-        assertEquals(4, competingTraps);
-        assertTrue(AutoHunterPlanner.isHuntingAreaOccupied(0, competingTraps, false));
+    void layoutWaitStatusStaysFixedForTheWholeSpawnWait() {
+        String watching = AutoHunterPlanner.layoutWaitReason(true, false, false, 40);
+        assertEquals("watching for chinchompa respawns for up to 40s after arriving, "
+                + "then building around the tile where you started", watching);
+        assertEquals("best spawn tile is blocked; building around the tile where you started soon",
+                AutoHunterPlanner.layoutWaitReason(true, true, false, 40));
+        assertEquals("waiting for a clear reachable layout", AutoHunterPlanner.layoutWaitReason(true, true, true, 40));
+        assertEquals("waiting for a clear reachable layout", AutoHunterPlanner.layoutWaitReason(true, false, true, 40));
+        assertEquals("waiting for a clear reachable layout", AutoHunterPlanner.layoutWaitReason(false, false, false, 40));
     }
 
     @Test
