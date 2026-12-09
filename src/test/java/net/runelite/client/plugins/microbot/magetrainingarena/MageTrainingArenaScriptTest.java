@@ -1,5 +1,7 @@
 package net.runelite.client.plugins.microbot.magetrainingarena;
 
+import net.runelite.api.WorldView;
+import net.runelite.api.coords.LocalPoint;
 import net.runelite.api.coords.WorldPoint;
 import net.runelite.api.widgets.Widget;
 import net.runelite.client.plugins.microbot.magetrainingarena.enums.Rooms;
@@ -82,6 +84,41 @@ class MageTrainingArenaScriptTest {
     @Test
     void playerElsewhereIsAwayFromTarget() {
         assertTrue(MageTrainingArenaScript.isAwayFrom(new WorldPoint(3335, 9718, 0), new WorldPoint(3334, 9718, 0)));
+    }
+
+    private static WorldView worldViewOnPlane(int plane) {
+        WorldView worldView = mock(WorldView.class);
+        when(worldView.getPlane()).thenReturn(plane);
+        when(worldView.getBaseX()).thenReturn(3312);
+        when(worldView.getBaseY()).thenReturn(9656);
+        when(worldView.getSizeX()).thenReturn(104);
+        when(worldView.getSizeY()).thenReturn(104);
+        return worldView;
+    }
+
+    @Test
+    void groundPlaneTargetResolvesOnUpperMazePlane() {
+        WorldView worldView = worldViewOnPlane(2);
+        WorldPoint target = new WorldPoint(3351, 9710, 0);
+        assertNull(LocalPoint.fromWorld(worldView, target));
+        assertEquals(LocalPoint.fromWorld(worldView, 3351, 9710), MageTrainingArenaScript.toLocalTarget(worldView, target));
+    }
+
+    @Test
+    void groundPlaneTargetResolvesOnGroundMaze() {
+        WorldView worldView = worldViewOnPlane(0);
+        WorldPoint target = new WorldPoint(3339, 9713, 0);
+        assertEquals(LocalPoint.fromWorld(worldView, target), MageTrainingArenaScript.toLocalTarget(worldView, target));
+    }
+
+    @Test
+    void targetOutsideSceneHasNoLocalTarget() {
+        assertNull(MageTrainingArenaScript.toLocalTarget(worldViewOnPlane(1), new WorldPoint(3363, 3318, 0)));
+    }
+
+    @Test
+    void missingTargetHasNoLocalTarget() {
+        assertNull(MageTrainingArenaScript.toLocalTarget(worldViewOnPlane(1), null));
     }
 
     @Test
