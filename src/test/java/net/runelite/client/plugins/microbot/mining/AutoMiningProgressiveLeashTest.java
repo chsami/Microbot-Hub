@@ -24,6 +24,22 @@ class AutoMiningProgressiveLeashTest {
     }
 
     @Test
+    void walksIntoTheLeashWhenDistanceToStrayIsBelowTheArrivalDistance() {
+        for (int stray = -1; stray <= 2; stray++) {
+            int leash = AutoMiningScript.progressiveLeash(stray);
+            assertTrue(AutoMiningScript.progressiveArrivalDistance(leash) <= leash);
+        }
+        assertEquals(1, AutoMiningScript.progressiveArrivalDistance(AutoMiningScript.progressiveLeash(0)));
+        assertEquals(2, AutoMiningScript.progressiveArrivalDistance(AutoMiningScript.progressiveLeash(2)));
+    }
+
+    @Test
+    void keepsTheThreeTileArrivalDistanceForLargerLeashes() {
+        assertEquals(3, AutoMiningScript.progressiveArrivalDistance(AutoMiningScript.progressiveLeash(3)));
+        assertEquals(3, AutoMiningScript.progressiveArrivalDistance(AutoMiningScript.progressiveLeash(20)));
+    }
+
+    @Test
     void walksToTheAnchorWhenNothingHasBeenReachableForAWhileAndThePlayerIsFarFromIt() {
         assertTrue(AutoMiningScript.shouldReturnToAnchor(true, false, false, GRACE, 4));
         assertTrue(AutoMiningScript.shouldReturnToAnchor(true, false, false, GRACE * 3, 20));
