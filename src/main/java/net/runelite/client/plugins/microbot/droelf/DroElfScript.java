@@ -171,9 +171,8 @@ public class DroElfScript extends Script {
 
         // Update the custom break manager before the login guard. Logout breaks
         // must be able to expire and log back in while the character is offline.
-        final DroElfBreakManager breaks = breakManager;
-        if (breaks != null && breaks.update(isSafeForBreak())) {
-            status = breaks.getStatus();
+        if (breakManager != null && breakManager.update(isSafeForBreak())) {
+            status = breakManager.getStatus();
             return;
         }
 
@@ -369,15 +368,14 @@ public class DroElfScript extends Script {
         nextElfAreaInsuranceCheckAt = now + ELF_AREA_INSURANCE_INTERVAL_MS;
 
         final WorldPoint player = Rs2Player.getWorldLocation();
-        final WorldPoint anchor = elfAnchor;
-        if (player == null || anchor == null || lockedElfName == null) return false;
-        if (player.getPlane() != anchor.getPlane()) return false;
+        if (player == null || elfAnchor == null || lockedElfName == null) return false;
+        if (player.getPlane() != elfAnchor.getPlane()) return false;
 
         // Insurance only: never interrupt a bank interaction, an existing movement,
         // or an active animation. Those states get another check on the next interval.
         if (Rs2Bank.isOpen() || Rs2Player.isMoving() || Rs2Player.isAnimating()) return false;
 
-        final int distance = player.distanceTo(anchor);
+        final int distance = player.distanceTo(elfAnchor);
         if (distance <= ELF_AREA_INSURANCE_RADIUS) return false;
 
         // Following the exact locked elf is normal thieving, even outside the
@@ -390,7 +388,7 @@ public class DroElfScript extends Script {
         }
 
         log.warn("[DroElf] Elf-area insurance: {} tiles from locked anchor {}. Returning from {}.",
-                distance, anchor, player);
+                distance, elfAnchor, player);
         status = "Insurance return to " + lockedElfName;
         followLockedRoute(false);
         return true;
@@ -835,11 +833,9 @@ public class DroElfScript extends Script {
     }
 
     private void bankAndRestock() {
-        final BankLocation bank = lockedBank;
-        if (bank == null) return;
-        status = "Banking at " + bank.name();
+        status = "Banking at " + lockedBank.name();
         if (!Rs2Bank.isOpen()) {
-            if (!isWithin(Rs2Player.getWorldLocation(), bank.getWorldPoint(), BANK_CLICK_RANGE)
+            if (!isWithin(Rs2Player.getWorldLocation(), lockedBank.getWorldPoint(), BANK_CLICK_RANGE)
                     && !followLockedRoute(true)) return;
             final int bankEpoch = Rs2Bank.getBankLiveEpoch();
             pauseBeforeAction();
@@ -1297,9 +1293,7 @@ public class DroElfScript extends Script {
     public void shutdown() {
         if (breakManager != null) {
             breakManager.shutdown();
-            breakManager = null;
         }
         super.shutdown();
-        resetSession();
     }
 }
