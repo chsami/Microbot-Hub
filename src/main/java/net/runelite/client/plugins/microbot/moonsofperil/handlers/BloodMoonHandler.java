@@ -114,7 +114,7 @@ public class BloodMoonHandler implements BaseHandler {
         sleepUntil(() -> !Rs2Player.isAnimating(),5000);
         Rs2Prayer.disableAllPrayers();
         Rs2Walker.walkFastCanvas(afterRainTile,true);
-        sleepUntil(() -> Rs2Player.getWorldLocation().equals(afterRainTile));
+        sleepUntil(() -> afterRainTile.equals(Rs2Player.getWorldLocation()));
         while (isSpecialAttack2Sequence()) {
             WorldPoint playerTile = Rs2Player.getWorldLocation();
             var bloodPool = Microbot.getRs2TileObjectCache().query().withId(ObjectID.PMOON_BOSS_BLOOD_POOL).where(o -> o.getWorldLocation().equals(playerTile)).nearest();
@@ -125,7 +125,7 @@ public class BloodMoonHandler implements BaseHandler {
                 if (safeTile != null) {
                     Rs2Walker.walkFastCanvas(safeTile, true);
                     if (debugLogging) {Microbot.log("Now standing on safe tile: " + safeTile);}
-                    sleepUntil(() -> Rs2Player.getWorldLocation().equals(safeTile), 600);
+                    sleepUntil(() -> safeTile.equals(Rs2Player.getWorldLocation()), 600);
                 }
             }
             boss.eatIfNeeded();
@@ -168,11 +168,11 @@ public class BloodMoonHandler implements BaseHandler {
         if (debugLogging) {Microbot.log("Moving to attackTile " + attackTile);}
         Rs2Walker.walkFastCanvas(attackTile, true);
         sleep(600);
-        if (!Rs2Player.getWorldLocation().equals(attackTile)) {
+        if (!attackTile.equals(Rs2Player.getWorldLocation())) {
             Rs2Walker.walkFastCanvas(attackTile, true);
-            sleepUntil(() -> Rs2Player.getWorldLocation().equals(attackTile));
+            sleepUntil(() -> attackTile.equals(Rs2Player.getWorldLocation()));
         }
-        boolean arrived = sleepUntil(() -> Rs2Player.getWorldLocation().equals(attackTile), 5_000);
+        boolean arrived = sleepUntil(() -> attackTile.equals(Rs2Player.getWorldLocation()), 5_000);
         if (debugLogging) {Microbot.log(arrived
                 ? "Arrived on attackTile"
                 : "Failed to reach attackTile – aborting");}
