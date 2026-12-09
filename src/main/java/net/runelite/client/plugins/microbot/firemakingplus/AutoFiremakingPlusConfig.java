@@ -105,6 +105,7 @@ public interface AutoFiremakingPlusConfig extends Config {
         return 0;
     }
 
+    @Range(min = 0, max = 99)
     @ConfigItem(
             keyName = "targetLevel",
             name = "Target level",

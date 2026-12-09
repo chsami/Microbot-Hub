@@ -1,6 +1,7 @@
 package net.runelite.client.plugins.microbot.firemakingplus;
 
 import lombok.extern.slf4j.Slf4j;
+import net.runelite.api.Experience;
 import net.runelite.api.Skill;
 import net.runelite.api.coords.WorldPoint;
 import net.runelite.api.gameval.ItemID;
@@ -72,6 +73,10 @@ public class AutoFiremakingPlusScript extends Script {
     public int getStartSkillLevel() { return startSkillLevel; }
     public int getActionsCompleted() { return actionsCompleted; }
 
+    static int effectiveTargetLevel(int configuredLevel) {
+        return Math.min(configuredLevel, Experience.MAX_REAL_LEVEL);
+    }
+
     public boolean run(AutoFiremakingPlusConfig config) {
         startPosition = null;
         state = State.SCANNING;
@@ -123,10 +128,11 @@ public class AutoFiremakingPlusScript extends Script {
                         state = State.BANKING;
                     }
                 }
-                if (config.targetLevel() > 0 && !shutdownAfterCleanup) {
+                int targetLevel = effectiveTargetLevel(config.targetLevel());
+                if (targetLevel > 0 && !shutdownAfterCleanup) {
                     int currentLevel = Microbot.getClientThread().runOnClientThreadOptional(() ->
                             Microbot.getClient().getRealSkillLevel(Skill.FIREMAKING)).orElse(startSkillLevel);
-                    if (currentLevel >= config.targetLevel()) {
+                    if (currentLevel >= targetLevel) {
                         Microbot.log("AutoFiremakingPlus: reached targetLevel (" + currentLevel
                                 + "). Banking then shutting down.");
                         shutdownAfterCleanup = true;
