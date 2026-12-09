@@ -124,7 +124,7 @@ public class EclipseMoonHandler implements BaseHandler {
         if (debugLogging) {Microbot.log("Sleeping until knockback animation finishes...");}
         sleepUntil(() ->
                         Rs2Player.getAnimation() != AnimationID.HUMAN_TROLL_FLYBACK_MERGE &&
-                                Rs2Player.getWorldLocation().equals(new WorldPoint(1491, 9627, 0)),
+                                new WorldPoint(1491, 9627, 0).equals(Rs2Player.getWorldLocation()),
                 5_000);
 
         int knockbackEndTick = Microbot.getClient().getTickCount();
@@ -149,7 +149,7 @@ public class EclipseMoonHandler implements BaseHandler {
             if (!isSpecialAttack1Sequence()) {
                 return;
             }
-            sleepUntil(() -> Rs2Player.getWorldLocation().equals(p), boss::eatIfNeeded, 8_000, LAP_POLL_MS);
+            sleepUntil(() -> p.equals(Rs2Player.getWorldLocation()), boss::eatIfNeeded, 8_000, LAP_POLL_MS);
         }
         if (debugLogging) {Microbot.log("Shield lap has been completed");}
 
