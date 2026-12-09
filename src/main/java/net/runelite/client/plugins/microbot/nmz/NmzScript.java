@@ -132,7 +132,7 @@ public class NmzScript extends Script {
                 Rs2Combat.setAutoRetaliate(true);
                 boolean isOutsideNmz = isOutside();
                 if (!handleRoundTransition(isOutsideNmz)) return;
-                useOverload = shouldUseOverload(Microbot.getClient().getBoostedSkillLevel(Skill.RANGED), Microbot.getClient().getRealSkillLevel(Skill.RANGED), config.overloadPotionAmount(), Rs2Inventory.hasItem("overload"));
+                useOverload = isOverloadNeeded();
                 if (isOutsideNmz) {
                     Rs2Walker.setTarget(null);
                     handleOutsideNmz();
@@ -347,6 +347,7 @@ public class NmzScript extends Script {
     }
 
     public void manageSelfHarm() {
+        useOverload = isOverloadNeeded();
         int currentHP = Microbot.getClient().getBoostedSkillLevel(Skill.HITPOINTS);
         if (shouldSelfHarm(currentHP, maxHealth, useOverload)) {
             maxHealth = 1;
@@ -369,8 +370,12 @@ public class NmzScript extends Script {
         }
     }
 
-    static boolean shouldUseOverload(int boostedRangedLevel, int realRangedLevel, int overloadPotionAmount, boolean hasOverloadInInventory) {
-        return boostedRangedLevel == realRangedLevel && overloadPotionAmount > 0 && hasOverloadInInventory;
+    private boolean isOverloadNeeded() {
+        return shouldUseOverload(Microbot.getVarbitValue(VarbitID.NZONE_OVERLOAD_POTION_EFFECTS), config.overloadPotionAmount(), Rs2Inventory.hasItem("overload"));
+    }
+
+    static boolean shouldUseOverload(int overloadEffectRemaining, int overloadPotionAmount, boolean hasOverloadInInventory) {
+        return overloadEffectRemaining <= 0 && overloadPotionAmount > 0 && hasOverloadInInventory;
     }
 
     static boolean shouldSelfHarm(int currentHP, int maxHealth, boolean useOverload) {
