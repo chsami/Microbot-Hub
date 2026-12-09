@@ -127,7 +127,7 @@ public interface AutoWoodcuttingConfig extends Config {
     @ConfigItem(
             keyName = "LootSeeds",
             name = "Loot Seeds",
-            description = "Loot seeds from events",
+            description = "Pick up seeds that events drop for you. Seeds other players drop are left alone. When Primary action is Bank, seeds are banked with your logs",
             position = 8,
             section = generalSection
     )
@@ -136,7 +136,7 @@ public interface AutoWoodcuttingConfig extends Config {
     @ConfigItem(
             keyName = "LootMyItemsOnly",
             name = "Loot my items only",
-            description = "Only loot your items (Ironman)",
+            description = "Only pick up bird nests that are yours (Ironman). Seeds are always limited to your own",
             position = 9,
             section = generalSection
     )

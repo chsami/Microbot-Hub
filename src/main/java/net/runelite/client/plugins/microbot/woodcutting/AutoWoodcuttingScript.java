@@ -408,9 +408,8 @@ public class AutoWoodcuttingScript extends Script {
         Rs2LogBasket.emptyLogBasketAtBank();
         currentLogBasketCount = 0;
         // deposit items
-        List<String> itemNames = Arrays.stream(config.itemsToBank().split(",")).map(String::toLowerCase).collect(Collectors.toList());
-        itemNames.add(config.fletchingType().getContainsInventoryName().toLowerCase());
-        Rs2Bank.depositAll(i -> itemNames.stream().anyMatch(itemName -> i.getName().toLowerCase().contains(itemName)));
+        List<String> itemNames = bankItemNames(config);
+        Rs2Bank.depositAll(i -> shouldBank(config, itemNames, i.getName()));
         Rs2Inventory.waitForInventoryChanges(1800);
 
         Rs2Bank.closeBank();
@@ -420,33 +419,39 @@ public class AutoWoodcuttingScript extends Script {
         return true;
     }
 
+    List<String> bankItemNames(AutoWoodcuttingConfig config) {
+        List<String> itemNames = Arrays.stream(config.itemsToBank().split(",")).map(String::toLowerCase).collect(Collectors.toList());
+        itemNames.add(config.fletchingType().getContainsInventoryName().toLowerCase());
+        return itemNames;
+    }
+
+    boolean shouldBank(AutoWoodcuttingConfig config, List<String> itemNames, String itemName) {
+        String name = itemName.toLowerCase();
+        if (itemNames.stream().anyMatch(name::contains)) {
+            return true;
+        }
+        return config.lootSeeds() && (name.endsWith(" seed") || name.endsWith(" seeds"));
+    }
+
+    List<LootingParameters> lootingParameters(AutoWoodcuttingConfig config) {
+        List<LootingParameters> lootingParameters = new ArrayList<>();
+        if (config.lootBirdNests()) {
+            lootingParameters.add(new LootingParameters(15, 1, 1, 1, false, config.lootMyItemsOnly(), "nest"));
+        }
+        if (config.lootSeeds()) {
+            lootingParameters.add(new LootingParameters(15, 1, 1, 1, false, true, "seed"));
+        }
+        return lootingParameters;
+    }
+
     private boolean handleLooting(AutoWoodcuttingConfig config)
     {
-        if (!config.lootBirdNests() && !config.lootSeeds()) {
-            return false; // No looting options selected
+        for (LootingParameters itemLootParams : lootingParameters(config)) {
+            if (Rs2GroundItem.lootItemsBasedOnNames(itemLootParams)) {
+                return true;
+            }
         }
-
-        List<String> itemsToLootList = new ArrayList<>();
-
-            if (config.lootSeeds()) {
-                itemsToLootList.add("seed");
-            }
-            if (config.lootBirdNests()) {
-                itemsToLootList.add("nest");
-            }
-
-            String[] itemsToLoot = itemsToLootList.toArray(new String[0]);
-
-        LootingParameters itemLootParams = new LootingParameters(
-                15,
-                1,
-                1,
-                1,
-                false,
-                config.lootMyItemsOnly(),
-                itemsToLoot
-        );
-        return Rs2GroundItem.lootItemsBasedOnNames(itemLootParams);
+        return false;
     }
 
     boolean burnLog(AutoWoodcuttingConfig config) {
