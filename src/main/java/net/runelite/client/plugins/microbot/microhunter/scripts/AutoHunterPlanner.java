@@ -4,6 +4,7 @@ import net.runelite.api.coords.WorldPoint;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Set;
 
 /** Pure decision helpers kept separate from live client state. */
 public final class AutoHunterPlanner {
@@ -28,6 +29,19 @@ public final class AutoHunterPlanner {
         return (nearbyPlayers > 0 && nearbyTraps > 0)
                 || nearbyTraps >= 2
                 || playerPersisted;
+    }
+
+    static int foreignTrapCount(Set<WorldPoint> trapTiles, Set<WorldPoint> ownTrapTiles) {
+        if (trapTiles == null) return 0;
+        if (ownTrapTiles == null || ownTrapTiles.isEmpty()) return trapTiles.size();
+        return (int) trapTiles.stream().filter(tile -> !ownTrapTiles.contains(tile)).count();
+    }
+
+    static WorldPoint layoutCenter(boolean useSpawnRing, WorldPoint bestSpawnTile,
+                                   WorldPoint startTile, boolean spawnWaitExpired) {
+        if (!useSpawnRing) return startTile;
+        if (bestSpawnTile != null) return bestSpawnTile;
+        return spawnWaitExpired ? startTile : null;
     }
 
     public static int normalBoxTrapLimit(int hunterLevel) {

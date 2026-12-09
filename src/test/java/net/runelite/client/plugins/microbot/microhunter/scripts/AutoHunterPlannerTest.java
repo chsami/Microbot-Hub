@@ -4,9 +4,11 @@ import net.runelite.api.coords.WorldPoint;
 import org.junit.jupiter.api.Test;
 
 import java.util.List;
+import java.util.Set;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class AutoHunterPlannerTest {
@@ -25,6 +27,34 @@ class AutoHunterPlannerTest {
         assertTrue(AutoHunterPlanner.isHuntingAreaOccupied(1, 0, true));
         assertFalse(AutoHunterPlanner.isHuntingAreaOccupied(1, 0, false));
         assertFalse(AutoHunterPlanner.isHuntingAreaOccupied(0, 1, false));
+    }
+
+    @Test
+    void ownTrapsDoNotCountAsCompetingTrapEvidence() {
+        Set<WorldPoint> traps = Set.of(
+                new WorldPoint(1314, 3170, 0),
+                new WorldPoint(1316, 3170, 0),
+                new WorldPoint(1314, 3172, 0),
+                new WorldPoint(1316, 3172, 0));
+        assertEquals(0, AutoHunterPlanner.foreignTrapCount(traps, traps));
+        assertFalse(AutoHunterPlanner.isHuntingAreaOccupied(0,
+                AutoHunterPlanner.foreignTrapCount(traps, traps), false));
+        assertEquals(4, AutoHunterPlanner.foreignTrapCount(traps, Set.of()));
+        assertEquals(1, AutoHunterPlanner.foreignTrapCount(traps, Set.of(
+                new WorldPoint(1314, 3170, 0),
+                new WorldPoint(1316, 3170, 0),
+                new WorldPoint(1314, 3172, 0))));
+    }
+
+    @Test
+    void spawnRingFallsBackToStartTileOnceTheSpawnWaitExpires() {
+        WorldPoint start = new WorldPoint(1316, 3170, 0);
+        WorldPoint spawn = new WorldPoint(1318, 3172, 0);
+        assertEquals(start, AutoHunterPlanner.layoutCenter(false, spawn, start, false));
+        assertEquals(spawn, AutoHunterPlanner.layoutCenter(true, spawn, start, false));
+        assertEquals(spawn, AutoHunterPlanner.layoutCenter(true, spawn, start, true));
+        assertNull(AutoHunterPlanner.layoutCenter(true, null, start, false));
+        assertEquals(start, AutoHunterPlanner.layoutCenter(true, null, start, true));
     }
 
     @Test

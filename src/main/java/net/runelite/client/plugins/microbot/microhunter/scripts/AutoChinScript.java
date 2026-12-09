@@ -40,6 +40,7 @@ import java.util.Comparator;
 import java.util.Collections;
 import java.util.EnumSet;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -82,6 +83,7 @@ public class AutoChinScript extends Script {
     private static final long REBUILD_TIMEOUT_MS = 9_000;
     private static final long SCENE_BASELINE_MS = 10_000;
     private static final long SPAWN_EXPIRY_MS = 600_000;
+    private static final long SPAWN_CENTER_WAIT_MS = 30_000;
     private static final long MOUSE_WANDER_MIN_INTERVAL_MS = 45_000;
     private static final long MOUSE_WANDER_MAX_INTERVAL_MS = 120_001;
     private static final long LOGIN_SCENE_SETTLE_MS = 1_800;
@@ -418,7 +420,14 @@ public class AutoChinScript extends Script {
                 .toList().forEach(object -> addTrapTileIfPresent(trapTiles, object.getWorldLocation()));
         Microbot.getRs2TileItemCache().query().withId(ItemID.BOX_TRAP).within(center, radius)
                 .toList().forEach(item -> addTrapTileIfPresent(trapTiles, item.getWorldLocation()));
-        return trapTiles.size();
+        return AutoHunterPlanner.foreignTrapCount(trapTiles, ownTrapTiles());
+    }
+
+    private Set<WorldPoint> ownTrapTiles() {
+        if (hunterPlugin == null) return Collections.emptySet();
+        return Microbot.getClientThread().<Set<WorldPoint>>runOnClientThreadOptional(
+                () -> new HashSet<>(hunterPlugin.getTraps().keySet()))
+                .orElseGet(Collections::emptySet);
     }
 
     private void addTrapTileIfPresent(Set<WorldPoint> trapTiles, WorldPoint tile) {
@@ -755,12 +764,14 @@ public class AutoChinScript extends Script {
     private boolean ensureLayout(AutoHunterConfig config) {
         if (layoutCenter != null && layoutSlots.size() == trapLimit) return true;
 
-        WorldPoint preferredCenter = config.useSpawnRing() ? bestSpawnTile : startTile;
+        WorldPoint spawnTile = bestSpawnTile;
+        WorldPoint preferredCenter = AutoHunterPlanner.layoutCenter(config.useSpawnRing(), spawnTile,
+                startTile, System.currentTimeMillis() >= baselineUntil + SPAWN_CENTER_WAIT_MS);
         if (preferredCenter == null) return false;
 
         List<WorldPoint> candidateCenters = new ArrayList<>();
         candidateCenters.add(preferredCenter);
-        if (!config.useSpawnRing()) {
+        if (!preferredCenter.equals(spawnTile)) {
             AutoHunterPlanner.placementGrid(preferredCenter, 2).stream()
                     .filter(center -> !center.equals(preferredCenter))
                     .sorted(Comparator.comparingInt(preferredCenter::distanceTo))
