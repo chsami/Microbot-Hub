@@ -559,6 +559,13 @@ public class MiningSession extends Session {
     private void tickMiningInternal(MLMMiningSpot spot, SackState sackState,
                                     AtomicLong globalLastXpTime, long now) {
 
+        WorldPoint playerAtTick = Rs2Player.getWorldLocation();
+        if (playerAtTick == null) {
+            log.debug("[MiningSession] Player location unavailable - holding this tick");
+            scheduleNextAdaptive(180L, 600L);
+            return;
+        }
+
         updateRememberedRockfalls();
         cleanupRecentFailures();
 
@@ -709,7 +716,7 @@ public class MiningSession extends Session {
 
             // -----------------------------------------------------------------
             case CLEARING_OBSTACLE: {
-                Rs2TileObjectModel rockfall = findNearbyRockfall();
+                Rs2TileObjectModel rockfall = findNearbyRockfall(playerAtTick);
                 if (rockfall == null) {
                     log.info("[MiningSession] Obstacle cleared - resuming mining");
                     transitionSub(miningEntrySubState(spot));
@@ -812,7 +819,7 @@ public class MiningSession extends Session {
                 }
                 WorldPoint repositionTarget = getFirstAnchor(spot);
                 if (repositionTarget != null) {
-                    walkTowardMiningTarget(repositionTarget, spot, Rs2Player.getWorldLocation());
+                    walkTowardMiningTarget(repositionTarget, spot, playerAtTick);
                     scheduleNextAdaptive(500L, 2000L);
                     transitionSub(MiningSubState.WALKING);
                 } else {
@@ -924,7 +931,7 @@ public class MiningSession extends Session {
                 }
                 // A rockfall can spawn while we're walking. If one now blocks the path, bail out
                 // immediately instead of timing out in CONFIRMED.
-                if (targetVein != null && isVeinBarred(spot, Rs2Player.getWorldLocation(), targetVein)) {
+                if (targetVein != null && isVeinBarred(spot, playerAtTick, targetVein)) {
                     log.debug("[MiningSession] Barred path after arriving - reselecting");
                     markFailed(targetVein);
                     transitionSub(MiningSubState.SELECTED);
@@ -962,7 +969,7 @@ public class MiningSession extends Session {
                     break;
                 }
                 if (targetVein != null && subElapsed() > 3_000L) {
-                    if (isVeinBarred(spot, Rs2Player.getWorldLocation(), targetVein)) {
+                    if (isVeinBarred(spot, playerAtTick, targetVein)) {
                         log.debug("[MiningSession] Path barred during CONFIRMED - reselecting");
                         markFailed(targetVein);
                         transitionSub(MiningSubState.DEPLETED);
@@ -1023,7 +1030,7 @@ public class MiningSession extends Session {
                 }
 
                 // Check if player is too far from the vein (>2 tiles)
-                if (targetVein != null && Rs2Player.getWorldLocation().distanceTo(targetVein) > 2) {
+                if (targetVein != null && playerAtTick.distanceTo(targetVein) > 2) {
                     log.debug("[MiningSession] Player too far from vein - reselecting");
                     transitionSub(shouldSkipSpotWalk(spot) ? MiningSubState.SELECTED : MiningSubState.WALKING);
                     break;
@@ -1942,9 +1949,9 @@ public class MiningSession extends Session {
     }
 
     /** Finds a nearby rockfall object. */
-    private Rs2TileObjectModel findNearbyRockfall() {
+    private Rs2TileObjectModel findNearbyRockfall(WorldPoint player) {
         return tileCache.query()
-                .where(o -> isRockfall(o.getId()) && o.getWorldLocation().distanceTo(Rs2Player.getWorldLocation()) <= 3)
+                .where(o -> isRockfall(o.getId()) && o.getWorldLocation().distanceTo(player) <= 3)
                 .nearest();
     }
 
