@@ -127,7 +127,7 @@ public interface AutoWoodcuttingConfig extends Config {
     @ConfigItem(
             keyName = "LootSeeds",
             name = "Loot Seeds",
-            description = "Loot seeds from events",
+            description = "Loot seeds dropped for you by events and bank them. Seeds other players drop are left on the ground",
             position = 8,
             section = generalSection
     )
