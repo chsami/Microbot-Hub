@@ -377,6 +377,10 @@ public class BarrowsScript extends Script {
                             digIntoTheMound(mound);
                         }
 
+                        if (Rs2Player.getWorldLocation() == null) {
+                            return;
+                        }
+
                         if (isInCryptMound()) {
                             Microbot.log("We're in the mound");
 
@@ -755,6 +759,9 @@ public class BarrowsScript extends Script {
                         return;
                     }
                     if(!Rs2Bank.isOpen()){
+                        if(Rs2Player.getWorldLocation() == null){
+                            return;
+                        }
                         stopFutureWalker();
                         // From Barrows / crypt / tunnels / POH: RoD to Ferox — never walk Burgh.
                         if(isNearBarrows() || inTunnels || isInPlayerOwnedHouse()
@@ -1480,7 +1487,10 @@ public class BarrowsScript extends Script {
 
             WorldPoint here = Rs2Player.getWorldLocation();
             if (here == null) {
-                if (++missingLocationWaits > BarrowsTunnelRules.MAX_MISSING_LOCATION_WAITS) break;
+                if (++missingLocationWaits > BarrowsTunnelRules.MAX_MISSING_LOCATION_WAITS) {
+                    Microbot.log("Area still loading after digging into the mound — will retry next tick.");
+                    break;
+                }
                 sleepUntil(() -> Rs2Player.getWorldLocation() != null, Rs2Random.between(1000, 2000));
                 continue;
             }
@@ -1562,7 +1572,10 @@ public class BarrowsScript extends Script {
                     if (!super.isRunning()) break;
 
                     if (Rs2Player.getWorldLocation() == null) {
-                        if (++missingLocationWaits > BarrowsTunnelRules.MAX_MISSING_LOCATION_WAITS) break;
+                        if (++missingLocationWaits > BarrowsTunnelRules.MAX_MISSING_LOCATION_WAITS) {
+                            Microbot.log("Area still loading after leaving the mound — will retry next tick.");
+                            break;
+                        }
                         sleepUntil(() -> Rs2Player.getWorldLocation() != null, Rs2Random.between(1000, 2000));
                         continue;
                     }
