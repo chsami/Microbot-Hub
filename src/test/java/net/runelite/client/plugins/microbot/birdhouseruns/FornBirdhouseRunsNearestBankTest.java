@@ -53,6 +53,7 @@ class FornBirdhouseRunsNearestBankTest {
     private MockedStatic<Rs2Walker> walker;
     private MockedStatic<Rs2InventorySetup> inventorySetups;
     private MockedStatic<ShortestPathPlugin> shortestPath;
+    private PathfinderConfig pathfinderConfig;
 
     @BeforeEach
     void setUp() {
@@ -71,7 +72,8 @@ class FornBirdhouseRunsNearestBankTest {
         inventory.when(Rs2Inventory::items).thenAnswer(invocation -> Stream.empty());
         inventory.when(() -> Rs2Inventory.count(anyInt())).thenReturn(0);
         bank.when(Rs2Bank::getNearestBank).thenReturn(null);
-        shortestPath.when(ShortestPathPlugin::getPathfinderConfig).thenReturn(mock(PathfinderConfig.class));
+        pathfinderConfig = mock(PathfinderConfig.class);
+        shortestPath.when(ShortestPathPlugin::getPathfinderConfig).thenReturn(pathfinderConfig);
     }
 
     @AfterEach
@@ -88,7 +90,7 @@ class FornBirdhouseRunsNearestBankTest {
     }
 
     @Test
-    void inventorySetupGearingWaitsForANearestBankInsteadOfThrowing() throws Exception {
+    void inventorySetupGearingRetriesBrieflyThenStopsWithoutANearestBank() throws Exception {
         FornBirdhouseRunsConfig config = mock(FornBirdhouseRunsConfig.class);
         InventorySetup setup = mock(InventorySetup.class);
         when(setup.getName()).thenReturn("birdhouse");
@@ -101,33 +103,44 @@ class FornBirdhouseRunsNearestBankTest {
             FornBirdhouseRunsScript script = new FornBirdhouseRunsScript(mock(FornBirdhouseRunsPlugin.class), config);
             Runnable tick = startLoop(script);
 
-            tick.run();
-            tick.run();
-
-            bank.verify(Rs2Bank::getNearestBank, times(2));
-            walker.verify(() -> Rs2Walker.walkTo(any(WorldPoint.class), anyInt()), never());
+            assertRetriesThenStops(script, tick);
             for (Rs2InventorySetup loader : loaders.constructed()) {
                 verify(loader, never()).loadEquipment();
                 verify(loader, never()).loadInventory();
             }
-            assertFalse(readField(script, "initialized", Boolean.class));
-            assertEquals(FornBirdhouseRunsInfo.states.GEARING, FornBirdhouseRunsInfo.botStatus);
         }
     }
 
     @Test
-    void manualInventorySetupFailsCleanlyWithoutANearestBank() throws Exception {
+    void manualInventorySetupRetriesBrieflyThenStopsWithoutANearestBank() throws Exception {
         FornBirdhouseRunsConfig config = mock(FornBirdhouseRunsConfig.class);
         when(config.useInventorySetup()).thenReturn(false);
         FornBirdhouseRunsScript script = new FornBirdhouseRunsScript(mock(FornBirdhouseRunsPlugin.class), config);
         Runnable tick = startLoop(script);
 
+        assertRetriesThenStops(script, tick);
+        bank.verify(Rs2Bank::openBank, never());
+    }
+
+    private void assertRetriesThenStops(FornBirdhouseRunsScript script, Runnable tick) throws Exception {
+        for (int i = 1; i < FornBirdhouseRunsScript.MAX_NEAREST_BANK_ATTEMPTS; i++) {
+            tick.run();
+        }
+
+        bank.verify(Rs2Bank::getNearestBank, times(FornBirdhouseRunsScript.MAX_NEAREST_BANK_ATTEMPTS - 1));
+        verify(pathfinderConfig, never()).setRestrictedTiles();
+        assertFalse(readField(script, "initialized", Boolean.class));
+        assertEquals("", readField(script, "setupErrorMessage", String.class));
+        assertEquals(FornBirdhouseRunsInfo.states.GEARING, FornBirdhouseRunsInfo.botStatus);
+
         tick.run();
 
-        bank.verify(Rs2Bank::getNearestBank, times(1));
-        bank.verify(Rs2Bank::openBank, never());
+        bank.verify(Rs2Bank::getNearestBank, times(FornBirdhouseRunsScript.MAX_NEAREST_BANK_ATTEMPTS));
+        verify(pathfinderConfig).setRestrictedTiles();
         walker.verify(() -> Rs2Walker.walkTo(any(WorldPoint.class), anyInt()), never());
-        assertEquals("Could not find a nearest bank", readField(script, "setupErrorMessage", String.class));
+        assertEquals(FornBirdhouseRunsScript.NO_BANK_PATH_MESSAGE, readField(script, "setupErrorMessage", String.class));
+        assertEquals(FornBirdhouseRunsInfo.states.TELEPORTING, FornBirdhouseRunsInfo.botStatus);
+        assertEquals(0, readField(script, "nearestBankMisses", Integer.class));
     }
 
     private Runnable startLoop(FornBirdhouseRunsScript script) throws Exception {

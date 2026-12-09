@@ -86,6 +86,9 @@ public class FornBirdhouseRunsScript extends Script {
             "limpwurt seed"
     );
     private static final long STATE_STALL_TIMEOUT_MS = 120_000L;
+    static final int MAX_NEAREST_BANK_ATTEMPTS = 10;
+    static final String NO_BANK_PATH_MESSAGE = "Couldn't find a path to a bank from your current location. Walk closer to a bank and start the script again.";
+    private int nearestBankMisses;
     private boolean initialized;
     private String setupErrorMessage = "";
     private states lastObservedStatus;
@@ -125,12 +128,8 @@ public class FornBirdhouseRunsScript extends Script {
                         if (hasInventorySetup) {
                             var inventorySetup = new Rs2InventorySetup(config.inventorySetup(), mainScheduledFuture);
                             if (!inventorySetup.doesInventoryMatch() || !inventorySetup.doesEquipmentMatch()) {
-                                BankLocation nearestBank = Rs2Bank.getNearestBank();
-                                if (nearestBank == null) {
-                                    log.warn("No nearest bank found yet, retrying inventory setup next tick");
-                                    initialized = false;
-                                    return;
-                                }
+                                BankLocation nearestBank = findNearestBank();
+                                if (nearestBank == null) return;
                                 Rs2Walker.walkTo(nearestBank.getWorldPoint(), 20);
                                 if (!inventorySetup.loadEquipment() || !inventorySetup.loadInventory()) {
                                     log.error("Birdhouse run failed to load inventory setup");
@@ -146,7 +145,9 @@ public class FornBirdhouseRunsScript extends Script {
                         }
                     } else if (!hasRequiredInventory()) {
                         // Auto bank withdrawal — only if inventory isn't already prepared.
-                        if (!setupManualInventory()) {
+                        BankLocation nearestBank = findNearestBank();
+                        if (nearestBank == null) return;
+                        if (!setupManualInventory(nearestBank)) {
                             log.error("Birdhouse run failed: {}", setupErrorMessage);
                             this.shutdown();
                             return;
@@ -335,6 +336,7 @@ public class FornBirdhouseRunsScript extends Script {
         botStatus = states.TELEPORTING;
         lastObservedStatus = null;
         stateEnteredAtMs = 0L;
+        nearestBankMisses = 0;
     }
 
     private static void blockRubberCapMushrooms() {
@@ -597,15 +599,29 @@ public class FornBirdhouseRunsScript extends Script {
         return true;
     }
 
-    private boolean setupManualInventory() {
+    private BankLocation findNearestBank() {
+        BankLocation nearestBank = Rs2Bank.getNearestBank();
+        if (nearestBank != null) {
+            nearestBankMisses = 0;
+            return nearestBank;
+        }
+        nearestBankMisses++;
+        if (nearestBankMisses >= MAX_NEAREST_BANK_ATTEMPTS) {
+            setupErrorMessage = NO_BANK_PATH_MESSAGE;
+            log.error("Birdhouse run failed: {}", setupErrorMessage);
+            shutdown();
+            return null;
+        }
+        if (nearestBankMisses == 1) {
+            log.info("Couldn't find a path to a bank yet, trying again for a few seconds");
+        }
+        initialized = false;
+        return null;
+    }
+
+    private boolean setupManualInventory(BankLocation nearestBank) {
         log.info("setupManualInventory: start (player at {}, onFossilIsland={}, inv=[{}])",
                 Rs2Player.getWorldLocation(), isOnFossilIsland(), dumpInventory());
-        BankLocation nearestBank = Rs2Bank.getNearestBank();
-        if (nearestBank == null) {
-            setupErrorMessage = "Could not find a nearest bank";
-            log.error(setupErrorMessage);
-            return false;
-        }
         Rs2Walker.walkTo(nearestBank.getWorldPoint(), 20);
 
         if (!Rs2Bank.openBank()) {
