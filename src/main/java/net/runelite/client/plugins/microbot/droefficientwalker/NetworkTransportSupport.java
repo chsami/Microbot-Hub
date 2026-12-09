@@ -885,6 +885,7 @@ final class NetworkTransportSupport
     }
 
     private boolean obeliskReplan;
+    private boolean failedTransportReplan;
     private boolean stickySwampBankRetry;
     private boolean stickySwampBankJourney;
 
@@ -902,11 +903,19 @@ final class NetworkTransportSupport
         return result;
     }
 
+    boolean consumeFailedTransportReplan()
+    {
+        boolean result = failedTransportReplan;
+        failedTransportReplan = false;
+        return result;
+    }
+
     void cancel()
     {
         tzhaarDoorFailure=null;
         shantayWaterskinFailure = null;
         obeliskReplan = false;
+        failedTransportReplan = false;
         stickySwampBankRetry = false;
         stickySwampBankJourney = false;
         StickySwampExit.setBankJourney(false);
@@ -952,6 +961,11 @@ final class NetworkTransportSupport
     /** Capability admission deliberately does not require supplies that the bank is about to withdraw. */
     boolean canExecuteSelectedEdges(List<Rs2TransportEdge> selected)
     {
+        return canExecuteSelectedEdges(selected, preferredRouteTarget != null ? preferredRouteTarget : requestTarget);
+    }
+
+    boolean canExecuteSelectedEdges(List<Rs2TransportEdge> selected, WorldPoint target)
+    {
         selectedTransitionRejection = null;
         if (selected == null) return rejectSelected(null, "missing selected transitions");
         for (Rs2TransportEdge edge : selected) {
@@ -963,9 +977,10 @@ final class NetworkTransportSupport
             if (MaxPohSupport.isHouseEdge(edge) && MaxPohSupport.enabled()
                 && MaxPohSupport.routes().stream().anyMatch(source ->
                     MaxPohSupport.isLeg(source) && sameTransition(edge, source)
+                        && !isTransportRuntimeBlocked(source, target)
                         && MaxPohSupport.usable(source))) continue;
-            if (sharedCatalog.stream().anyMatch(source -> sameTransition(edge, source))
-                || sharedCatalogEdges.values().stream().anyMatch(source -> sameTransition(edge, source))) continue;
+            if (sharedCatalog.stream().anyMatch(source -> sameTransition(edge, source) && !isTransportRuntimeBlocked(source, target))
+                || sharedCatalogEdges.values().stream().anyMatch(source -> sameTransition(edge, source) && !isTransportRuntimeBlocked(source, target))) continue;
             // The maintained resource proves the full identity; the native graph must also
             // contain its actual interaction, or the dedicated network must own that source.
             boolean represented = false;
@@ -973,8 +988,9 @@ final class NetworkTransportSupport
                 if (group == null) continue;
                 for (Transport source : group) {
                     if (!sameTransition(edge, source)) continue;
+                    if (isTransportRuntimeBlocked(source, target)) continue;
                     represented = baseTransports.stream().anyMatch(nativeEdge -> nativeInteractionMatches(source, nativeEdge))
-                        || dedicatedNetworkSupports(source);
+                        || dedicatedNetworkSupports(source, target);
                     if (represented) break;
                 }
                 if (represented) break;
@@ -987,7 +1003,11 @@ final class NetworkTransportSupport
     boolean canExecuteCompleteRoute(CompleteRouteDiscovery.Choice choice)
     {
         if (choice == null || choice.route == null) return rejectSelected(null, "missing complete route");
-        if (!canExecuteSelectedEdges(TransportSupplyPlanner.edges(choice.route))) return false;
+        List<WorldPoint> path = choice.route.getPath();
+        WorldPoint target = path != null && !path.isEmpty()
+            ? path.get(path.size() - 1)
+            : (preferredRouteTarget != null ? preferredRouteTarget : requestTarget);
+        if (!canExecuteSelectedEdges(TransportSupplyPlanner.edges(choice.route), target)) return false;
         try {
             List<?> providers = unrestrictedProviders != null ? unrestrictedProviders
                 : (List<?>) field(engineClass, "teleportProviders").get(engine);
@@ -1039,8 +1059,9 @@ final class NetworkTransportSupport
             && Objects.equals(source.getName(), transportString(edge, transportTargetField));
     }
 
-    private boolean dedicatedNetworkSupports(Transport source)
+    private boolean dedicatedNetworkSupports(Transport source, WorldPoint target)
     {
+        if (isTransportRuntimeBlocked(source, target)) return false;
         // A missing carried fare must not hide this maintained executor before withdrawal.
         if (source.getType() == TransportType.MINECART && source.getObjectId() == KOUREND_MINECART_OBJECT_ID
             && kourendMinecartStops.stream().anyMatch(stop -> stop.point.equals(source.getOrigin()))
@@ -1050,6 +1071,108 @@ final class NetworkTransportSupport
         if (source.getType() == TransportType.CHARTER_SHIP && charterRows.stream().anyMatch(row ->
             Objects.equals(row.origin, source.getOrigin()) && Objects.equals(row.destination, source.getDestination()))) return true;
         return injectedEdges.values().stream().anyMatch(edge -> networkMatchesSource(source, edge));
+    }
+
+    private boolean isTransportRuntimeBlocked(Transport source, WorldPoint target)
+    {
+        if (source == null) return true;
+        if (failedSharedEdges != null && !failedSharedEdges.isEmpty()
+            && failedSharedEdges.contains(sharedEdgeKey(source)))
+        {
+            return true;
+        }
+        TransportType type = source.getType();
+        if (type == TransportType.TELEPORTATION_MINIGAME)
+        {
+            if (config != null && !config.useMinigameTeleports()) return true;
+            if (config != null && client != null && !minigameCooldownReady()) return true;
+            if (target != null && Objects.equals(minigamesSuppressedForTarget, target)) return true;
+            String display = source.getDisplayInfo();
+            if (sessionMinigameBlacklist != null && display != null
+                && sessionMinigameBlacklist.contains(display.toLowerCase(Locale.ROOT)))
+            {
+                return true;
+            }
+        }
+        else if (type == TransportType.CHARTER_SHIP)
+        {
+            if (config != null && !config.useCharterShips()) return true;
+            String key = charterKey(source.getOrigin(), source.getDestination());
+            if ((sessionCharterBlacklist != null && sessionCharterBlacklist.contains(key))
+                || (requestCharterBlacklist != null && requestCharterBlacklist.contains(key)))
+            {
+                return true;
+            }
+        }
+        else if (type == TransportType.MAGIC_MUSHTREE)
+        {
+            if (config != null && !magicMushtreesAllowed) return true;
+            String key = networkKey(EdgeType.MUSHTREE, source.getOrigin(), source.getDestination());
+            if ((sessionNetworkBlacklist != null && sessionNetworkBlacklist.contains(key))
+                || (requestNetworkBlacklist != null && requestNetworkBlacklist.contains(key)))
+            {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    /**
+     * Thread-safe immutable snapshot of currently blocked/suppressed transports for off-thread
+     * {@code Rs2PathApi} comparisons (weighted advisor, complete route discovery, supply analysis).
+     * Must be called on the client thread before submitting background searches.
+     */
+    Predicate<Transport> runtimeTransportExcluder(WorldPoint target)
+    {
+        boolean suppressAllMinigames = (config != null && !config.useMinigameTeleports())
+            || (config != null && client != null && !minigameCooldownReady())
+            || (target != null && Objects.equals(minigamesSuppressedForTarget, target));
+        Set<String> blockedMinigames = sessionMinigameBlacklist == null || sessionMinigameBlacklist.isEmpty()
+            ? Set.of() : Set.copyOf(sessionMinigameBlacklist);
+        boolean suppressAllCharters = config != null && !config.useCharterShips();
+        Set<String> blockedCharters = new HashSet<>();
+        if (sessionCharterBlacklist != null) blockedCharters.addAll(sessionCharterBlacklist);
+        if (requestCharterBlacklist != null) blockedCharters.addAll(requestCharterBlacklist);
+        boolean suppressAllMushtrees = config != null && !magicMushtreesAllowed;
+        Set<String> blockedNetwork = new HashSet<>();
+        if (sessionNetworkBlacklist != null) blockedNetwork.addAll(sessionNetworkBlacklist);
+        if (requestNetworkBlacklist != null) blockedNetwork.addAll(requestNetworkBlacklist);
+        Set<String> blockedShared = failedSharedEdges == null || failedSharedEdges.isEmpty()
+            ? Set.of() : Set.copyOf(failedSharedEdges);
+
+        if (!suppressAllMinigames && blockedMinigames.isEmpty()
+            && !suppressAllCharters && blockedCharters.isEmpty()
+            && !suppressAllMushtrees && blockedNetwork.isEmpty()
+            && blockedShared.isEmpty())
+        {
+            return null;
+        }
+        Set<String> immutableCharters = Set.copyOf(blockedCharters);
+        Set<String> immutableNetwork = Set.copyOf(blockedNetwork);
+        return transport -> {
+            if (transport == null) return false;
+            if (!blockedShared.isEmpty() && blockedShared.contains(sharedEdgeKey(transport))) return true;
+            TransportType type = transport.getType();
+            if (type == TransportType.TELEPORTATION_MINIGAME)
+            {
+                if (suppressAllMinigames) return true;
+                String display = transport.getDisplayInfo();
+                return display != null && blockedMinigames.contains(display.toLowerCase(Locale.ROOT));
+            }
+            if (type == TransportType.CHARTER_SHIP)
+            {
+                if (suppressAllCharters) return true;
+                return !immutableCharters.isEmpty()
+                    && immutableCharters.contains(charterKey(transport.getOrigin(), transport.getDestination()));
+            }
+            if (type == TransportType.MAGIC_MUSHTREE)
+            {
+                if (suppressAllMushtrees) return true;
+                return !immutableNetwork.isEmpty()
+                    && immutableNetwork.contains(networkKey(EdgeType.MUSHTREE, transport.getOrigin(), transport.getDestination()));
+            }
+            return false;
+        };
     }
 
     private static boolean networkMatchesSource(Transport source, NetworkEdge edge)
@@ -3251,12 +3374,23 @@ final class NetworkTransportSupport
         return elapsed > MINIGAME_COOLDOWN_MINUTES;
     }
 
+    private volatile boolean lastMinigameActivated;
+    private volatile boolean lastMinigameRetryableUiFailure;
+
     private ExecutionResult executeMinigame(NetworkEdge edge)
     {
+        lastMinigameActivated = false;
+        lastMinigameRetryableUiFailure = false;
         ExecutionResult result = executeMinigameAttempt(edge);
-        // One transient UI rejection must not strand the Crash Island return for the whole session.
-        if (result == ExecutionResult.FAILED && ApeAtollTransports.crashIsland(edge.origin)
-            && !Thread.currentThread().isInterrupted()) return executeMinigameAttempt(edge);
+        // One transient Grouping UI rejection must not strand any journey (or Crash Island
+        // return) before teleport activation has even been sent.
+        if (result == ExecutionResult.FAILED && !lastMinigameActivated
+            && (lastMinigameRetryableUiFailure || ApeAtollTransports.crashIsland(edge.origin))
+            && !Thread.currentThread().isInterrupted())
+        {
+            lastMinigameRetryableUiFailure = false;
+            return executeMinigameAttempt(edge);
+        }
         return result;
     }
 
@@ -3271,9 +3405,17 @@ final class NetworkTransportSupport
             }
             if (Rs2Dialogue.isInDialogue())
             {
+                // Clear any leftover Grouping suggested-world prompt without touching unrelated dialogues.
+                if (advanceMinigameSuggestedWorldDialogue(edge, false))
+                {
+                    waitUntil(() -> !Rs2Dialogue.isInDialogue(), 2_000L);
+                }
+            }
+            if (Rs2Dialogue.isInDialogue())
+            {
                 // The Crash Island fallback can inherit the preceding boat's dialogue.
                 // Dismiss that stale conversation before opening Grouping; it is not an unlock failure.
-                if (!ApeAtollTransports.crashIsland(edge.origin)) return minigameUiFailure(edge, "dialogue-open");
+                if (!ApeAtollTransports.crashIsland(edge.origin)) return minigameUiFailure(edge, "dialogue-open", false);
                 Rs2Keyboard.keyPress(java.awt.event.KeyEvent.VK_ESCAPE);
                 if (!waitUntil(() -> !Rs2Dialogue.isInDialogue(), 2_000L)) return minigameUiFailure(edge, "dialogue-close");
             }
@@ -3288,7 +3430,7 @@ final class NetworkTransportSupport
             if (!waitUntil(() -> minigameWidgetVisible(GROUPING_BUTTON_COMPONENT_ID), MINIGAME_UI_WAIT_MS))
                 return minigameUiFailure(edge, "grouping-button");
 
-            // The recorded UI opens 707.5, then renders the actual 76.x panel. An internal
+            // The Grouping tab opens 707.5, then renders the 76.x panel. An internal
             // onOp listener is not evidence that this panel is ready or even selected.
             if (!minigameWidgetVisible(SELECTED_MINIGAME_COMPONENT_ID))
             {
@@ -3308,24 +3450,46 @@ final class NetworkTransportSupport
                     return minigameUiFailure(edge, "destination-dropdown");
                 if (!minigameListReady())
                 {
-                    if (!Rs2Widget.clickWidget(Rs2Widget.getWidget(DROPDOWN_BUTTON_COMPONENT_ID)))
+                    Widget dropdown = Rs2Widget.getWidget(DROPDOWN_BUTTON_COMPONENT_ID);
+                    if (!Rs2Widget.clickWidget(dropdown))
                         return minigameUiFailure(edge, "dropdown-click");
-                    if (!waitUntil(this::minigameListReady, MINIGAME_UI_WAIT_MS))
-                        return minigameUiFailure(edge, "destination-list");
+                    if (!waitUntil(this::minigameListReady, 2_500L))
+                    {
+                        // Fallback: if the raw click did not open the dropdown, invoke CC_OP Select
+                        // directly on the dropdown toggle widget (76.24).
+                        Rectangle dropdownBounds = minigameWidgetBounds(DROPDOWN_BUTTON_COMPONENT_ID);
+                        if (dropdownBounds != null)
+                        {
+                            NewMenuEntry openDropdown = new NewMenuEntry()
+                                .option("Select").target("").identifier(1).type(MenuAction.CC_OP)
+                                .param0(-1).param1(DROPDOWN_BUTTON_COMPONENT_ID).forceLeftClick(false);
+                            Microbot.doInvoke(openDropdown, dropdownBounds);
+                        }
+                        if (!waitUntil(this::minigameListReady, MINIGAME_UI_WAIT_MS))
+                            return minigameUiFailure(edge, "destination-list");
+                    }
                 }
                 if (!waitUntil(() -> minigameDestinationIndex(destination) >= 0, MINIGAME_UI_WAIT_MS))
                     return ExecutionResult.MISSING_DESTINATION;
                 int destinationIndex = minigameDestinationIndex(destination);
                 if (destinationIndex < 0) return minigameUiFailure(edge, "destination-disappeared");
+                // Click inside the visible row area. A 1x1 placeholder clicks at the resting pointer
+                // (the dropdown toggle just clicked), closing the list before Select lands.
+                Rectangle row = minigameDestinationRowArea(destination);
+                if (row == null) return minigameUiFailure(edge, "destination-row-bounds");
                 NewMenuEntry select = new NewMenuEntry()
                     .option("Select").target("").identifier(1).type(MenuAction.CC_OP)
                     .param0(destinationIndex).param1(MINIGAME_LIST_COMPONENT_ID).forceLeftClick(false);
-                Microbot.doInvoke(select, new Rectangle(1, 1));
+                Microbot.doInvoke(select, row);
                 if (!waitUntil(() -> minigameSelected(destination), MINIGAME_UI_WAIT_MS))
                     return minigameUiFailure(edge, "destination-selection");
             }
 
+            // Clicking Grouping Teleport while moving cancels the home-teleport channel in OSRS.
+            waitUntil(() -> !isLocalPlayerMoving(), 2_500L);
+
             WorldPoint startLocation = playerLocation();
+            boolean startedNearDestination = near(startLocation, edge.destination, LANDING_RADIUS);
             int cooldownBefore = Microbot.getVarbitPlayerValue(LAST_MINIGAME_TELEPORT_VARPLAYER);
 
             if (!waitUntil(() -> minigameWidgetVisible(TELEPORT_BUTTON_COMPONENT_ID), MINIGAME_UI_WAIT_MS))
@@ -3333,8 +3497,9 @@ final class NetworkTransportSupport
             Widget teleportButton = Rs2Widget.getWidget(TELEPORT_BUTTON_COMPONENT_ID);
             if (teleportButton == null || !Rs2Widget.clickWidget(teleportButton))
             {
-                return ExecutionResult.FAILED;
+                return minigameUiFailure(edge, "teleport-click");
             }
+            lastMinigameActivated = true;
             debug("minigame teleport clicked {} from={} cooldownBefore={}",
                 edge.label, startLocation, cooldownBefore);
 
@@ -3358,23 +3523,13 @@ final class NetworkTransportSupport
             }
 
             // Do not infer completion from a one-tick animation, a widget disappearing, or the
-            // engine dropping its active transport. Once activation is complete, hold
-            // this custom minigame transition for the protected full 15 seconds.
+            // engine dropping its active transport. Hold through the protected full channel +
+            // grace budget, handling any non-themed-world suggested-world confirmation prompt
+            // ("There may be more players..." -> Continue -> "No, and don't ask again.") and
+            // returning immediately once the player actually lands at the destination.
             debug("minigame activated {}; fixed channel hold={}ms expected={}",
                 edge.label, MINIGAME_FIXED_CHANNEL_MS, edge.destination);
-            if (!waitFixed(MINIGAME_FIXED_CHANNEL_MS))
-            {
-                return ExecutionResult.FAILED;
-            }
-
-            if (near(playerLocation(), edge.destination, LANDING_RADIUS))
-            {
-                return ExecutionResult.SUCCESS;
-            }
-
-            // Extra post-channel time for slow ticks, loading and landing-coordinate variance.
-            boolean landed = waitUntil(() -> near(playerLocation(), edge.destination, LANDING_RADIUS),
-                MINIGAME_LANDING_GRACE_MS);
+            boolean landed = waitForMinigameLanding(edge, startedNearDestination);
             if (!landed)
             {
                 debug("minigame fixed channel elapsed without landing {} expected={} actual={} cooldownNow={}",
@@ -3390,6 +3545,143 @@ final class NetworkTransportSupport
         }
     }
 
+    private boolean waitForMinigameLanding(NetworkEdge edge, boolean startedNearDestination)
+    {
+        long now = System.currentTimeMillis();
+        long channelDeadline = now + MINIGAME_FIXED_CHANNEL_MS;
+        long graceDeadline = channelDeadline + MINIGAME_LANDING_GRACE_MS;
+        boolean suggestedWorldNoticeSeen = false;
+        long lastDialogueActionAt = 0L;
+
+        while (!Thread.currentThread().isInterrupted())
+        {
+            now = System.currentTimeMillis();
+            if (!startedNearDestination && near(playerLocation(), edge.destination, LANDING_RADIUS))
+            {
+                return true;
+            }
+            if (now >= graceDeadline)
+            {
+                break;
+            }
+
+            if (now - lastDialogueActionAt >= 600L)
+            {
+                int dialogueOutcome = stepMinigameSuggestedWorldDialogue(edge, suggestedWorldNoticeSeen);
+                if (dialogueOutcome > 0)
+                {
+                    if (dialogueOutcome == 1) suggestedWorldNoticeSeen = true;
+                    lastDialogueActionAt = now;
+                    // Channel only begins after declining the suggested-world prompt.
+                    channelDeadline = now + MINIGAME_FIXED_CHANNEL_MS;
+                    graceDeadline = channelDeadline + MINIGAME_LANDING_GRACE_MS;
+                }
+            }
+
+            long remaining = graceDeadline - System.currentTimeMillis();
+            if (remaining <= 0L) break;
+            try
+            {
+                Thread.sleep(Math.min(100L, remaining));
+            }
+            catch (InterruptedException ex)
+            {
+                Thread.currentThread().interrupt();
+                return false;
+            }
+        }
+        return !Thread.currentThread().isInterrupted() && near(playerLocation(), edge.destination, LANDING_RADIUS);
+    }
+
+    private boolean advanceMinigameSuggestedWorldDialogue(NetworkEdge edge, boolean noticeAlreadySeen)
+    {
+        return stepMinigameSuggestedWorldDialogue(edge, noticeAlreadySeen) > 0;
+    }
+
+    /**
+     * Handles OSRS's Grouping suggested-world prompt generically across all minigames
+     * ("There may be more players participating in ... on World ..." -> Continue ->
+     * "No, and don't ask again." / "No."). Never accepts a world hop.
+     *
+     * @return 0 if no suggested-world prompt was acted on, 1 if Continue was clicked, 2 if Decline was clicked.
+     */
+    private int stepMinigameSuggestedWorldDialogue(NetworkEdge edge, boolean noticeAlreadySeen)
+    {
+        if (Rs2Dialogue.hasSelectAnOption())
+        {
+            String decline = findSuggestedWorldDeclineOption(noticeAlreadySeen);
+            if (decline != null)
+            {
+                if (Rs2Dialogue.clickOption(decline, true) || Rs2Dialogue.clickOption(decline))
+                {
+                    debug("minigame suggested-world declined destination={} option={}", edge.label, decline);
+                    return 2;
+                }
+            }
+            return 0;
+        }
+        if (Rs2Dialogue.hasContinue())
+        {
+            String text = sanitizeMinigameText(Rs2Dialogue.getDialogueText()).toLowerCase(Locale.ROOT);
+            if (isSuggestedWorldNotice(text))
+            {
+                Rs2Dialogue.clickContinue();
+                debug("minigame suggested-world notice continued destination={}", edge.label);
+                return 1;
+            }
+        }
+        return 0;
+    }
+
+    static boolean isSuggestedWorldNotice(String sanitizedLowerText)
+    {
+        if (sanitizedLowerText == null || sanitizedLowerText.isEmpty()) return false;
+        return (sanitizedLowerText.contains("more players") && sanitizedLowerText.contains("world"))
+            || (sanitizedLowerText.contains("participating") && sanitizedLowerText.contains("world"))
+            || sanitizedLowerText.contains("themed world");
+    }
+
+    private String findSuggestedWorldDeclineOption(boolean noticeAlreadySeen)
+    {
+        return Microbot.getClientThread().runOnClientThreadOptional(() -> {
+            List<Widget> options = Rs2Dialogue.getDialogueOptions();
+            if (options == null || options.isEmpty()) return null;
+            String dontAsk = null;
+            String plainNo = null;
+            boolean looksLikeWorldHopPrompt = noticeAlreadySeen;
+            String question = sanitizeMinigameText(Rs2Dialogue.getQuestion()).toLowerCase(Locale.ROOT);
+            if (question.contains("world") || question.contains("hop") || question.contains("switch"))
+            {
+                looksLikeWorldHopPrompt = true;
+            }
+            for (Widget widget : options)
+            {
+                if (widget == null || widget.isHidden()) continue;
+                String raw = sanitizeMinigameText(widget.getText());
+                String normalized = raw.toLowerCase(Locale.ROOT).replaceAll("[^a-z]", "");
+                if (normalized.equals("noanddontaskagain") || normalized.equals("nodontaskagain"))
+                {
+                    dontAsk = raw;
+                    looksLikeWorldHopPrompt = true;
+                }
+                else if (normalized.equals("no") && plainNo == null)
+                {
+                    plainNo = raw;
+                }
+            }
+            if (dontAsk != null) return dontAsk;
+            return looksLikeWorldHopPrompt ? plainNo : null;
+        }).orElse(null);
+    }
+
+    private boolean isLocalPlayerMoving()
+    {
+        return Microbot.getClientThread().runOnClientThreadOptional(() -> {
+            Player player = client.getLocalPlayer();
+            return player != null && player.getPoseAnimation() != player.getIdlePoseAnimation();
+        }).orElse(false);
+    }
+
     private boolean minigameWidgetVisible(int id)
     {
         return Microbot.getClientThread().runOnClientThreadOptional(() -> {
@@ -3403,7 +3695,7 @@ final class NetworkTransportSupport
         return Microbot.getClientThread().runOnClientThreadOptional(() -> {
             Widget selected = Rs2Widget.getWidget(SELECTED_MINIGAME_COMPONENT_ID);
             return selected != null && !selected.isHidden() && selected.getText() != null
-                && net.runelite.client.util.Text.removeTags(selected.getText()).trim().equalsIgnoreCase(destination);
+                && minigameNameMatches(selected.getText(), destination);
         }).orElse(false);
     }
 
@@ -3412,16 +3704,84 @@ final class NetworkTransportSupport
         return Microbot.getClientThread().invoke(() -> {
             Widget root = Rs2Widget.getWidget(MINIGAME_LIST_COMPONENT_ID);
             if (root == null || root.getDynamicChildren() == null) return -1;
-            List<Widget> widgets = Arrays.stream(root.getDynamicChildren())
-                .filter(Objects::nonNull).collect(Collectors.toList());
-            Widget choice = Rs2Widget.findWidget(destination, widgets);
+            Widget choice = findMinigameRowWidget(root, destination);
             return choice == null ? -1 : choice.getIndex();
         });
+    }
+
+    /** The destination row clipped to the list's visible area, on the client thread; null when unknown. */
+    private Rectangle minigameDestinationRowArea(String destination)
+    {
+        return Microbot.getClientThread().runOnClientThreadOptional(() -> {
+            Widget root = Rs2Widget.getWidget(MINIGAME_LIST_COMPONENT_ID);
+            if (root == null || root.getDynamicChildren() == null) return null;
+            Widget choice = findMinigameRowWidget(root, destination);
+            return choice == null ? null : visibleRowArea(choice.getBounds(), root.getBounds());
+        }).orElse(null);
+    }
+
+    private static Widget findMinigameRowWidget(Widget root, String destination)
+    {
+        List<Widget> widgets = Arrays.stream(root.getDynamicChildren())
+            .filter(Objects::nonNull).collect(Collectors.toList());
+        Widget choice = Rs2Widget.findWidget(destination, widgets);
+        if (choice != null) return choice;
+        for (Widget widget : widgets)
+        {
+            if (minigameNameMatches(widget.getText(), destination)) return widget;
+        }
+        return null;
+    }
+
+    static boolean minigameNameMatches(String uiText, String destination)
+    {
+        if (uiText == null || destination == null) return false;
+        String cleanUi = sanitizeMinigameText(uiText);
+        String cleanDest = sanitizeMinigameText(destination);
+        if (cleanUi.equalsIgnoreCase(cleanDest)) return true;
+        // Handles apostrophe/punctuation variance across Grouping labels (e.g. "Giant's Foundry" vs "Giants' Foundry").
+        String normUi = cleanUi.toLowerCase(Locale.ROOT).replaceAll("[^a-z0-9]", "");
+        String normDest = cleanDest.toLowerCase(Locale.ROOT).replaceAll("[^a-z0-9]", "");
+        return !normUi.isEmpty() && normUi.equals(normDest);
+    }
+
+    private static String sanitizeMinigameText(String text)
+    {
+        if (text == null) return "";
+        return net.runelite.client.util.Text.removeTags(text)
+            .replace("&nbsp;", " ")
+            .replace('\u00a0', ' ')
+            .trim();
+    }
+
+    /** The row clipped to the list's visible area; falls back to the list bounds when scrolled off. */
+    static Rectangle visibleRowArea(Rectangle row, Rectangle list)
+    {
+        if (list == null || list.isEmpty()) return null;
+        if (row == null || !row.intersects(list)) return list;
+        return row.intersection(list);
+    }
+
+    private Rectangle minigameWidgetBounds(int id)
+    {
+        return Microbot.getClientThread().runOnClientThreadOptional(() -> {
+            Widget widget = Rs2Widget.getWidget(id);
+            if (widget == null || widget.isHidden()) return null;
+            Rectangle bounds = widget.getBounds();
+            return bounds != null && !bounds.isEmpty() ? bounds : null;
+        }).orElse(null);
     }
 
     private boolean minigameListReady()
     {
         return Microbot.getClientThread().runOnClientThreadOptional(() -> {
+            // OSRS keeps 76.22's dynamic children populated even while closed; 76.24's sprite
+            // switches to 773 (up-arrow) only when the dropdown is genuinely open.
+            Widget dropdown = Rs2Widget.getWidget(DROPDOWN_BUTTON_COMPONENT_ID);
+            if (dropdown != null && dropdown.getSpriteId() > 0 && dropdown.getSpriteId() != 773)
+            {
+                return false;
+            }
             Widget root = Rs2Widget.getWidget(MINIGAME_LIST_COMPONENT_ID);
             return root != null && !root.isHidden() && root.getDynamicChildren() != null
                 && root.getDynamicChildren().length > 0;
@@ -3430,6 +3790,12 @@ final class NetworkTransportSupport
 
     private ExecutionResult minigameUiFailure(NetworkEdge edge, String stage)
     {
+        return minigameUiFailure(edge, stage, true);
+    }
+
+    private ExecutionResult minigameUiFailure(NetworkEdge edge, String stage, boolean retryable)
+    {
+        lastMinigameRetryableUiFailure = retryable;
         log.info("[EfficientWalker] minigame UI did not become ready destination={} stage={}; teleport not activated",
             edge.label, stage);
         return ExecutionResult.FAILED;
@@ -4533,8 +4899,11 @@ final class NetworkTransportSupport
         else if (edge.type == EdgeType.MINIGAME)
         {
             // Rejected channels can leave the advertised unlock varbit set (Mage Training
-            // Arena). Keep the failed destination excluded across nearby-target retries.
-            if (result == ExecutionResult.MISSING_DESTINATION || result == ExecutionResult.FAILED)
+            // Arena). Keep genuinely missing/rejected destinations excluded across retries,
+            // while pre-activation UI hiccups only suppress this target without permanently
+            // poisoning the minigame for the entire session.
+            if (result == ExecutionResult.MISSING_DESTINATION
+                || (result == ExecutionResult.FAILED && lastMinigameActivated))
             {
                 sessionMinigameBlacklist.add(edge.label.toLowerCase(Locale.ROOT));
                 log.info("[EfficientWalker] minigame teleport '{}' is unavailable on this account/session; blacklisting it",
@@ -4594,6 +4963,7 @@ final class NetworkTransportSupport
                 log.warn("[EfficientWalker] could not rebuild graph after a failed extra transport", ex);
             }
             replanTarget = target;
+            failedTransportReplan = true;
             stickySwampBankRetry = retrySwampBank;
         }
     }
@@ -5291,7 +5661,11 @@ final class NetworkTransportSupport
             installedKey = null;
             stickySwampBankRetry = stickySwampBankJourney && StickySwampExit.zipline(transport)
                 && StickySwampExit.bankTarget(goal);
-            if (goal != null) replanTarget = goal;
+            if (goal != null)
+            {
+                replanTarget = goal;
+                failedTransportReplan = true;
+            }
             return true;
         }
         ExecutionResult result = consumeFutureResult();
@@ -5303,7 +5677,8 @@ final class NetworkTransportSupport
             resetExecution(false);
             return true;
         }
-        if (result != ExecutionResult.SUCCESS)
+        boolean sharedFailed = result != ExecutionResult.SUCCESS;
+        if (sharedFailed)
         {
             stickySwampBankRetry = stickySwampBankJourney && StickySwampExit.zipline(transport)
                 && StickySwampExit.bankTarget(goal);
@@ -5315,7 +5690,11 @@ final class NetworkTransportSupport
         currentSharedTransport = null;
         resetExecution(false);
         installedKey = null;
-        if (goal != null) replanTarget = goal;
+        if (goal != null)
+        {
+            replanTarget = goal;
+            if (sharedFailed) failedTransportReplan = true;
+        }
         return true;
     }
 

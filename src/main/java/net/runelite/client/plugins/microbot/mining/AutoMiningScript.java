@@ -213,8 +213,8 @@ public class AutoMiningScript extends Script {
                                     }
                                     if (!itemNames.isEmpty()) {
                                         Rs2DepositBox.depositAll(i -> MiningBankRule.shouldBank(i.getName(), Arrays.asList(activeRock), itemNames));
-                                    } else if (hasGemBag) {
-                                        Rs2DepositBox.depositAllExcept("Open gem bag");
+                                    } else if (hasGemBag || Rs2Inventory.contains("pickaxe", false)) {
+                                        Rs2DepositBox.depositAllExcept(Arrays.asList("pickaxe", "open gem bag"), false);
                                     } else {
                                         Rs2DepositBox.depositAll();
                                     }
@@ -234,7 +234,11 @@ public class AutoMiningScript extends Script {
                                 }
 
                                 if (itemNames.isEmpty()) {
-                                    Rs2Bank.depositAll();
+                                    if (Rs2Inventory.contains("pickaxe", false)) {
+                                        Rs2Bank.depositAllExcept("pickaxe");
+                                    } else {
+                                        Rs2Bank.depositAll();
+                                    }
                                 } else {
                                     List<Rocks> bankRocks = config.progressiveMode() ? PROGRESSIVE_ROCKS : Arrays.asList(activeRock);
                                     Rs2Bank.depositAll(i -> MiningBankRule.shouldBank(i.getName(), bankRocks, itemNames));
@@ -419,7 +423,7 @@ public class AutoMiningScript extends Script {
                         .orElse(PROGRESSIVE_ROCKS.get(0))
                 : config.ORE();
 
-        if (rock != activeRock || activeLocation == null) {
+        if (rock != activeRock) {
             activeRock = rock;
             activeLocation = MiningRockLocations.getBestAccessibleLocation(rock);
             minedAtAnchor = false;
@@ -427,6 +431,11 @@ public class AutoMiningScript extends Script {
             noRockSince = 0;
             noRocksInRange = false;
             if (config.progressiveMode()) {
+                warnIfWildernessLocation(rock, activeLocation);
+            }
+        } else if (activeLocation == null && config.progressiveMode()) {
+            activeLocation = MiningRockLocations.getBestAccessibleLocation(rock);
+            if (activeLocation != null) {
                 warnIfWildernessLocation(rock, activeLocation);
             }
         }
@@ -485,7 +494,7 @@ public class AutoMiningScript extends Script {
                 return true;
             }
 
-            Rs2Walker.walkTo(targetPoint, PROGRESSIVE_ARRIVAL_DISTANCE);
+            Rs2Walker.walkTo(targetPoint, progressiveArrivalDistance(acceptableDistance));
             return true;
         }
 
@@ -494,6 +503,10 @@ public class AutoMiningScript extends Script {
 
     static int progressiveLeash(int distanceToStray) {
         return Math.max(1, distanceToStray);
+    }
+
+    static int progressiveArrivalDistance(int leash) {
+        return Math.min(PROGRESSIVE_ARRIVAL_DISTANCE, leash);
     }
 
     static boolean shouldReturnToAnchor(boolean progressiveMode, boolean rockFound, boolean minedAtAnchor, long noRockMillis, int distanceFromAnchor) {

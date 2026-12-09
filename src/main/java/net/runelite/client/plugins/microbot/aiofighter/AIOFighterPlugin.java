@@ -61,7 +61,7 @@ import java.util.stream.Collectors;
 )
 @Slf4j
 public class AIOFighterPlugin extends Plugin {
-    public static final String version = "2.2.23";
+    public static final String version = "2.2.24";
     public static boolean needShopping = false;
     private static final String SET = "Set";
     private static final String CENTER_TILE = ColorUtil.wrapWithColorTag("Center Tile", JagexColors.MENU_TARGET);
@@ -108,6 +108,7 @@ public class AIOFighterPlugin extends Plugin {
     private final PotionManagerScript potionManagerScript = new PotionManagerScript();
     private final SafetyScript safetyScript = new SafetyScript();
     private final SlayerScript slayerScript = new SlayerScript();
+    private final SlayerBraceletScript slayerBraceletScript = new SlayerBraceletScript();
     private final ShopScript shopScript = new ShopScript();
     private final DodgeProjectileScript dodgeScript = new DodgeProjectileScript();
     @Inject
@@ -157,6 +158,7 @@ public class AIOFighterPlugin extends Plugin {
         potionManagerScript.run(config);
         safetyScript.run(config);
         slayerScript.run(config);
+        slayerBraceletScript.run(config);
 
         applySpecialAttackConfig();
 
@@ -195,6 +197,7 @@ public class AIOFighterPlugin extends Plugin {
         potionManagerScript.shutdown();
         safetyScript.shutdown();
         slayerScript.shutdown();
+        slayerBraceletScript.shutdown();
         shopScript.shutdown();
         resetLocation();
         Microbot.getSpecialAttackConfigs().reset();
