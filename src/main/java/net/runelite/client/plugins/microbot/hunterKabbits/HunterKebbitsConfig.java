@@ -145,4 +145,15 @@ public interface HunterKebbitsConfig extends Config {
     {
         return false; // Standard: false, also droppen.
     }
+
+    @ConfigItem(
+            position = 9,
+            keyName = "dropRawKebbit",
+            name = "Drop Raw Kebbit",
+            description = "If enabled, raw kebbit meat from catches is dropped together with the fur. If disabled, the meat is kept and the script stops once the inventory is full."
+    )
+    default boolean dropRawKebbit()
+    {
+        return true;
+    }
 }
