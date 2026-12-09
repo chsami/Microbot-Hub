@@ -1,5 +1,6 @@
 package net.runelite.client.plugins.microbot.barrows;
 
+import net.runelite.api.coords.WorldPoint;
 import net.runelite.client.plugins.microbot.util.walker.WalkerState;
 import org.junit.jupiter.api.Test;
 
@@ -15,6 +16,26 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class BarrowsTunnelRulesTest
 {
+    @Test
+    void cryptPlaneCheckToleratesAMissingPlayerLocation()
+    {
+        assertFalse(BarrowsTunnelRules.isOnCryptPlane(null));
+        assertFalse(BarrowsTunnelRules.isOnCryptPlane(new WorldPoint(3565, 3289, 0)));
+        assertTrue(BarrowsTunnelRules.isOnCryptPlane(new WorldPoint(3557, 9703, 3)));
+
+        assertFalse(BarrowsTunnelRules.isOffCryptPlane(null));
+        assertFalse(BarrowsTunnelRules.isOffCryptPlane(new WorldPoint(3557, 9703, 3)));
+        assertTrue(BarrowsTunnelRules.isOffCryptPlane(new WorldPoint(3565, 3289, 0)));
+    }
+
+    @Test
+    void tunnelExitCheckToleratesAMissingPlayerLocation()
+    {
+        assertFalse(BarrowsTunnelRules.isOutsideTunnelRows(null));
+        assertFalse(BarrowsTunnelRules.isOutsideTunnelRows(new WorldPoint(3552, 9694, 0)));
+        assertTrue(BarrowsTunnelRules.isOutsideTunnelRows(new WorldPoint(3565, 3289, 0)));
+    }
+
     @Test
     void failedChestWalkClearsTheRouteForAFreshPlan()
     {
