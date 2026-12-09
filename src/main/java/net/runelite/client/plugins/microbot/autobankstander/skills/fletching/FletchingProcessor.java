@@ -1,15 +1,22 @@
 package net.runelite.client.plugins.microbot.autobankstander.skills.fletching;
 
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.List;
+import java.util.stream.Collectors;
 
 import net.runelite.api.Skill;
+import net.runelite.api.gameval.ItemID;
+import net.runelite.api.widgets.Widget;
+import net.runelite.client.plugins.microbot.Microbot;
 import net.runelite.client.plugins.microbot.autobankstander.processors.BankStandingProcessor;
 import net.runelite.client.plugins.microbot.autobankstander.skills.fletching.enums.*;
 import net.runelite.client.plugins.microbot.util.bank.Rs2Bank;
 import net.runelite.client.plugins.microbot.util.dialogues.Rs2Dialogue;
 import net.runelite.client.plugins.microbot.util.inventory.Rs2Inventory;
+import net.runelite.client.plugins.microbot.util.misc.Rs2UiHelper;
 import net.runelite.client.plugins.microbot.util.player.Rs2Player;
+import net.runelite.client.plugins.microbot.util.widget.Rs2Widget;
 
 import lombok.extern.slf4j.Slf4j;
 
@@ -34,7 +41,8 @@ public class FletchingProcessor implements BankStandingProcessor {
     // processing state tracking
     private long processingStartTime;
     private boolean hadAllMaterialsWhenStarted;
-    
+    private boolean makeMenuUnmatched;
+
     public FletchingProcessor(FletchingMode mode, DartType dart, BoltType bolt, ArrowType arrow, 
                             JavelinType javelin, BowType bow, CrossbowType crossbow, ShieldType shield) {
         log.info("Initializing FletchingProcessor with mode: {}", mode);
@@ -293,7 +301,11 @@ public class FletchingProcessor implements BankStandingProcessor {
                 // fall through to restart processing
             }
         }
-        
+
+        return processSelectedMode() || makeMenuUnmatched;
+    }
+
+    private boolean processSelectedMode() {
         switch (mode) {
             case DARTS:
                 return processDarts();
@@ -316,6 +328,9 @@ public class FletchingProcessor implements BankStandingProcessor {
     
     @Override
     public boolean canContinueProcessing() {
+        if (makeMenuUnmatched) {
+            return false;
+        }
         switch (mode) {
             case DARTS:
                 return selectedDart != null && 
@@ -336,15 +351,15 @@ public class FletchingProcessor implements BankStandingProcessor {
             case BOWS:
                 return selectedBow != null && 
                        (hasRequiredItems() || 
-                        (Rs2Bank.hasItem(selectedBow.getMaterialOneId()) && Rs2Bank.hasItem(selectedBow.getMaterialTwoId())));
+                        (Rs2Bank.hasItem(selectedBow.getMaterialOneId()) && hasSecondMaterial(selectedBow.getMaterialTwoId())));
             case CROSSBOWS:
-                return selectedCrossbow != null && 
-                       (hasRequiredItems() || 
-                        (Rs2Bank.hasItem(selectedCrossbow.getMaterialOneId()) && Rs2Bank.hasItem(selectedCrossbow.getMaterialTwoId())));
+                return selectedCrossbow != null &&
+                       (hasRequiredItems() ||
+                        (Rs2Bank.hasItem(selectedCrossbow.getMaterialOneId()) && hasSecondMaterial(selectedCrossbow.getMaterialTwoId())));
             case SHIELDS:
                 return selectedShield != null && 
                        (hasRequiredItems() || 
-                        (Rs2Bank.hasItem(selectedShield.getLogId()) && Rs2Bank.hasItem(selectedShield.getKnifeId())));
+                        (Rs2Bank.hasItem(selectedShield.getLogId()) && hasSecondMaterial(selectedShield.getKnifeId())));
         }
         return false;
     }
@@ -422,9 +437,43 @@ public class FletchingProcessor implements BankStandingProcessor {
             Rs2Inventory.hasItem(selectedJavelin.getShaftId()), 3000);
     }
     
+    private static boolean hasSecondMaterial(int itemId) {
+        return Rs2Bank.hasItem(itemId) || (isKnife(itemId) && Rs2Inventory.hasItem(itemId));
+    }
+
+    static boolean isKnife(int itemId) {
+        return itemId == ItemID.KNIFE;
+    }
+
+    static int logsToWithdrawWithKnife(int logsInBank, int logsPerItem) {
+        return Math.min(logsInBank / logsPerItem, 27 / logsPerItem) * logsPerItem;
+    }
+
+    private boolean bankLogsWithKnife(int logId, int logsPerItem) {
+        if (!Rs2Bank.hasItem(ItemID.KNIFE)) {
+            Microbot.log("No Knife in your bank. Put a Knife (the tool, not a Bronze knife) in your bank and start again.");
+            return false;
+        }
+        withdrawnAmount = logsToWithdrawWithKnife(Rs2Bank.count(logId), logsPerItem);
+        if (withdrawnAmount == 0) {
+            String logName = gameItemName(logId);
+            Microbot.log("Not enough " + (logName.isEmpty() ? "logs" : logName) + " left in your bank. Stopping.");
+            return false;
+        }
+
+        log.info("Withdrawing a knife and {} logs", withdrawnAmount);
+        Rs2Bank.withdrawOne(ItemID.KNIFE);
+        Rs2Bank.withdrawX(logId, withdrawnAmount);
+
+        return sleepUntil(() ->
+            Rs2Inventory.hasItem(logId) &&
+            Rs2Inventory.hasItem(ItemID.KNIFE), 3000);
+    }
+
     private boolean bankForBows() {
         if (selectedBow == null) return false;
-        
+        if (isKnife(selectedBow.getMaterialTwoId())) return bankLogsWithKnife(selectedBow.getMaterialOneId(), 1);
+
         int materialOneCount = Rs2Bank.count(selectedBow.getMaterialOneId());
         int materialTwoCount = Rs2Bank.count(selectedBow.getMaterialTwoId());
         withdrawnAmount = Math.min(Math.min(materialOneCount, materialTwoCount), 14);
@@ -440,7 +489,8 @@ public class FletchingProcessor implements BankStandingProcessor {
     
     private boolean bankForCrossbows() {
         if (selectedCrossbow == null) return false;
-        
+        if (isKnife(selectedCrossbow.getMaterialTwoId())) return bankLogsWithKnife(selectedCrossbow.getMaterialOneId(), 1);
+
         int materialOneCount = Rs2Bank.count(selectedCrossbow.getMaterialOneId());
         int materialTwoCount = Rs2Bank.count(selectedCrossbow.getMaterialTwoId());
         withdrawnAmount = Math.min(Math.min(materialOneCount, materialTwoCount), 14);
@@ -456,19 +506,7 @@ public class FletchingProcessor implements BankStandingProcessor {
     
     private boolean bankForShields() {
         if (selectedShield == null) return false;
-        
-        int logCount = Rs2Bank.count(selectedShield.getLogId());
-        int maxWithdraw = 28 / selectedShield.getLogsRequired();
-        withdrawnAmount = Math.min(logCount / selectedShield.getLogsRequired(), maxWithdraw);
-        int logsToWithdraw = withdrawnAmount * selectedShield.getLogsRequired();
-        
-        log.info("Withdrawing {} logs for {} shields", logsToWithdraw, withdrawnAmount);
-        Rs2Bank.withdrawX(selectedShield.getLogId(), logsToWithdraw);
-        Rs2Bank.withdrawOne(selectedShield.getKnifeId());
-        
-        return sleepUntil(() -> 
-            Rs2Inventory.hasItem(selectedShield.getLogId()) && 
-            Rs2Inventory.hasItem(selectedShield.getKnifeId()), 3000);
+        return bankLogsWithKnife(selectedShield.getLogId(), selectedShield.getLogsRequired());
     }
     
     private boolean processDarts() {
@@ -476,7 +514,7 @@ public class FletchingProcessor implements BankStandingProcessor {
             log.info("Combining dart tips with feathers for: {}", selectedDart.getName());
             
             if (Rs2Inventory.combine(selectedDart.getTipId(), selectedDart.getFeatherId())) {
-                if (handleMakeDialogue(selectedDart.getName())) {
+                if (handleMakeDialogue(selectedDart.getName(), selectedDart.getProductId())) {
                     currentlyMaking = true;
                     processingStartTime = System.currentTimeMillis();
                     hadAllMaterialsWhenStarted = true;
@@ -493,7 +531,7 @@ public class FletchingProcessor implements BankStandingProcessor {
             log.info("Combining bolt materials for: {}", selectedBolt.getName());
             
             if (Rs2Inventory.combine(selectedBolt.getMaterialOneId(), selectedBolt.getMaterialTwoId())) {
-                if (handleMakeDialogue(selectedBolt.getName())) {
+                if (handleMakeDialogue(selectedBolt.getName(), selectedBolt.getProductId())) {
                     currentlyMaking = true;
                     log.info("Started making: {}", selectedBolt.getName());
                     return true;
@@ -508,7 +546,7 @@ public class FletchingProcessor implements BankStandingProcessor {
             log.info("Combining arrow materials for: {}", selectedArrow.getName());
             
             if (Rs2Inventory.combine(selectedArrow.getMaterialOneId(), selectedArrow.getMaterialTwoId())) {
-                if (handleMakeDialogue(selectedArrow.getName())) {
+                if (handleMakeDialogue(selectedArrow.getName(), selectedArrow.getProductId())) {
                     currentlyMaking = true;
                     log.info("Started making: {}", selectedArrow.getName());
                     return true;
@@ -523,7 +561,7 @@ public class FletchingProcessor implements BankStandingProcessor {
             log.info("Combining javelin heads with shafts for: {}", selectedJavelin.getName());
             
             if (Rs2Inventory.combine(selectedJavelin.getHeadId(), selectedJavelin.getShaftId())) {
-                if (handleMakeDialogue(selectedJavelin.getName())) {
+                if (handleMakeDialogue(selectedJavelin.getName(), selectedJavelin.getProductId())) {
                     currentlyMaking = true;
                     log.info("Started making: {}", selectedJavelin.getName());
                     return true;
@@ -538,7 +576,7 @@ public class FletchingProcessor implements BankStandingProcessor {
             log.info("Combining bow materials for: {}", selectedBow.getName());
             
             if (Rs2Inventory.combine(selectedBow.getMaterialOneId(), selectedBow.getMaterialTwoId())) {
-                if (handleMakeDialogue(selectedBow.getName())) {
+                if (handleMakeDialogue(selectedBow.getName(), selectedBow.getProductId())) {
                     currentlyMaking = true;
                     processingStartTime = System.currentTimeMillis();
                     hadAllMaterialsWhenStarted = true;
@@ -555,7 +593,7 @@ public class FletchingProcessor implements BankStandingProcessor {
             log.info("Combining crossbow materials for: {}", selectedCrossbow.getName());
             
             if (Rs2Inventory.combine(selectedCrossbow.getMaterialOneId(), selectedCrossbow.getMaterialTwoId())) {
-                if (handleMakeDialogue(selectedCrossbow.getName())) {
+                if (handleMakeDialogue(selectedCrossbow.getName(), selectedCrossbow.getProductId())) {
                     currentlyMaking = true;
                     log.info("Started making: {}", selectedCrossbow.getName());
                     return true;
@@ -570,7 +608,7 @@ public class FletchingProcessor implements BankStandingProcessor {
             log.info("Using knife on logs to make: {}", selectedShield.getName());
             
             if (Rs2Inventory.combine(selectedShield.getLogId(), selectedShield.getKnifeId())) {
-                if (handleMakeDialogue(selectedShield.getName())) {
+                if (handleMakeDialogue(selectedShield.getName(), selectedShield.getProductId())) {
                     currentlyMaking = true;
                     log.info("Started making: {}", selectedShield.getName());
                     return true;
@@ -581,8 +619,9 @@ public class FletchingProcessor implements BankStandingProcessor {
     }
     
     // generic dialogue handler that uses enum data to select the correct product
-    private boolean handleMakeDialogue(String productName) {
-        log.info("Handling make dialogue for product: {}", productName);
+    private boolean handleMakeDialogue(String productName, int productId) {
+        String gameName = gameItemName(productId);
+        log.info("Handling make dialogue for product: {} ({})", productName, gameName);
         
         // wait for dialogue to appear
         boolean dialogueAppeared = sleepUntil(() -> Rs2Dialogue.hasQuestion("How many") || 
@@ -598,9 +637,11 @@ public class FletchingProcessor implements BankStandingProcessor {
             log.info("Standard make dialogue detected, looking for option: {}", productName);
             
             // try to find and click the specific product option
-            if (Rs2Dialogue.hasDialogueOption(productName)) {
-                log.info("Found product option: {}", productName);
-                return Rs2Dialogue.clickOption(productName);
+            for (String name : Arrays.asList(gameName, productName)) {
+                if (!name.isEmpty() && Rs2Dialogue.hasDialogueOption(name)) {
+                    log.info("Found product option: {}", name);
+                    return Rs2Dialogue.clickOption(name);
+                }
             }
             
             // fallback to "Make All" if specific product not found
@@ -622,11 +663,54 @@ public class FletchingProcessor implements BankStandingProcessor {
         // handle combination-style dialogue
         if (Rs2Dialogue.hasCombinationDialogue()) {
             log.info("Combination dialogue detected, looking for option: {}", productName);
-            return Rs2Dialogue.clickCombinationOption(productName);
+            List<Widget> options = Rs2Dialogue.getCombinationOptions();
+            List<String> optionNames = options.stream()
+                .map(option -> Rs2UiHelper.stripColTags(option.getName()))
+                .collect(Collectors.toList());
+            int index = findMakeOptionIndex(optionNames, gameName, productName);
+            if (index < 0) {
+                makeMenuUnmatched = true;
+                Microbot.log(unmatchedMakeMenuMessage(productName, optionNames));
+                return false;
+            }
+            return Rs2Widget.clickWidget(options.get(index));
         }
-        
+
         log.info("No supported dialogue type detected");
         return false;
+    }
+
+    private static String gameItemName(int itemId) {
+        return Microbot.getClientThread()
+            .runOnClientThreadOptional(() -> Microbot.getClient().getItemDefinition(itemId).getName())
+            .orElse("");
+    }
+
+    static String unmatchedMakeMenuMessage(String productName, List<String> optionNames) {
+        return "Could not find '" + productName + "' in the make menu (options: "
+            + String.join(", ", optionNames) + "). Stopping. Please report this item to the plugin author.";
+    }
+
+    static int findMakeOptionIndex(List<String> optionNames, String... productNames) {
+        for (boolean exact : new boolean[] {true, false}) {
+            for (String productName : productNames) {
+                if (productName == null || productName.isEmpty()) {
+                    continue;
+                }
+                String wanted = productName.toLowerCase();
+                for (int i = 0; i < optionNames.size(); i++) {
+                    String name = optionNames.get(i);
+                    if (name == null) {
+                        continue;
+                    }
+                    String option = name.toLowerCase();
+                    if (exact ? option.equals(wanted) : option.contains(wanted)) {
+                        return i;
+                    }
+                }
+            }
+        }
+        return optionNames.size() == 1 ? 0 : -1;
     }
     
     // public method to check if we're actively processing (for main script)
