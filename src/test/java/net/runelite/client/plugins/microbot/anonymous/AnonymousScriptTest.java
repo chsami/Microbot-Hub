@@ -14,7 +14,7 @@ import static org.mockito.Mockito.when;
 
 class AnonymousScriptTest {
 
-    private static final int SKILL_COUNT = InterfaceID.Stats.SAILING - InterfaceID.Stats.ATTACK + 1;
+    private static final int SKILL_COUNT = AnonymousScript.SkillsAnonymizer.SKILL_COUNT;
 
     private static Widget widget(int id) {
         Widget widget = mock(Widget.class);
@@ -62,12 +62,9 @@ class AnonymousScriptTest {
     }
 
     @Test
-    void skillsLayoutHasSailingBeforeTotal() {
-        Widget[] widgets = skillWidgets(totalLevel(widget(InterfaceID.Stats.TOTAL_TEXT6)));
-
-        assertEquals(24, SKILL_COUNT);
-        assertEquals(InterfaceID.Stats.SAILING, widgets[23].getId());
-        assertEquals(InterfaceID.Stats.TOTAL, widgets[24].getId());
+    void maskedTotalLevelMatchesMaxedSkills() {
+        assertEquals(24, AnonymousScript.SkillsAnonymizer.SKILL_COUNT);
+        assertEquals("Total level:<br>2376", AnonymousScript.SkillsAnonymizer.MASKED_TOTAL_LEVEL_TEXT);
     }
 
     @Test
@@ -113,7 +110,7 @@ class AnonymousScriptTest {
         verify(attack[4]).setText("99");
         verify(sailing[3]).setText("99");
         verify(sailing[4]).setText("99");
-        verify(totalText).setText("Total level:<br>2277");
+        verify(totalText).setText("Total level:<br>2376");
         Widget[] totalChildren = total.getStaticChildren();
         for (int i = 0; i < 6; i++) {
             verify(totalChildren[i], never()).setText(anyString());

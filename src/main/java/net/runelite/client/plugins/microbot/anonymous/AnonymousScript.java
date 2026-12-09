@@ -79,6 +79,8 @@ public class AnonymousScript extends Script {
      * and replaces their text with a fixed, static string.
      */
     public static class SkillsAnonymizer implements Anonymizer {
+        static final int SKILL_COUNT = InterfaceID.Stats.SAILING - InterfaceID.Stats.ATTACK + 1;
+        static final String MASKED_TOTAL_LEVEL_TEXT = "Total level:<br>" + (99 * SKILL_COUNT);
         private final String replacementText;
 
         public SkillsAnonymizer(String replacementText) {
@@ -113,7 +115,7 @@ public class AnonymousScript extends Script {
             if (totalLevelComponents == null) return;
             for (Widget component : totalLevelComponents) {
                 if (component != null && component.getId() == InterfaceID.Stats.TOTAL_TEXT6) {
-                    component.setText("Total level:<br>2277");
+                    component.setText(MASKED_TOTAL_LEVEL_TEXT);
                 }
             }
         }
