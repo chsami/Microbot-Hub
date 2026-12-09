@@ -15,7 +15,6 @@ import net.runelite.client.events.ConfigChanged;
 import net.runelite.client.plugins.microbot.Microbot;
 import net.runelite.client.plugins.microbot.api.boat.Rs2BoatCache;
 import net.runelite.client.plugins.microbot.api.boat.data.Heading;
-import net.runelite.client.plugins.microbot.api.boat.models.Rs2BoatModel;
 import net.runelite.client.plugins.microbot.api.tileobject.models.Rs2TileObjectModel;
 import net.runelite.client.plugins.microbot.sailing.MSailingPlugin;
 import net.runelite.client.plugins.microbot.sailing.SailingConfig;
@@ -60,6 +59,8 @@ public class TrialsScript {
             new WorldPoint(3096, 2775, 0));
     private static final int RUM_INTERACTION_DISTANCE = 15;
     private static final int RUM_RETRY_TICKS = 2;
+    private static final int TRIM_RETRY_TICKS = 2;
+    private static final String TRIM_ACTION = "Trim";
     private static final int NO_PROGRESS_TICKS = 15;
     private static final int NO_PROGRESS_SECONDS = NO_PROGRESS_TICKS * 600 / 1000;
     private static final int MAX_RECOVERY_ATTEMPTS = 3;
@@ -124,6 +125,8 @@ public class TrialsScript {
 
     private int boatSpawnedAngle;
     private volatile boolean needsTrim;
+    private volatile int trimClickTick = -1;
+    private volatile boolean missingSailLogged;
     private int windMoteReleasedTick;
     private Directions hoveredHeadingDirection;
     private int boatSpawnedFineX;
@@ -216,8 +219,8 @@ public class TrialsScript {
             final WorldPoint hintTarget = target;
             Microbot.getClientThread().invoke(() -> client.setHintArrow(hintTarget));
 
-            if (needsTrim) {
-                trimSails(Microbot.getClientThread().invoke(() -> boatCache.getLocalBoat()));
+            if (config.autoNavigate() && needsTrim) {
+                trimSails(currentTick);
             }
 
             if (config.autoNavigate() && currentTick != rumInteractionTick && !holdingRecoveryHeading) {
@@ -334,20 +337,27 @@ public class TrialsScript {
         boat.sailTo(target);
     }
 
-    boolean trimSails(Rs2BoatModel boat) {
-        if (boat == null) {
-            log.info("trimSails: No boat found in cache");
-            return false;
+    void trimSails(int currentTick) {
+        if (trimClickTick != -1 && currentTick - trimClickTick < TRIM_RETRY_TICKS) {
+            return;
         }
-        log.info("Gust of wind, trimming sails");
-        boolean trimmed = boat.trimSails();
-        if (trimmed) {
-            needsTrim = false;
-            log.info("Trimmed sails");
-        } else {
-            log.info("Trim sails not confirmed, gust still pending: {}", needsTrim);
+        var sail = findSailToTrim();
+        if (sail == null) {
+            if (!missingSailLogged) {
+                missingSailLogged = true;
+                log.info("Could not find your sails to trim them");
+            }
+            return;
         }
-        return trimmed;
+        trimClickTick = currentTick;
+        log.info("Gust of wind, trimming the sails");
+        if (!sail.click(TRIM_ACTION)) {
+            log.info("Sails not trimmed yet, trying again while the gust lasts");
+        }
+    }
+
+    Rs2TileObjectModel findSailToTrim() {
+        return Microbot.getRs2TileObjectCache().query().fromWorldView().withAction(TRIM_ACTION).first();
     }
 
     boolean needsTrim() {
@@ -436,6 +446,7 @@ public class TrialsScript {
         navigationWatchdog.reset();
         recoveryUntilTick = -1;
         needsTrim = false;
+        trimClickTick = -1;
         Microbot.getClientThread().invoke(() -> client.clearHintArrow());
     }
 
@@ -739,8 +750,14 @@ public class TrialsScript {
         String TRIM_FAIL_TEXT = "the wind dies down";
         if (msg.contains(TRIM_AVAILABLE_TEXT)) {
             needsTrim = true;
+            trimClickTick = -1;
+            missingSailLogged = false;
         } else if (msg.contains(TRIM_SUCCESS_TEXT) || msg.contains(TRIM_FAIL_TEXT)) {
+            if (trimClickTick != -1) {
+                log.info(msg.contains(TRIM_SUCCESS_TEXT) ? "Trimmed the sails" : "The gust ended before the sails were trimmed");
+            }
             needsTrim = false;
+            trimClickTick = -1;
         }
     }
 
