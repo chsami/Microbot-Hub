@@ -211,8 +211,8 @@ final class DroElfPrifWalker {
 
         }
 
-        return Rs2Player.getWorldLocation() != null
-                && Rs2Player.getWorldLocation().distanceTo(requestedTarget) <= acceptedArrivalDistance;
+        final WorldPoint arrived = Rs2Player.getWorldLocation();
+        return arrived != null && arrived.distanceTo(requestedTarget) <= acceptedArrivalDistance;
     }
 
     private boolean openRelevantDoor(
