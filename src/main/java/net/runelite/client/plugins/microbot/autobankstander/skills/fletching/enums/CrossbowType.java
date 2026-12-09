@@ -4,7 +4,7 @@ import net.runelite.api.gameval.ItemID;
 
 public enum CrossbowType {
     // Crossbow stocks
-    WOOD_STOCK("Wood stock", 9, ItemID.LOGS, ItemID.KNIFE, ItemID.XBOWS_CROSSBOW_STOCK_WOOD),
+    WOOD_STOCK("Wooden stock", 9, ItemID.LOGS, ItemID.KNIFE, ItemID.XBOWS_CROSSBOW_STOCK_WOOD),
     OAK_STOCK("Oak stock", 24, ItemID.OAK_LOGS, ItemID.KNIFE, ItemID.XBOWS_CROSSBOW_STOCK_OAK),
     WILLOW_STOCK("Willow stock", 39, ItemID.WILLOW_LOGS, ItemID.KNIFE, ItemID.XBOWS_CROSSBOW_STOCK_WILLOW),
     TEAK_STOCK("Teak stock", 46, ItemID.TEAK_LOGS, ItemID.KNIFE, ItemID.XBOWS_CROSSBOW_STOCK_TEAK),

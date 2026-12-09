@@ -60,7 +60,31 @@ public final class FletchingProcessorTest {
     @Test
     void doesNotGuessAmongSeveralProductsWithoutAMatch() {
         assertEquals(-1, FletchingProcessor.findMakeOptionIndex(
-            Arrays.asList("Arrow shafts", "Shortbow (u)", "Longbow (u)"), "Wood stock"));
+            Arrays.asList("Arrow shafts", "Shortbow (u)", "Longbow (u)"), "", "Wood stock"));
         assertEquals(-1, FletchingProcessor.findMakeOptionIndex(Collections.emptyList(), "Dragonstone rune bolts"));
+    }
+
+    @Test
+    void woodenStockMatchesTheNormalLogsMenu() {
+        assertEquals("Wooden stock", CrossbowType.WOOD_STOCK.getName());
+        assertEquals(3, FletchingProcessor.findMakeOptionIndex(
+            Arrays.asList("Arrow shafts", "Shortbow (u)", "Longbow (u)", "Wooden stock", "Javelin shafts"),
+            "", CrossbowType.WOOD_STOCK.getName()));
+    }
+
+    @Test
+    void prefersTheGameItemNameOverThePanelLabel() {
+        assertEquals(1, FletchingProcessor.findMakeOptionIndex(
+            Arrays.asList("Arrow shafts", "Wooden stock", "Shortbow (u)"), "Wooden stock", "Wood stock"));
+        assertEquals(1, FletchingProcessor.findMakeOptionIndex(
+            Arrays.asList("Ruby bolts", "Dragonstone bolts"), "Dragonstone bolts", "Dragonstone rune bolts"));
+    }
+
+    @Test
+    void fallsBackToThePanelLabelWhenTheGameNameIsUnavailable() {
+        assertEquals(2, FletchingProcessor.findMakeOptionIndex(
+            Arrays.asList("Arrow shafts", "Oak shortbow (u)", "Oak longbow (u)"), "", "Oak longbow (u)"));
+        assertEquals(2, FletchingProcessor.findMakeOptionIndex(
+            Arrays.asList("Arrow shafts", "Oak shortbow (u)", "Oak longbow (u)"), null, "Oak longbow (u)"));
     }
 }
