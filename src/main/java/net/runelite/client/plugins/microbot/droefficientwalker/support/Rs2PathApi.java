@@ -223,6 +223,14 @@ public final class Rs2PathApi
 		return getPathfinderConfig().getTransports();
 	}
 
+	/** Read-only ordering view: uses live refreshed transports when present, falling back to the full static catalog. */
+	public static Map<WorldPoint, Set<Transport>> getTransportsForOrdering()
+	{
+		PathfinderConfig config = getPathfinderConfig();
+		Map<WorldPoint, Set<Transport>> live = config.getTransports();
+		return (live != null && !live.isEmpty()) ? live : config.getAllTransports();
+	}
+
     private static final Object MUTEX = new Object();
     private static PathfinderConfig privateConfig;
 
@@ -246,6 +254,12 @@ public final class Rs2PathApi
 
     public static Rs2RouteResult plan(Rs2RouteRequest request)
     {
+        return plan(request, null);
+    }
+
+    public static Rs2RouteResult plan(Rs2RouteRequest request,
+                                      java.util.function.Predicate<Transport> excludedTransport)
+    {
         if (Microbot.getClientThread() != null && Microbot.getClientThread().isClientThread())
             throw new IllegalStateException("Efficient Walker route planning must not run on the client thread");
         synchronized (MUTEX)
@@ -259,13 +273,19 @@ public final class Rs2PathApi
                     || request.getRefreshPolicy() == Rs2RouteRequest.RefreshPolicy.ALWAYS
                     || (request.getRefreshPolicy() == Rs2RouteRequest.RefreshPolicy.IF_TRANSPORTS_EMPTY
                         && config.getTransports().isEmpty())) config.refresh(request.getRefreshTarget());
-                return planWithConfig(request, config);
+                return planWithConfig(request, config, excludedTransport);
             }
             finally { config.setUseBankItems(previous); }
         }
     }
 
     static Rs2RouteResult planWithConfig(Rs2RouteRequest request, PathfinderConfig config)
+    {
+        return planWithConfig(request, config, null);
+    }
+
+    static Rs2RouteResult planWithConfig(Rs2RouteRequest request, PathfinderConfig config,
+                                         java.util.function.Predicate<Transport> excluded)
     {
         long started = System.nanoTime();
         // A ship can land the player on any nearby deck tile, including tiles missing from
@@ -290,11 +310,94 @@ public final class Rs2PathApi
             if (packedBefore == null) config.getTransportsPacked().put(packed, new HashSet<>(scoped));
             else packedBefore.add(exit);
         }
+        // Request-scoped exclusion for runtime-blacklisted/suppressed transports (minigames,
+        // charters, mushtrees, etc.) so synchronous bank/weighted planning never wastes its route
+        // on an edge Efficient Walker will reject at execution time.
+        Set<Transport> savedUsableTeleports = null;
+        Map<WorldPoint, Set<Transport>> savedOriginTransports = null;
+        Map<Integer, Set<Transport>> savedPackedTransports = null;
+        if (excluded != null)
+        {
+            Set<Transport> currentUsable = config.getUsableTeleportsSnapshot();
+            if (!currentUsable.isEmpty())
+            {
+                boolean anyUsableRemoved = false;
+                for (Transport t : currentUsable)
+                {
+                    if (t != null && excluded.test(t)) { anyUsableRemoved = true; break; }
+                }
+                if (anyUsableRemoved)
+                {
+                    savedUsableTeleports = currentUsable;
+                    Set<Transport> filtered = java.util.concurrent.ConcurrentHashMap.newKeySet(currentUsable.size());
+                    for (Transport t : currentUsable)
+                    {
+                        if (t != null && !excluded.test(t)) filtered.add(t);
+                    }
+                    config.setUsableTeleports(filtered);
+                }
+            }
+            for (Map.Entry<WorldPoint, Set<Transport>> entry : new ArrayList<>(config.getTransports().entrySet()))
+            {
+                WorldPoint origin = entry.getKey();
+                Set<Transport> edges = entry.getValue();
+                if (origin == null || edges == null || edges.isEmpty()) continue;
+                boolean anyRemoved = false;
+                for (Transport t : edges)
+                {
+                    if (t != null && excluded.test(t)) { anyRemoved = true; break; }
+                }
+                if (!anyRemoved) continue;
+                if (savedOriginTransports == null)
+                {
+                    savedOriginTransports = new LinkedHashMap<>();
+                    savedPackedTransports = new LinkedHashMap<>();
+                }
+                savedOriginTransports.put(origin, edges);
+                int originPacked = WorldPointUtil.packWorldPoint(origin);
+                Set<Transport> packedEdges = config.getTransportsPacked().get(originPacked);
+                savedPackedTransports.put(originPacked, packedEdges == null ? Set.of() : new HashSet<>(packedEdges));
+                Set<Transport> filtered = new HashSet<>(edges.size());
+                for (Transport t : edges)
+                {
+                    if (t != null && !excluded.test(t)) filtered.add(t);
+                }
+                if (filtered.isEmpty()) config.getTransports().remove(origin);
+                else config.getTransports().put(origin, filtered);
+                if (packedEdges != null)
+                {
+                    packedEdges.clear();
+                    packedEdges.addAll(filtered);
+                }
+            }
+        }
         try {
             Pathfinder planner = new Pathfinder(config, request.getStart(), request.getTargets());
             planner.run();
             return snapshot(planner, System.nanoTime() - started, config);
         } finally {
+            if (savedUsableTeleports != null)
+            {
+                Set<Transport> restored = java.util.concurrent.ConcurrentHashMap.newKeySet(savedUsableTeleports.size());
+                restored.addAll(savedUsableTeleports);
+                config.setUsableTeleports(restored);
+            }
+            if (savedOriginTransports != null)
+            {
+                for (Map.Entry<WorldPoint, Set<Transport>> entry : savedOriginTransports.entrySet())
+                {
+                    config.getTransports().put(entry.getKey(), entry.getValue());
+                }
+                for (Map.Entry<Integer, Set<Transport>> entry : savedPackedTransports.entrySet())
+                {
+                    Set<Transport> packedAfter = config.getTransportsPacked().get(entry.getKey());
+                    if (packedAfter != null)
+                    {
+                        packedAfter.clear();
+                        packedAfter.addAll(entry.getValue());
+                    }
+                }
+            }
             if (exit != null) {
                 if (previous == null) config.getTransports().remove(request.getStart());
                 else config.getTransports().put(request.getStart(), previous);

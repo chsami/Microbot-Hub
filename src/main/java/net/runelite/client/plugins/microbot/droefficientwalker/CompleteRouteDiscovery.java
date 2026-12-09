@@ -12,6 +12,7 @@ import java.util.function.BiFunction;
 import java.util.function.Consumer;
 import java.util.function.Function;
 import java.util.function.LongSupplier;
+import java.util.function.Predicate;
 
 /** Bounded comparison of complete, supply-validated journeys. Never issues game actions. */
 final class CompleteRouteDiscovery
@@ -25,7 +26,12 @@ final class CompleteRouteDiscovery
     private long deadline;
     private Choice best;
     private Consumer<Choice> progress = choice -> { };
+    private Predicate<Choice> admissibility = choice -> true;
     CompleteRouteDiscovery withProgress(Consumer<Choice> progress) { this.progress=progress; return this; }
+    CompleteRouteDiscovery withAdmissibility(Predicate<Choice> admissibility) {
+        this.admissibility = admissibility == null ? choice -> true : admissibility;
+        return this;
+    }
     CompleteRouteDiscovery(Function<Rs2RouteRequest, Rs2RouteResult> planner,
         BiFunction<List<Rs2TransportEdge>, Map<Integer,Integer>, Rs2TransportLoadout> supplies,
         Consumer<String> log, LongSupplier clock) {
@@ -77,6 +83,9 @@ final class CompleteRouteDiscovery
             +4L*loadout.getEquipmentItemIds().size();
         if(total>=INF)return;
         Choice choice=new Choice(name,route,prefix,loadout,(int)total);
+        if(!admissibility.test(choice)) {
+            log.accept("candidate="+name+" status=UNEXECUTABLE_EDGE");return;
+        }
         log.accept("candidate="+name+" status=COMPLETE estimatedSeconds="+RouteTimeCost.seconds(choice.cost)
             +" withdrawals="+loadout.getWithdrawals()+" equipment="+loadout.getEquipmentItemIds()
             +" transports="+TransportSupplyPlanner.edges(route).stream().map(Rs2TransportEdge::getDisplayInfo).collect(java.util.stream.Collectors.toList()));
