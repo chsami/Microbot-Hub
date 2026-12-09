@@ -15,6 +15,7 @@ import net.runelite.client.events.ConfigChanged;
 import net.runelite.client.plugins.microbot.Microbot;
 import net.runelite.client.plugins.microbot.api.boat.Rs2BoatCache;
 import net.runelite.client.plugins.microbot.api.boat.data.Heading;
+import net.runelite.client.plugins.microbot.api.boat.models.Rs2BoatModel;
 import net.runelite.client.plugins.microbot.api.tileobject.models.Rs2TileObjectModel;
 import net.runelite.client.plugins.microbot.sailing.MSailingPlugin;
 import net.runelite.client.plugins.microbot.sailing.SailingConfig;
@@ -215,6 +216,10 @@ public class TrialsScript {
             final WorldPoint hintTarget = target;
             Microbot.getClientThread().invoke(() -> client.setHintArrow(hintTarget));
 
+            if (needsTrim) {
+                trimSails(Microbot.getClientThread().invoke(() -> boatCache.getLocalBoat()));
+            }
+
             if (config.autoNavigate() && currentTick != rumInteractionTick && !holdingRecoveryHeading) {
                 navigateToWaypoint(target);
                 automation.followCamera(boatPos, target);
@@ -329,6 +334,26 @@ public class TrialsScript {
         boat.sailTo(target);
     }
 
+    boolean trimSails(Rs2BoatModel boat) {
+        if (boat == null) {
+            log.info("trimSails: No boat found in cache");
+            return false;
+        }
+        log.info("Gust of wind, trimming sails");
+        boolean trimmed = boat.trimSails();
+        if (trimmed) {
+            needsTrim = false;
+            log.info("Trimmed sails");
+        } else {
+            log.info("Trim sails not confirmed, gust still pending: {}", needsTrim);
+        }
+        return trimmed;
+    }
+
+    boolean needsTrim() {
+        return needsTrim;
+    }
+
     private boolean isHoldingRecoveryHeading(int currentTick) {
         return currentTick < recoveryUntilTick && recoveryUntilTick - currentTick <= RECOVERY_HOLD_TICKS;
     }
@@ -410,6 +435,7 @@ public class TrialsScript {
         lastVisitedIndex = -1;
         navigationWatchdog.reset();
         recoveryUntilTick = -1;
+        needsTrim = false;
         Microbot.getClientThread().invoke(() -> client.clearHintArrow());
     }
 
