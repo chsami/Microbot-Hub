@@ -1387,8 +1387,7 @@ public class BarrowsScript extends Script {
 
     /** Still standing in a brother crypt (empty coffin / tunnel entry room). */
     private boolean isInCryptMound(){
-        WorldPoint loc = Rs2Player.getWorldLocation();
-        return loc != null && loc.getPlane() == 3;
+        return BarrowsTunnelRules.isOnCryptPlane(Rs2Player.getWorldLocation());
     }
 
     /** @deprecated use {@link #enterTunnelsFromDialogue()} */
@@ -1467,10 +1466,17 @@ public class BarrowsScript extends Script {
     }
 
     public void digIntoTheMound(Rs2WorldArea moundArea, boolean prepareForFight){
-        while (moundArea.contains(Rs2Player.getWorldLocation()) && Rs2Player.getWorldLocation().getPlane() != 3) {
-            checkForWorldMap();
-
+        while (!isInCryptMound()) {
             if (!super.isRunning()) break;
+
+            WorldPoint here = Rs2Player.getWorldLocation();
+            if (here == null) {
+                sleepUntil(() -> Rs2Player.getWorldLocation() != null, Rs2Random.between(1000, 2000));
+                continue;
+            }
+            if (!moundArea.contains(here)) break;
+
+            checkForWorldMap();
 
             // Only antipattern-pray when we expect a brother fight (not empty-coffin tunnel entry).
             if(prepareForFight){
@@ -1480,11 +1486,9 @@ public class BarrowsScript extends Script {
 
             if (Rs2Inventory.contains("Spade")) {
                 if (Rs2Inventory.interact("Spade", "Dig")) {
-                    sleepUntil(() -> Rs2Player.getWorldLocation().getPlane() == 3, Rs2Random.between(3000, 5000));
+                    sleepUntil(this::isInCryptMound, Rs2Random.between(3000, 5000));
                 }
             }
-
-            if (Rs2Player.getWorldLocation().getPlane() == 3) break;
         }
     }
 

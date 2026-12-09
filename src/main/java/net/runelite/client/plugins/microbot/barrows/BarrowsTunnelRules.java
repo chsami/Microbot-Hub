@@ -152,6 +152,10 @@ final class BarrowsTunnelRules {
         return loc.distanceTo(FEROX_CENTER) < FEROX_ENCLAVE_RADIUS;
     }
 
+    static boolean isOnCryptPlane(WorldPoint loc) {
+        return loc != null && loc.getPlane() == 3;
+    }
+
     /** When true, restock must use {@code BankLocation.FEROX_ENCLAVE} — never nearest-bank. */
     static boolean shouldForceFeroxBank(WorldPoint loc) {
         return isAtFeroxEnclave(loc);
