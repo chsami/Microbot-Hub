@@ -89,19 +89,33 @@ public class AnonymousScript extends Script {
         public void anonymize(Widget widget) {
             if (widget == null || widget.isHidden()) return;
             Widget[] skillWidgets = widget.getStaticChildren();
-            if (skillWidgets == null || skillWidgets.length < 25) return;
-            for (int i = 0; i < 23; i++) {
-                Widget skillWidget = skillWidgets[i];
+            if (skillWidgets == null) return;
+            for (Widget skillWidget : skillWidgets) {
                 if (skillWidget == null) continue;
-                Widget[] skillWidgetComponents = skillWidget.getDynamicChildren();
-                if (skillWidgetComponents == null || skillWidgetComponents.length < 5) continue;
-                if (skillWidgetComponents[3] != null) skillWidgetComponents[3].setText(replacementText);
-                if (skillWidgetComponents[4] != null) skillWidgetComponents[4].setText(replacementText);
+                int id = skillWidget.getId();
+                if (id >= InterfaceID.Stats.ATTACK && id <= InterfaceID.Stats.SAILING) {
+                    maskSkillLevel(skillWidget);
+                } else if (id == InterfaceID.Stats.TOTAL) {
+                    maskTotalLevel(skillWidget);
+                }
             }
-            if (skillWidgets[23] == null) return;
-            Widget[] totalLevelComponents = skillWidgets[23].getStaticChildren();
-            if (totalLevelComponents == null || totalLevelComponents.length < 3 || totalLevelComponents[2] == null) return;
-            totalLevelComponents[2].setText("Total level:<br>2277");
+        }
+
+        private void maskSkillLevel(Widget skillWidget) {
+            Widget[] skillWidgetComponents = skillWidget.getDynamicChildren();
+            if (skillWidgetComponents == null || skillWidgetComponents.length < 5) return;
+            if (skillWidgetComponents[3] != null) skillWidgetComponents[3].setText(replacementText);
+            if (skillWidgetComponents[4] != null) skillWidgetComponents[4].setText(replacementText);
+        }
+
+        private void maskTotalLevel(Widget totalWidget) {
+            Widget[] totalLevelComponents = totalWidget.getStaticChildren();
+            if (totalLevelComponents == null) return;
+            for (Widget component : totalLevelComponents) {
+                if (component != null && component.getId() == InterfaceID.Stats.TOTAL_TEXT6) {
+                    component.setText("Total level:<br>2277");
+                }
+            }
         }
     }
 
