@@ -3,6 +3,7 @@ package net.runelite.client.plugins.microbot.magetrainingarena;
 import lombok.Getter;
 import net.runelite.api.EquipmentInventorySlot;
 import net.runelite.api.Skill;
+import net.runelite.api.WorldView;
 import net.runelite.api.gameval.*;
 import net.runelite.api.coords.LocalPoint;
 import net.runelite.api.coords.WorldPoint;
@@ -420,8 +421,9 @@ public class MageTrainingArenaScript extends Script {
             sleep(400, 600);
         }
 
-        var localTarget = Microbot.getClientThread().invoke(() -> LocalPoint.fromWorld(Microbot.getClient().getTopLevelWorldView(), target));
-        var targetConverted = Microbot.getClientThread().invoke(() -> WorldPoint.fromLocalInstance(Microbot.getClient(), Objects.requireNonNull(localTarget)));
+        var localTarget = Microbot.getClientThread().invoke(() -> toLocalTarget(Microbot.getClient().getTopLevelWorldView(), target));
+        if (localTarget == null) return;
+        var targetConverted = Microbot.getClientThread().invoke(() -> WorldPoint.fromLocalInstance(Microbot.getClient(), localTarget));
 
         if (Rs2Camera.getZoom() < 40 || Rs2Camera.getZoom() > 60) {
             Rs2Camera.setZoom(Rs2Random.betweenInclusive(40,60));
@@ -470,6 +472,11 @@ public class MageTrainingArenaScript extends Script {
                 sleepUntil(()->room.getGuardian().getId() != NpcID.MAGICTRAINING_GUARD_MAZE_MOVING);
             }
         }
+    }
+
+    static LocalPoint toLocalTarget(WorldView worldView, WorldPoint target) {
+        if (worldView == null || target == null) return null;
+        return LocalPoint.fromWorld(worldView, new WorldPoint(target.getX(), target.getY(), worldView.getPlane()));
     }
 
     static TelekineticRooms findTelekineticRoom(WorldPoint location) {
