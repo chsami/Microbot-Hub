@@ -1,5 +1,6 @@
 package net.runelite.client.plugins.microbot.autofarmer;
 import java.util.Locale;
+import java.util.function.Predicate;
 final class HerbPatchState {
     static String classify(String[] actions, String name, int varbitValue) {
         if (has(actions,"Pick") || has(actions,"Harvest")) return "Harvestable";
@@ -64,6 +65,10 @@ final class HerbPatchState {
         }
 
         return varbitValue == 3 ? "Empty" : "Unknown";
+    }
+    static String harvestAction(Predicate<String> offered) {
+        if (offered.test("Pick")) return "Pick";
+        return offered.test("Harvest") ? "Harvest" : null;
     }
     static boolean has(String[] actions, String expected) {
         if (actions != null) for (String action : actions) if (expected.equalsIgnoreCase(action)) return true;
