@@ -864,6 +864,17 @@ public interface AIOFighterConfig extends Config {
         return null;
     }
 
+    @ConfigItem(
+            keyName = "reequipSlayerBracelet",
+            name = "Re-equip slayer bracelets",
+            description = "When your bracelet of slaughter or expeditious bracelet crumbles, put on a spare from the inventory. Only fills an empty glove slot. Works with or without Slayer mode.",
+            position = 7,
+            section = slayerSection
+    )
+    default boolean reequipSlayerBracelet() {
+        return true;
+    }
+
     // hidden config item for current slayer inventory setup
     @ConfigItem(
             keyName = "currentInventorySetup",
