@@ -171,8 +171,9 @@ public class DroElfScript extends Script {
 
         // Update the custom break manager before the login guard. Logout breaks
         // must be able to expire and log back in while the character is offline.
-        if (breakManager != null && breakManager.update(isSafeForBreak())) {
-            status = breakManager.getStatus();
+        final DroElfBreakManager breaks = breakManager;
+        if (breaks != null && breaks.update(isSafeForBreak())) {
+            status = breaks.getStatus();
             return;
         }
 
@@ -368,14 +369,15 @@ public class DroElfScript extends Script {
         nextElfAreaInsuranceCheckAt = now + ELF_AREA_INSURANCE_INTERVAL_MS;
 
         final WorldPoint player = Rs2Player.getWorldLocation();
-        if (player == null || elfAnchor == null || lockedElfName == null) return false;
-        if (player.getPlane() != elfAnchor.getPlane()) return false;
+        final WorldPoint anchor = elfAnchor;
+        if (player == null || anchor == null || lockedElfName == null) return false;
+        if (player.getPlane() != anchor.getPlane()) return false;
 
         // Insurance only: never interrupt a bank interaction, an existing movement,
         // or an active animation. Those states get another check on the next interval.
         if (Rs2Bank.isOpen() || Rs2Player.isMoving() || Rs2Player.isAnimating()) return false;
 
-        final int distance = player.distanceTo(elfAnchor);
+        final int distance = player.distanceTo(anchor);
         if (distance <= ELF_AREA_INSURANCE_RADIUS) return false;
 
         // Following the exact locked elf is normal thieving, even outside the
@@ -388,7 +390,7 @@ public class DroElfScript extends Script {
         }
 
         log.warn("[DroElf] Elf-area insurance: {} tiles from locked anchor {}. Returning from {}.",
-                distance, elfAnchor, player);
+                distance, anchor, player);
         status = "Insurance return to " + lockedElfName;
         followLockedRoute(false);
         return true;
@@ -746,17 +748,17 @@ public class DroElfScript extends Script {
 
     private boolean followLockedRoute(boolean towardBank) {
         final WorldPoint player = Rs2Player.getWorldLocation();
+        final BankLocation bank = lockedBank;
         final WorldPoint target = towardBank
-                ? (lockedBank == null ? null : lockedBank.getWorldPoint())
+                ? (bank == null ? null : bank.getWorldPoint())
                 : elfAnchor;
+        if (player == null || target == null) return false;
 
         // Primary route: self-contained Prifddinas A* reconstructed from the
         // Dro Efficient Walker collision graph. No Efficient Walker plugin
         // or JAR is required at runtime. The original locked route stays below
         // as a safety fallback while we validate every Prif route in practice.
-        if (player != null && target != null
-                && prifWalker.supports(player)
-                && prifWalker.supports(target)) {
+        if (prifWalker.supports(player) && prifWalker.supports(target)) {
             status = towardBank ? "Planning Prif route to bank" : "Planning Prif route to " + lockedElfName;
             if (prifWalker.walkTo(
                     target,
@@ -768,21 +770,22 @@ public class DroElfScript extends Script {
             log.debug("[DroElf][PrifWalker] Falling back to legacy locked route {} -> {}", player, target);
         }
 
-        if (routeToBank.isEmpty()) return false;
+        final List<WorldPoint> route = routeToBank;
+        if (route.isEmpty()) return false;
         doorClickRange = randomBetween(5, 10);
-        int index = nearestRouteIndex(Rs2Player.getWorldLocation());
-        final int goal = towardBank ? routeToBank.size() - 1 : 0;
+        int index = nearestRouteIndex(route, Rs2Player.getWorldLocation());
+        if (index < 0) return false;
+        final int goal = towardBank ? route.size() - 1 : 0;
         final int direction = towardBank ? 1 : -1;
+        final int arrivalRange = towardBank ? BANK_CLICK_RANGE : 3;
 
         int attempts = 0;
-        final int maxAttempts = Math.max(12, routeToBank.size() * 2);
+        final int maxAttempts = Math.max(12, route.size() * 2);
         while (isRunning() && index != goal && attempts++ < maxAttempts) {
-            if (towardBank && Rs2Player.getWorldLocation().distanceTo(lockedBank.getWorldPoint()) <= BANK_CLICK_RANGE) {
-                return true;
-            }
-            if (!towardBank && Rs2Player.getWorldLocation().distanceTo(elfAnchor) <= 3) return true;
+            if (isWithin(Rs2Player.getWorldLocation(), target, arrivalRange)) return true;
             if (handleLockedDoor()) {
-                index = nearestRouteIndex(Rs2Player.getWorldLocation());
+                index = nearestRouteIndex(route, Rs2Player.getWorldLocation());
+                if (index < 0) return false;
                 continue;
             }
 
@@ -793,7 +796,7 @@ public class DroElfScript extends Script {
             selected = towardBank
                     ? Math.max(index + 1, Math.min(goal, selected + variance))
                     : Math.min(index - 1, Math.max(goal, selected + variance));
-            final WorldPoint destination = routeToBank.get(selected);
+            final WorldPoint destination = route.get(selected);
             status = "Walking locked route";
             pauseBeforeAction();
             DroElfPrifWalker.restoreRunIfOff();
@@ -802,23 +805,23 @@ public class DroElfScript extends Script {
             if (!clicked) return false;
 
             sleepUntil(() -> Rs2Player.isMoving()
-                    || Rs2Player.getWorldLocation().distanceTo(destination) <= 2, 1_500);
+                    || isWithin(Rs2Player.getWorldLocation(), destination, 2), 1_500);
             // One destination per action: allow the character to finish this
             // movement before selecting another randomized route tile.
             if (Rs2Player.isMoving()) sleepUntil(() -> !Rs2Player.isMoving(), 8_000);
             sleep(50, 250);
-            index = nearestRouteIndex(Rs2Player.getWorldLocation());
+            index = nearestRouteIndex(route, Rs2Player.getWorldLocation());
+            if (index < 0) return false;
         }
-        return index == goal
-                || (towardBank && Rs2Player.getWorldLocation().distanceTo(lockedBank.getWorldPoint()) <= BANK_CLICK_RANGE)
-                || (!towardBank && Rs2Player.getWorldLocation().distanceTo(elfAnchor) <= 3);
+        return index == goal || isWithin(Rs2Player.getWorldLocation(), target, arrivalRange);
     }
 
-    private int nearestRouteIndex(WorldPoint point) {
+    static int nearestRouteIndex(List<WorldPoint> route, WorldPoint point) {
+        if (point == null || route.isEmpty()) return -1;
         int best = 0;
         int distance = Integer.MAX_VALUE;
-        for (int i = 0; i < routeToBank.size(); i++) {
-            final int candidate = routeToBank.get(i).distanceTo(point);
+        for (int i = 0; i < route.size(); i++) {
+            final int candidate = route.get(i).distanceTo(point);
             if (candidate < distance) {
                 distance = candidate;
                 best = i;
@@ -827,10 +830,16 @@ public class DroElfScript extends Script {
         return best;
     }
 
+    static boolean isWithin(WorldPoint from, WorldPoint to, int range) {
+        return from != null && to != null && from.distanceTo(to) <= range;
+    }
+
     private void bankAndRestock() {
-        status = "Banking at " + lockedBank.name();
+        final BankLocation bank = lockedBank;
+        if (bank == null) return;
+        status = "Banking at " + bank.name();
         if (!Rs2Bank.isOpen()) {
-            if (Rs2Player.getWorldLocation().distanceTo(lockedBank.getWorldPoint()) > BANK_CLICK_RANGE
+            if (!isWithin(Rs2Player.getWorldLocation(), bank.getWorldPoint(), BANK_CLICK_RANGE)
                     && !followLockedRoute(true)) return;
             final int bankEpoch = Rs2Bank.getBankLiveEpoch();
             pauseBeforeAction();
