@@ -2,14 +2,19 @@ package net.runelite.client.plugins.microbot.autobankstander.skills.fletching;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.stream.Collectors;
 
 import net.runelite.api.Skill;
+import net.runelite.api.gameval.ItemID;
+import net.runelite.api.widgets.Widget;
 import net.runelite.client.plugins.microbot.autobankstander.processors.BankStandingProcessor;
 import net.runelite.client.plugins.microbot.autobankstander.skills.fletching.enums.*;
 import net.runelite.client.plugins.microbot.util.bank.Rs2Bank;
 import net.runelite.client.plugins.microbot.util.dialogues.Rs2Dialogue;
 import net.runelite.client.plugins.microbot.util.inventory.Rs2Inventory;
+import net.runelite.client.plugins.microbot.util.misc.Rs2UiHelper;
 import net.runelite.client.plugins.microbot.util.player.Rs2Player;
+import net.runelite.client.plugins.microbot.util.widget.Rs2Widget;
 
 import lombok.extern.slf4j.Slf4j;
 
@@ -336,11 +341,11 @@ public class FletchingProcessor implements BankStandingProcessor {
             case BOWS:
                 return selectedBow != null && 
                        (hasRequiredItems() || 
-                        (Rs2Bank.hasItem(selectedBow.getMaterialOneId()) && Rs2Bank.hasItem(selectedBow.getMaterialTwoId())));
+                        (Rs2Bank.hasItem(selectedBow.getMaterialOneId()) && hasSecondMaterial(selectedBow.getMaterialTwoId())));
             case CROSSBOWS:
-                return selectedCrossbow != null && 
-                       (hasRequiredItems() || 
-                        (Rs2Bank.hasItem(selectedCrossbow.getMaterialOneId()) && Rs2Bank.hasItem(selectedCrossbow.getMaterialTwoId())));
+                return selectedCrossbow != null &&
+                       (hasRequiredItems() ||
+                        (Rs2Bank.hasItem(selectedCrossbow.getMaterialOneId()) && hasSecondMaterial(selectedCrossbow.getMaterialTwoId())));
             case SHIELDS:
                 return selectedShield != null && 
                        (hasRequiredItems() || 
@@ -422,9 +427,34 @@ public class FletchingProcessor implements BankStandingProcessor {
             Rs2Inventory.hasItem(selectedJavelin.getShaftId()), 3000);
     }
     
+    private static boolean hasSecondMaterial(int itemId) {
+        return Rs2Bank.hasItem(itemId) || (isKnife(itemId) && Rs2Inventory.hasItem(itemId));
+    }
+
+    static boolean isKnife(int itemId) {
+        return itemId == ItemID.KNIFE;
+    }
+
+    static int logsToWithdrawWithKnife(int logsInBank) {
+        return Math.min(logsInBank, 27);
+    }
+
+    private boolean bankLogsWithKnife(int logId) {
+        withdrawnAmount = logsToWithdrawWithKnife(Rs2Bank.count(logId));
+
+        log.info("Withdrawing a knife and {} logs", withdrawnAmount);
+        Rs2Bank.withdrawOne(ItemID.KNIFE);
+        Rs2Bank.withdrawX(logId, withdrawnAmount);
+
+        return sleepUntil(() ->
+            Rs2Inventory.hasItem(logId) &&
+            Rs2Inventory.hasItem(ItemID.KNIFE), 3000);
+    }
+
     private boolean bankForBows() {
         if (selectedBow == null) return false;
-        
+        if (isKnife(selectedBow.getMaterialTwoId())) return bankLogsWithKnife(selectedBow.getMaterialOneId());
+
         int materialOneCount = Rs2Bank.count(selectedBow.getMaterialOneId());
         int materialTwoCount = Rs2Bank.count(selectedBow.getMaterialTwoId());
         withdrawnAmount = Math.min(Math.min(materialOneCount, materialTwoCount), 14);
@@ -440,7 +470,8 @@ public class FletchingProcessor implements BankStandingProcessor {
     
     private boolean bankForCrossbows() {
         if (selectedCrossbow == null) return false;
-        
+        if (isKnife(selectedCrossbow.getMaterialTwoId())) return bankLogsWithKnife(selectedCrossbow.getMaterialOneId());
+
         int materialOneCount = Rs2Bank.count(selectedCrossbow.getMaterialOneId());
         int materialTwoCount = Rs2Bank.count(selectedCrossbow.getMaterialTwoId());
         withdrawnAmount = Math.min(Math.min(materialOneCount, materialTwoCount), 14);
@@ -622,11 +653,31 @@ public class FletchingProcessor implements BankStandingProcessor {
         // handle combination-style dialogue
         if (Rs2Dialogue.hasCombinationDialogue()) {
             log.info("Combination dialogue detected, looking for option: {}", productName);
-            return Rs2Dialogue.clickCombinationOption(productName);
+            List<Widget> options = Rs2Dialogue.getCombinationOptions();
+            List<String> optionNames = options.stream()
+                .map(option -> Rs2UiHelper.stripColTags(option.getName()))
+                .collect(Collectors.toList());
+            int index = findMakeOptionIndex(optionNames, productName);
+            if (index < 0) {
+                log.info("No make option matches {} in {}", productName, optionNames);
+                return false;
+            }
+            return Rs2Widget.clickWidget(options.get(index));
         }
-        
+
         log.info("No supported dialogue type detected");
         return false;
+    }
+
+    static int findMakeOptionIndex(List<String> optionNames, String productName) {
+        String wanted = productName.toLowerCase();
+        for (int i = 0; i < optionNames.size(); i++) {
+            String name = optionNames.get(i);
+            if (name != null && name.toLowerCase().contains(wanted)) {
+                return i;
+            }
+        }
+        return optionNames.size() == 1 ? 0 : -1;
     }
     
     // public method to check if we're actively processing (for main script)
