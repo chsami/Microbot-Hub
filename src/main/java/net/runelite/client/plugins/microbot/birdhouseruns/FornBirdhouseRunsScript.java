@@ -125,7 +125,13 @@ public class FornBirdhouseRunsScript extends Script {
                         if (hasInventorySetup) {
                             var inventorySetup = new Rs2InventorySetup(config.inventorySetup(), mainScheduledFuture);
                             if (!inventorySetup.doesInventoryMatch() || !inventorySetup.doesEquipmentMatch()) {
-                                Rs2Walker.walkTo(Rs2Bank.getNearestBank().getWorldPoint(), 20);
+                                BankLocation nearestBank = Rs2Bank.getNearestBank();
+                                if (nearestBank == null) {
+                                    log.warn("No nearest bank found yet, retrying inventory setup next tick");
+                                    initialized = false;
+                                    return;
+                                }
+                                Rs2Walker.walkTo(nearestBank.getWorldPoint(), 20);
                                 if (!inventorySetup.loadEquipment() || !inventorySetup.loadInventory()) {
                                     log.error("Birdhouse run failed to load inventory setup");
                                     this.shutdown();
@@ -594,7 +600,13 @@ public class FornBirdhouseRunsScript extends Script {
     private boolean setupManualInventory() {
         log.info("setupManualInventory: start (player at {}, onFossilIsland={}, inv=[{}])",
                 Rs2Player.getWorldLocation(), isOnFossilIsland(), dumpInventory());
-        Rs2Walker.walkTo(Rs2Bank.getNearestBank().getWorldPoint(), 20);
+        BankLocation nearestBank = Rs2Bank.getNearestBank();
+        if (nearestBank == null) {
+            setupErrorMessage = "Could not find a nearest bank";
+            log.error(setupErrorMessage);
+            return false;
+        }
+        Rs2Walker.walkTo(nearestBank.getWorldPoint(), 20);
 
         if (!Rs2Bank.openBank()) {
             setupErrorMessage = "Could not open bank";
