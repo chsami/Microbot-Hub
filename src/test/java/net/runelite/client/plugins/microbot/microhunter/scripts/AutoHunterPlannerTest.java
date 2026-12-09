@@ -8,7 +8,6 @@ import java.util.Set;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
-import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class AutoHunterPlannerTest {
@@ -47,14 +46,49 @@ class AutoHunterPlannerTest {
     }
 
     @Test
+    void ownTrapsAreIgnoredOnlyOnTheSessionWorldBeforeAnyHop() {
+        assertTrue(AutoHunterPlanner.ownTrapsApply(false, 390, 390));
+        assertFalse(AutoHunterPlanner.ownTrapsApply(true, 390, 341));
+        assertFalse(AutoHunterPlanner.ownTrapsApply(false, 390, 341));
+        assertFalse(AutoHunterPlanner.ownTrapsApply(false, -1, 341));
+    }
+
+    @Test
+    void staleOwnTrapTilesDoNotHideCompetitorsAfterAHop() {
+        Set<WorldPoint> traps = Set.of(
+                new WorldPoint(1314, 3170, 0),
+                new WorldPoint(1316, 3170, 0),
+                new WorldPoint(1314, 3172, 0),
+                new WorldPoint(1316, 3172, 0));
+        Set<WorldPoint> own = AutoHunterPlanner.ownTrapsApply(true, 390, 341) ? traps : Set.of();
+        int competingTraps = AutoHunterPlanner.foreignTrapCount(traps, own);
+        assertEquals(4, competingTraps);
+        assertTrue(AutoHunterPlanner.isHuntingAreaOccupied(0, competingTraps, false));
+    }
+
+    @Test
     void spawnRingFallsBackToStartTileOnceTheSpawnWaitExpires() {
         WorldPoint start = new WorldPoint(1316, 3170, 0);
-        WorldPoint spawn = new WorldPoint(1318, 3172, 0);
-        assertEquals(start, AutoHunterPlanner.layoutCenter(false, spawn, start, false));
-        assertEquals(spawn, AutoHunterPlanner.layoutCenter(true, spawn, start, false));
-        assertEquals(spawn, AutoHunterPlanner.layoutCenter(true, spawn, start, true));
-        assertNull(AutoHunterPlanner.layoutCenter(true, null, start, false));
-        assertEquals(start, AutoHunterPlanner.layoutCenter(true, null, start, true));
+        WorldPoint spawn = new WorldPoint(1320, 3176, 0);
+        List<WorldPoint> plain = AutoHunterPlanner.layoutCandidateCenters(false, spawn, start, false);
+        assertEquals(start, plain.get(0));
+        assertEquals(25, plain.size());
+        assertEquals(List.of(spawn), AutoHunterPlanner.layoutCandidateCenters(true, spawn, start, false));
+        assertTrue(AutoHunterPlanner.layoutCandidateCenters(true, null, start, false).isEmpty());
+        List<WorldPoint> fallback = AutoHunterPlanner.layoutCandidateCenters(true, null, start, true);
+        assertEquals(start, fallback.get(0));
+        assertEquals(25, fallback.size());
+    }
+
+    @Test
+    void blockedSpawnLayoutFallsBackToStartTileGridAfterTheWait() {
+        WorldPoint start = new WorldPoint(1316, 3170, 0);
+        WorldPoint spawn = new WorldPoint(1320, 3176, 0);
+        List<WorldPoint> centers = AutoHunterPlanner.layoutCandidateCenters(true, spawn, start, true);
+        assertEquals(spawn, centers.get(0));
+        assertEquals(start, centers.get(1));
+        assertEquals(26, centers.size());
+        assertEquals(centers.size(), centers.stream().distinct().count());
     }
 
     @Test

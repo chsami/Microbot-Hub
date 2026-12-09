@@ -3,6 +3,8 @@ package net.runelite.client.plugins.microbot.microhunter.scripts;
 import net.runelite.api.coords.WorldPoint;
 
 import java.util.ArrayList;
+import java.util.Comparator;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Set;
 
@@ -37,11 +39,21 @@ public final class AutoHunterPlanner {
         return (int) trapTiles.stream().filter(tile -> !ownTrapTiles.contains(tile)).count();
     }
 
-    static WorldPoint layoutCenter(boolean useSpawnRing, WorldPoint bestSpawnTile,
-                                   WorldPoint startTile, boolean spawnWaitExpired) {
-        if (!useSpawnRing) return startTile;
-        if (bestSpawnTile != null) return bestSpawnTile;
-        return spawnWaitExpired ? startTile : null;
+    static boolean ownTrapsApply(boolean verifyingHop, int sessionWorld, int currentWorld) {
+        return !verifyingHop && sessionWorld > 0 && sessionWorld == currentWorld;
+    }
+
+    static List<WorldPoint> layoutCandidateCenters(boolean useSpawnRing, WorldPoint bestSpawnTile,
+                                                   WorldPoint startTile, boolean spawnWaitExpired) {
+        Set<WorldPoint> result = new LinkedHashSet<>();
+        if (useSpawnRing && bestSpawnTile != null) result.add(bestSpawnTile);
+        if (startTile != null && (!useSpawnRing || spawnWaitExpired)) {
+            result.add(startTile);
+            placementGrid(startTile, 2).stream()
+                    .sorted(Comparator.comparingInt(startTile::distanceTo))
+                    .forEach(result::add);
+        }
+        return new ArrayList<>(result);
     }
 
     public static int normalBoxTrapLimit(int hunterLevel) {
