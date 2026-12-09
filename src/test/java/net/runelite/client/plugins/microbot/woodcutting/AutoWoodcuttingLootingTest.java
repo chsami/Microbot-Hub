@@ -68,17 +68,36 @@ class AutoWoodcuttingLootingTest {
         assertArrayEquals(new String[]{"nest"}, params.get(0).getNames());
     }
 
+    private static boolean banks(AutoWoodcuttingConfig config, String itemName) {
+        AutoWoodcuttingScript script = script();
+        return script.shouldBank(config, script.bankItemNames(config), itemName);
+    }
+
     @Test
     void lootedSeedsAreBankedWithDefaultItemsToBank() {
-        List<String> names = script().bankItemNames(config(true, true, false));
+        AutoWoodcuttingConfig config = config(true, true, false);
 
-        assertTrue(names.contains("seed"));
-        assertTrue(names.contains("logs"));
-        assertTrue(names.contains("arrow shaft"));
+        assertTrue(banks(config, "Maple seed"));
+        assertTrue(banks(config, "Apple tree seed"));
+        assertTrue(banks(config, "Potato seeds"));
+        assertTrue(banks(config, "Willow logs"));
+        assertTrue(banks(config, "Bird nest"));
+        assertTrue(banks(config, "Arrow shaft"));
+    }
+
+    @Test
+    void seedToolsAndTeleportsAreNotBanked() {
+        AutoWoodcuttingConfig config = config(true, true, false);
+
+        assertFalse(banks(config, "Seed box"));
+        assertFalse(banks(config, "Open seed box"));
+        assertFalse(banks(config, "Seed dibber"));
+        assertFalse(banks(config, "Royal seed pod"));
+        assertFalse(banks(config, "Oak seedling"));
     }
 
     @Test
     void seedsAreNotBankedWhenLootSeedsIsOff() {
-        assertFalse(script().bankItemNames(config(true, false, false)).contains("seed"));
+        assertFalse(banks(config(true, false, false), "Maple seed"));
     }
 }

@@ -409,7 +409,7 @@ public class AutoWoodcuttingScript extends Script {
         currentLogBasketCount = 0;
         // deposit items
         List<String> itemNames = bankItemNames(config);
-        Rs2Bank.depositAll(i -> itemNames.stream().anyMatch(itemName -> i.getName().toLowerCase().contains(itemName)));
+        Rs2Bank.depositAll(i -> shouldBank(config, itemNames, i.getName()));
         Rs2Inventory.waitForInventoryChanges(1800);
 
         Rs2Bank.closeBank();
@@ -422,10 +422,15 @@ public class AutoWoodcuttingScript extends Script {
     List<String> bankItemNames(AutoWoodcuttingConfig config) {
         List<String> itemNames = Arrays.stream(config.itemsToBank().split(",")).map(String::toLowerCase).collect(Collectors.toList());
         itemNames.add(config.fletchingType().getContainsInventoryName().toLowerCase());
-        if (config.lootSeeds()) {
-            itemNames.add("seed");
-        }
         return itemNames;
+    }
+
+    boolean shouldBank(AutoWoodcuttingConfig config, List<String> itemNames, String itemName) {
+        String name = itemName.toLowerCase();
+        if (itemNames.stream().anyMatch(name::contains)) {
+            return true;
+        }
+        return config.lootSeeds() && (name.endsWith(" seed") || name.endsWith(" seeds"));
     }
 
     List<LootingParameters> lootingParameters(AutoWoodcuttingConfig config) {
