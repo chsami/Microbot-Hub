@@ -219,7 +219,7 @@ public class TrialsScript {
             final WorldPoint hintTarget = target;
             Microbot.getClientThread().invoke(() -> client.setHintArrow(hintTarget));
 
-            if (config.autoNavigate() && needsTrim) {
+            if (config.autoNavigate() && needsTrim && currentTick != rumInteractionTick) {
                 trimSails(currentTick);
             }
 
@@ -345,19 +345,19 @@ public class TrialsScript {
         if (sail == null) {
             if (!missingSailLogged) {
                 missingSailLogged = true;
-                log.info("Could not find your sails to trim them");
+                log.info("Could not find your sails to trim them, click Trim on the sails yourself before the gust ends");
             }
             return;
         }
+        log.info(trimClickTick == -1 ? "Gust of wind, trimming the sails" : "Trying again to trim the sails");
         trimClickTick = currentTick;
-        log.info("Gust of wind, trimming the sails");
         if (!sail.click(TRIM_ACTION)) {
             log.info("Sails not trimmed yet, trying again while the gust lasts");
         }
     }
 
     Rs2TileObjectModel findSailToTrim() {
-        return Microbot.getRs2TileObjectCache().query().fromWorldView().withAction(TRIM_ACTION).first();
+        return Microbot.getRs2TileObjectCache().query().fromWorldView().withAction(TRIM_ACTION).firstOnClientThread();
     }
 
     boolean needsTrim() {
@@ -447,6 +447,7 @@ public class TrialsScript {
         recoveryUntilTick = -1;
         needsTrim = false;
         trimClickTick = -1;
+        missingSailLogged = false;
         Microbot.getClientThread().invoke(() -> client.clearHintArrow());
     }
 
