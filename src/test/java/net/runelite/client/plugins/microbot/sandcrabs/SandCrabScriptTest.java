@@ -11,6 +11,7 @@ import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
 import org.mockito.MockedStatic;
 
+import java.util.ArrayList;
 import java.util.concurrent.ScheduledExecutorService;
 import java.util.concurrent.TimeUnit;
 
@@ -160,6 +161,48 @@ class SandCrabScriptTest {
 
             rs2Walker.verify(() -> Rs2Walker.walkTo(new WorldPoint(1749, 3509, 0), 4));
             assertEquals(State.RESET_AGGRO, script.state);
+        }
+    }
+
+    @Test
+    void walkBackPointsScanLocationAtStartSpotInsteadOfOnePickedAtResetTile() {
+        SandCrabScript script = new SandCrabScript();
+        script.sandCrabLocations = new ArrayList<>(script.initSandCrabLocations);
+        WorldPoint start = new WorldPoint(1765, 3468, 0);
+        script.startLocation = start;
+        script.state = State.WALK_BACK;
+        script.currentScanLocation = script.sandCrabLocations.stream()
+                .filter(x -> x.getWorldPoint().equals(new WorldPoint(1749, 3469, 0)))
+                .findFirst()
+                .orElseThrow();
+
+        try (MockedStatic<Rs2Walker> rs2Walker = mockStatic(Rs2Walker.class)) {
+            rs2Walker.when(() -> Rs2Walker.walkTo(start, 0)).thenReturn(true);
+
+            script.walkBack(mock(SandCrabPlugin.class));
+
+            assertEquals(State.FIGHT, script.state);
+            assertEquals(start, script.currentScanLocation.getWorldPoint());
+            assertTrue(new WorldPoint(1765, 3467, 0).distanceTo(script.currentScanLocation.getWorldPoint()) <= 10);
+        }
+    }
+
+    @Test
+    void walkBackKeepsScanLocationWhileStillWalking() {
+        SandCrabScript script = new SandCrabScript();
+        script.sandCrabLocations = new ArrayList<>(script.initSandCrabLocations);
+        WorldPoint start = new WorldPoint(1765, 3468, 0);
+        script.startLocation = start;
+        script.state = State.WALK_BACK;
+        script.currentScanLocation = script.sandCrabLocations.get(6);
+
+        try (MockedStatic<Rs2Walker> rs2Walker = mockStatic(Rs2Walker.class)) {
+            rs2Walker.when(() -> Rs2Walker.walkTo(start, 0)).thenReturn(false);
+
+            script.walkBack(mock(SandCrabPlugin.class));
+
+            assertEquals(State.WALK_BACK, script.state);
+            assertEquals(script.sandCrabLocations.get(6), script.currentScanLocation);
         }
     }
 
