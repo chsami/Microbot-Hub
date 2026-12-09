@@ -129,15 +129,16 @@ public class AutoFiremakingPlusOverlay extends OverlayPanel {
                         .rightColor(NORMAL_TEXT_COLOR)
                         .build());
 
-                if (config.targetLevel() > 0) {
-                    int toGo = Math.max(0, config.targetLevel() - currentLevel);
+                int targetLevel = AutoFiremakingPlusScript.effectiveTargetLevel(config.targetLevel());
+                if (targetLevel > 0) {
+                    int toGo = Math.max(0, targetLevel - currentLevel);
                     panelComponent.getChildren().add(LineComponent.builder()
                             .left("Target:")
-                            .right(config.targetLevel() + (toGo > 0 ? " (" + toGo + " to go)" : " (reached)"))
+                            .right(targetLevel + (toGo > 0 ? " (" + toGo + " to go)" : " (reached)"))
                             .rightColor(HIGHLIGHT_COLOR)
                             .build());
                     if (toGo > 0 && xpPerHour > 0) {
-                        long xpRemaining = Math.max(0, Experience.getXpForLevel(config.targetLevel()) - currentXp);
+                        long xpRemaining = Math.max(0, Experience.getXpForLevel(targetLevel) - currentXp);
                         panelComponent.getChildren().add(LineComponent.builder()
                                 .left("ETA:")
                                 .right(formatDuration(Duration.ofMillis(xpRemaining * 3600000L / xpPerHour)))
