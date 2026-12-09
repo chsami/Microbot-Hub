@@ -94,12 +94,14 @@ public class AnonymousScript extends Script {
                 Widget skillWidget = skillWidgets[i];
                 if (skillWidget == null) continue;
                 Widget[] skillWidgetComponents = skillWidget.getDynamicChildren();
-                if (skillWidgetComponents == null || skillWidgetComponents.length < 4) continue;
-                skillWidgetComponents[3].setText(replacementText);
-                skillWidgetComponents[4].setText(replacementText);
+                if (skillWidgetComponents == null || skillWidgetComponents.length < 5) continue;
+                if (skillWidgetComponents[3] != null) skillWidgetComponents[3].setText(replacementText);
+                if (skillWidgetComponents[4] != null) skillWidgetComponents[4].setText(replacementText);
             }
-            if (skillWidgets[23].getStaticChildren() == null || skillWidgets[23].getStaticChildren()[2] == null) return;
-            skillWidgets[23].getStaticChildren()[2].setText("Total level:<br>2277");
+            if (skillWidgets[23] == null) return;
+            Widget[] totalLevelComponents = skillWidgets[23].getStaticChildren();
+            if (totalLevelComponents == null || totalLevelComponents.length < 3 || totalLevelComponents[2] == null) return;
+            totalLevelComponents[2].setText("Total level:<br>2277");
         }
     }
 
@@ -116,7 +118,8 @@ public class AnonymousScript extends Script {
         public void anonymize(Widget widget) {
             if (widget == null || widget.isHidden()) return;
             Widget[] tooltipChildren = widget.getChildren();
-            if (tooltipChildren == null) return;
+            if (tooltipChildren == null || tooltipChildren.length < 4) return;
+            if (tooltipChildren[0] == null || tooltipChildren[1] == null || tooltipChildren[3] == null) return;
             if (tooltipChildren[2] == null || tooltipChildren[2].getText() == null || tooltipChildren[2].getText().isEmpty()) return;
             String newText = tooltipChildren[2].getText().split(":")[0]+":";
             tooltipChildren[0].revalidate();
