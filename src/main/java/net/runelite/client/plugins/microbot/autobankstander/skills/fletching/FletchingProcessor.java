@@ -41,7 +41,8 @@ public class FletchingProcessor implements BankStandingProcessor {
     // processing state tracking
     private long processingStartTime;
     private boolean hadAllMaterialsWhenStarted;
-    
+    private boolean makeMenuUnmatched;
+
     public FletchingProcessor(FletchingMode mode, DartType dart, BoltType bolt, ArrowType arrow, 
                             JavelinType javelin, BowType bow, CrossbowType crossbow, ShieldType shield) {
         log.info("Initializing FletchingProcessor with mode: {}", mode);
@@ -300,7 +301,11 @@ public class FletchingProcessor implements BankStandingProcessor {
                 // fall through to restart processing
             }
         }
-        
+
+        return processSelectedMode() || makeMenuUnmatched;
+    }
+
+    private boolean processSelectedMode() {
         switch (mode) {
             case DARTS:
                 return processDarts();
@@ -323,6 +328,9 @@ public class FletchingProcessor implements BankStandingProcessor {
     
     @Override
     public boolean canContinueProcessing() {
+        if (makeMenuUnmatched) {
+            return false;
+        }
         switch (mode) {
             case DARTS:
                 return selectedDart != null && 
@@ -437,19 +445,19 @@ public class FletchingProcessor implements BankStandingProcessor {
         return itemId == ItemID.KNIFE;
     }
 
-    static int logsToWithdrawWithKnife(int logsInBank) {
-        return Math.min(logsInBank, 27);
+    static int logsToWithdrawWithKnife(int logsInBank, int logsPerItem) {
+        return Math.min(logsInBank / logsPerItem, 27 / logsPerItem) * logsPerItem;
     }
 
-    private boolean bankLogsWithKnife(int logId) {
+    private boolean bankLogsWithKnife(int logId, int logsPerItem) {
         if (!Rs2Bank.hasItem(ItemID.KNIFE)) {
             Microbot.log("No Knife in your bank. Put a Knife (the tool, not a Bronze knife) in your bank and start again.");
             return false;
         }
-        withdrawnAmount = logsToWithdrawWithKnife(Rs2Bank.count(logId));
+        withdrawnAmount = logsToWithdrawWithKnife(Rs2Bank.count(logId), logsPerItem);
         if (withdrawnAmount == 0) {
             String logName = gameItemName(logId);
-            Microbot.log("No " + (logName.isEmpty() ? "logs" : logName) + " left in your bank. Stopping.");
+            Microbot.log("Not enough " + (logName.isEmpty() ? "logs" : logName) + " left in your bank. Stopping.");
             return false;
         }
 
@@ -464,7 +472,7 @@ public class FletchingProcessor implements BankStandingProcessor {
 
     private boolean bankForBows() {
         if (selectedBow == null) return false;
-        if (isKnife(selectedBow.getMaterialTwoId())) return bankLogsWithKnife(selectedBow.getMaterialOneId());
+        if (isKnife(selectedBow.getMaterialTwoId())) return bankLogsWithKnife(selectedBow.getMaterialOneId(), 1);
 
         int materialOneCount = Rs2Bank.count(selectedBow.getMaterialOneId());
         int materialTwoCount = Rs2Bank.count(selectedBow.getMaterialTwoId());
@@ -481,7 +489,7 @@ public class FletchingProcessor implements BankStandingProcessor {
     
     private boolean bankForCrossbows() {
         if (selectedCrossbow == null) return false;
-        if (isKnife(selectedCrossbow.getMaterialTwoId())) return bankLogsWithKnife(selectedCrossbow.getMaterialOneId());
+        if (isKnife(selectedCrossbow.getMaterialTwoId())) return bankLogsWithKnife(selectedCrossbow.getMaterialOneId(), 1);
 
         int materialOneCount = Rs2Bank.count(selectedCrossbow.getMaterialOneId());
         int materialTwoCount = Rs2Bank.count(selectedCrossbow.getMaterialTwoId());
@@ -498,19 +506,7 @@ public class FletchingProcessor implements BankStandingProcessor {
     
     private boolean bankForShields() {
         if (selectedShield == null) return false;
-        
-        int logCount = Rs2Bank.count(selectedShield.getLogId());
-        int maxWithdraw = 28 / selectedShield.getLogsRequired();
-        withdrawnAmount = Math.min(logCount / selectedShield.getLogsRequired(), maxWithdraw);
-        int logsToWithdraw = withdrawnAmount * selectedShield.getLogsRequired();
-        
-        log.info("Withdrawing {} logs for {} shields", logsToWithdraw, withdrawnAmount);
-        Rs2Bank.withdrawX(selectedShield.getLogId(), logsToWithdraw);
-        Rs2Bank.withdrawOne(selectedShield.getKnifeId());
-        
-        return sleepUntil(() -> 
-            Rs2Inventory.hasItem(selectedShield.getLogId()) && 
-            Rs2Inventory.hasItem(selectedShield.getKnifeId()), 3000);
+        return bankLogsWithKnife(selectedShield.getLogId(), selectedShield.getLogsRequired());
     }
     
     private boolean processDarts() {
@@ -673,8 +669,8 @@ public class FletchingProcessor implements BankStandingProcessor {
                 .collect(Collectors.toList());
             int index = findMakeOptionIndex(optionNames, gameName, productName);
             if (index < 0) {
-                Microbot.log("Could not find '" + productName + "' in the make menu (options: "
-                    + String.join(", ", optionNames) + "). Please report this item to the plugin author.");
+                makeMenuUnmatched = true;
+                Microbot.log(unmatchedMakeMenuMessage(productName, optionNames));
                 return false;
             }
             return Rs2Widget.clickWidget(options.get(index));
@@ -690,16 +686,27 @@ public class FletchingProcessor implements BankStandingProcessor {
             .orElse("");
     }
 
+    static String unmatchedMakeMenuMessage(String productName, List<String> optionNames) {
+        return "Could not find '" + productName + "' in the make menu (options: "
+            + String.join(", ", optionNames) + "). Stopping. Please report this item to the plugin author.";
+    }
+
     static int findMakeOptionIndex(List<String> optionNames, String... productNames) {
-        for (String productName : productNames) {
-            if (productName == null || productName.isEmpty()) {
-                continue;
-            }
-            String wanted = productName.toLowerCase();
-            for (int i = 0; i < optionNames.size(); i++) {
-                String name = optionNames.get(i);
-                if (name != null && name.toLowerCase().contains(wanted)) {
-                    return i;
+        for (boolean exact : new boolean[] {true, false}) {
+            for (String productName : productNames) {
+                if (productName == null || productName.isEmpty()) {
+                    continue;
+                }
+                String wanted = productName.toLowerCase();
+                for (int i = 0; i < optionNames.size(); i++) {
+                    String name = optionNames.get(i);
+                    if (name == null) {
+                        continue;
+                    }
+                    String option = name.toLowerCase();
+                    if (exact ? option.equals(wanted) : option.contains(wanted)) {
+                        return i;
+                    }
                 }
             }
         }
