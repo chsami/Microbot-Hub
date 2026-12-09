@@ -639,13 +639,18 @@ public class DroElfScript extends Script {
             status = "Start near an elf";
             return;
         }
+        final WorldPoint anchor = Rs2Player.getWorldLocation();
+        if (anchor == null) {
+            status = "Waiting for player location";
+            return;
+        }
 
         lockedElfName = safeNpcName(nearest);
         lockedElfId = nearest.getId();
         lockedElfIndex = nearest.getIndex();
         lockedElfStartTile = nearest.getWorldLocation();
         lastKnownElfTile = lockedElfStartTile;
-        elfAnchor = Rs2Player.getWorldLocation();
+        elfAnchor = anchor;
         elf = nearest;
         lockedBank = elfAnchor.distanceTo(BankLocation.PRIFDDINAS_NORTH.getWorldPoint())
                 <= elfAnchor.distanceTo(BankLocation.PRIFDDINAS_SOUTH.getWorldPoint())
@@ -833,6 +838,7 @@ public class DroElfScript extends Script {
     }
 
     private void bankAndRestock() {
+        if (!isRunning()) return;
         status = "Banking at " + lockedBank.name();
         if (!Rs2Bank.isOpen()) {
             if (!isWithin(Rs2Player.getWorldLocation(), lockedBank.getWorldPoint(), BANK_CLICK_RANGE)
