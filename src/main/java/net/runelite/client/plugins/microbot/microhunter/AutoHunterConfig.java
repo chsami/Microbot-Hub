@@ -28,7 +28,7 @@ public interface AutoHunterConfig extends Config {
             position = 2,
             keyName = "useSpawnRing",
             name = "Center on best spawn",
-            description = "Red chinchompas only: learn respawn tiles and center a new five-dot layout on the best candidate within the hunting radius. Enable in a red-chinchompa area. Waits for a verified candidate; does not move an established layout. Leave OFF for other box-trap creatures to use the initial session tile."
+            description = "Red chinchompas only: learn respawn tiles and center a new five-dot layout on the best candidate within the hunting radius. Enable in a red-chinchompa area. Waits about 40 seconds after arriving for a verified candidate, then uses the tile where you started the script; does not move an established layout. Leave OFF for other box-trap creatures to use the tile where you started the script."
     )
     default boolean useSpawnRing() {
         return false;

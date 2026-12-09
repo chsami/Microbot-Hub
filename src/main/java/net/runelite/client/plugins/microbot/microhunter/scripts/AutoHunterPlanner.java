@@ -3,7 +3,10 @@ package net.runelite.client.plugins.microbot.microhunter.scripts;
 import net.runelite.api.coords.WorldPoint;
 
 import java.util.ArrayList;
+import java.util.Comparator;
+import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Set;
 
 /** Pure decision helpers kept separate from live client state. */
 public final class AutoHunterPlanner {
@@ -28,6 +31,30 @@ public final class AutoHunterPlanner {
         return (nearbyPlayers > 0 && nearbyTraps > 0)
                 || nearbyTraps >= 2
                 || playerPersisted;
+    }
+
+    static String layoutWaitReason(boolean useSpawnRing, boolean spawnTileKnown, boolean spawnWaitExpired,
+                                   long spawnWaitSeconds) {
+        if (useSpawnRing && !spawnWaitExpired) {
+            return spawnTileKnown
+                    ? "best spawn tile is blocked; building around the tile where you started soon"
+                    : "watching for chinchompa respawns for up to " + spawnWaitSeconds
+                    + "s after arriving, then building around the tile where you started";
+        }
+        return "waiting for a clear reachable layout";
+    }
+
+    static List<WorldPoint> layoutCandidateCenters(boolean useSpawnRing, WorldPoint bestSpawnTile,
+                                                   WorldPoint startTile, boolean spawnWaitExpired) {
+        Set<WorldPoint> result = new LinkedHashSet<>();
+        if (useSpawnRing && bestSpawnTile != null) result.add(bestSpawnTile);
+        if (startTile != null && (!useSpawnRing || spawnWaitExpired)) {
+            result.add(startTile);
+            placementGrid(startTile, 2).stream()
+                    .sorted(Comparator.comparingInt(startTile::distanceTo))
+                    .forEach(result::add);
+        }
+        return new ArrayList<>(result);
     }
 
     public static int normalBoxTrapLimit(int hunterLevel) {
