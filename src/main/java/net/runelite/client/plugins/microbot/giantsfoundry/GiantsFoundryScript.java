@@ -11,6 +11,7 @@ import net.runelite.client.plugins.microbot.giantsfoundry.enums.SmithableBars;
 import net.runelite.client.plugins.microbot.giantsfoundry.enums.Stage;
 import net.runelite.client.plugins.microbot.giantsfoundry.enums.State;
 import net.runelite.client.plugins.microbot.util.bank.Rs2Bank;
+import net.runelite.client.plugins.microbot.util.dialogues.Rs2Dialogue;
 import net.runelite.client.plugins.microbot.util.equipment.Rs2Equipment;
 import net.runelite.client.plugins.microbot.util.inventory.Rs2Inventory;
 import net.runelite.client.plugins.microbot.util.inventory.Rs2ItemModel;
@@ -20,7 +21,9 @@ import net.runelite.client.plugins.microbot.util.widget.Rs2Widget;
 import net.runelite.client.plugins.microbot.api.tileobject.models.Rs2TileObjectModel;
 
 import java.awt.event.KeyEvent;
+import java.util.List;
 import java.util.concurrent.TimeUnit;
+import java.util.stream.Collectors;
 
 import static net.runelite.client.plugins.microbot.util.equipment.Rs2Equipment.get;
 
@@ -200,6 +203,10 @@ public class GiantsFoundryScript extends Script {
 
     private boolean ensureBarsInInventory() {
         if (canPour()) return true;
+        if (!useBars && !isCrucibleEmpty()
+                && (Rs2Inventory.hasItem(firstBarName) || Rs2Inventory.hasItem(secondBarName))) {
+            return true;
+        }
 
         int firstNeeded = firstBarsNeeded();
         int secondNeeded = secondBarsNeeded();
@@ -241,14 +248,30 @@ public class GiantsFoundryScript extends Script {
 
     private boolean addBarsWithInventoryUse(String barName) {
         if (!Rs2Inventory.hasItem(barName) || canPour()) return true;
-        Rs2Inventory.use(barName);
-        Microbot.getRs2TileObjectCache().query().withId(CRUCIBLE).interact();
-        sleepUntil(() -> Rs2Widget.findWidget("How many would you like to add?", null) != null, 5000);
-        sleep(600, 1200);
+        int before = Rs2Inventory.count(barName);
+        if (!Rs2Dialogue.hasSelectAnOption()) {
+            Rs2Inventory.use(barName);
+            Microbot.getRs2TileObjectCache().query().withId(CRUCIBLE).interact();
+            if (!sleepUntil(() -> Rs2Dialogue.hasSelectAnOption() || Rs2Inventory.count(barName) < before, 5000)) {
+                return false;
+            }
+        }
+        if (Rs2Dialogue.hasSelectAnOption() && !selectAddAllOption()) return false;
+        return sleepUntil(() -> Rs2Inventory.count(barName) < before, 5000);
+    }
 
-        if (Microbot.getClient().getWidget(14352385) == null) return false;
-        Rs2Keyboard.keyPress('4');
-        return sleepUntil(() -> !Rs2Inventory.hasItem(barName), 5000);
+    private boolean selectAddAllOption() {
+        List<String> options = Rs2Dialogue.getDialogueOptions().stream()
+                .map(Widget::getText)
+                .collect(Collectors.toList());
+        if (options.isEmpty()) return false;
+        return Rs2Dialogue.keyPressForDialogueOption(GiantsFoundryState.addAllOptionIndex(options));
+    }
+
+    private boolean isCrucibleEmpty() {
+        ObjectComposition objectComposition = Rs2TileObjectModel.compositionOf(CRUCIBLE);
+        if (objectComposition == null) return true;
+        return objectComposition.getName().toLowerCase().contains("(empty)");
     }
 
     private void pourCrucible() {

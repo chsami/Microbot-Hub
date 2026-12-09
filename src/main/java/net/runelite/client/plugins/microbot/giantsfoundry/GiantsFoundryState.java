@@ -9,9 +9,11 @@ import net.runelite.client.plugins.microbot.giantsfoundry.enums.SmithableBars;
 import net.runelite.client.plugins.microbot.giantsfoundry.enums.Stage;
 import net.runelite.client.plugins.microbot.api.tileobject.models.Rs2TileObjectModel;
 import net.runelite.client.plugins.microbot.util.widget.Rs2Widget;
+import net.runelite.client.util.Text;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.regex.Pattern;
 
 import static net.runelite.client.plugins.microbot.giantsfoundry.enums.Stage.*;
 
@@ -44,6 +46,8 @@ public class GiantsFoundryState {
     private static final int SPRITE_ID_GRINDSTONE = 4443;
     private static final int SPRITE_ID_POLISHING_WHEEL = 4444;
 
+    private static final Pattern ADD_ALL_OPTION = Pattern.compile("\\ball\\b", Pattern.CASE_INSENSITIVE);
+
     @Setter
     @Getter
     private boolean enabled;
@@ -74,6 +78,14 @@ public class GiantsFoundryState {
 
     static int secondBarsNeeded(boolean sameMetal, int firstAmount, int secondAmount, int secondInCrucible) {
         return barsStillNeeded(secondAmount, sameMetal ? secondInCrucible - firstAmount : secondInCrucible);
+    }
+
+    static int addAllOptionIndex(List<String> options) {
+        for (int i = 0; i < options.size(); i++) {
+            String text = options.get(i);
+            if (text != null && ADD_ALL_OPTION.matcher(Text.removeTags(text)).find()) return i + 1;
+        }
+        return options.size();
     }
 
     public static double getHeatRangeRatio() {

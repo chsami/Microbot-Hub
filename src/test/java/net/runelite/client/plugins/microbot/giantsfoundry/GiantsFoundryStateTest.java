@@ -2,6 +2,8 @@ package net.runelite.client.plugins.microbot.giantsfoundry;
 
 import org.junit.jupiter.api.Test;
 
+import java.util.Arrays;
+
 import static net.runelite.client.plugins.microbot.giantsfoundry.enums.Stage.GRINDSTONE;
 import static net.runelite.client.plugins.microbot.giantsfoundry.enums.Stage.POLISHING_WHEEL;
 import static net.runelite.client.plugins.microbot.giantsfoundry.enums.Stage.TRIP_HAMMER;
@@ -114,5 +116,18 @@ class GiantsFoundryStateTest {
         assertEquals(-10, GiantsFoundryState.getHeatChangeNeeded(310, LOW_RANGE, POLISHING_WHEEL, 9, TRIP_HAMMER));
         assertEquals(20, GiantsFoundryState.getHeatChangeNeeded(680, HIGH_RANGE, TRIP_HAMMER, 1, TRIP_HAMMER));
         assertEquals(-10, GiantsFoundryState.getHeatChangeNeeded(640, MED_RANGE, GRINDSTONE, 4, POLISHING_WHEEL));
+    }
+
+    @Test
+    void addItemDialogPicksTheAllOptionWhereverItIs() {
+        assertEquals(4, GiantsFoundryState.addAllOptionIndex(Arrays.asList("1", "5", "10", "All")));
+        assertEquals(2, GiantsFoundryState.addAllOptionIndex(Arrays.asList("1", "All")));
+        assertEquals(1, GiantsFoundryState.addAllOptionIndex(Arrays.asList("<col=ffffff>Add all</col>", "Add one")));
+    }
+
+    @Test
+    void addItemDialogWithFewerOptionsFallsBackToTheLastOptionInsteadOfAFixedKey() {
+        assertEquals(2, GiantsFoundryState.addAllOptionIndex(Arrays.asList("1", "3")));
+        assertEquals(3, GiantsFoundryState.addAllOptionIndex(Arrays.asList("Smallest", "1", "2")));
     }
 }

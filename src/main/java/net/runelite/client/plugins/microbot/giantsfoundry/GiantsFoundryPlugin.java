@@ -28,7 +28,7 @@ import java.awt.*;
 @Slf4j
 public class GiantsFoundryPlugin extends Plugin {
 
-    public static final String version = "1.0.10";
+    public static final String version = "1.0.11";
 
     @Inject
     private GiantsFoundryConfig config;
