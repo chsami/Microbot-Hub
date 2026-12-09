@@ -31,7 +31,7 @@ import java.awt.*;
 @Slf4j
 public class MSailingPlugin extends Plugin {
 
-	static final String version = "2.2.65";
+	static final String version = "2.2.66";
 
     @Inject
     private SailingConfig config;
