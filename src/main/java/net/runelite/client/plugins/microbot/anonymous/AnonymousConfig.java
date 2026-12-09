@@ -74,7 +74,7 @@ public interface AnonymousConfig extends Config {
     @ConfigItem(
             keyName = "maskSkillLevels",
             name = "Skill Levels",
-            description = "Mask skill levels with 99s.",
+            description = "Mask all skill levels (including Sailing) and the total level with maxed values.",
             position = 5,
             section = maskingSection
     )

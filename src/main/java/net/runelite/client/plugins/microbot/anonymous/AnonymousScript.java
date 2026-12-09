@@ -79,6 +79,8 @@ public class AnonymousScript extends Script {
      * and replaces their text with a fixed, static string.
      */
     public static class SkillsAnonymizer implements Anonymizer {
+        static final int SKILL_COUNT = InterfaceID.Stats.SAILING - InterfaceID.Stats.ATTACK + 1;
+        static final String MASKED_TOTAL_LEVEL_TEXT = "Total level:<br>" + (99 * SKILL_COUNT);
         private final String replacementText;
 
         public SkillsAnonymizer(String replacementText) {
@@ -89,17 +91,33 @@ public class AnonymousScript extends Script {
         public void anonymize(Widget widget) {
             if (widget == null || widget.isHidden()) return;
             Widget[] skillWidgets = widget.getStaticChildren();
-            if (skillWidgets == null || skillWidgets.length < 25) return;
-            for (int i = 0; i < 23; i++) {
-                Widget skillWidget = skillWidgets[i];
+            if (skillWidgets == null) return;
+            for (Widget skillWidget : skillWidgets) {
                 if (skillWidget == null) continue;
-                Widget[] skillWidgetComponents = skillWidget.getDynamicChildren();
-                if (skillWidgetComponents == null || skillWidgetComponents.length < 4) continue;
-                skillWidgetComponents[3].setText(replacementText);
-                skillWidgetComponents[4].setText(replacementText);
+                int id = skillWidget.getId();
+                if (id >= InterfaceID.Stats.ATTACK && id <= InterfaceID.Stats.SAILING) {
+                    maskSkillLevel(skillWidget);
+                } else if (id == InterfaceID.Stats.TOTAL) {
+                    maskTotalLevel(skillWidget);
+                }
             }
-            if (skillWidgets[23].getStaticChildren() == null || skillWidgets[23].getStaticChildren()[2] == null) return;
-            skillWidgets[23].getStaticChildren()[2].setText("Total level:<br>2277");
+        }
+
+        private void maskSkillLevel(Widget skillWidget) {
+            Widget[] skillWidgetComponents = skillWidget.getDynamicChildren();
+            if (skillWidgetComponents == null || skillWidgetComponents.length < 5) return;
+            if (skillWidgetComponents[3] != null) skillWidgetComponents[3].setText(replacementText);
+            if (skillWidgetComponents[4] != null) skillWidgetComponents[4].setText(replacementText);
+        }
+
+        private void maskTotalLevel(Widget totalWidget) {
+            Widget[] totalLevelComponents = totalWidget.getStaticChildren();
+            if (totalLevelComponents == null) return;
+            for (Widget component : totalLevelComponents) {
+                if (component != null && component.getId() == InterfaceID.Stats.TOTAL_TEXT6) {
+                    component.setText(MASKED_TOTAL_LEVEL_TEXT);
+                }
+            }
         }
     }
 
@@ -116,7 +134,8 @@ public class AnonymousScript extends Script {
         public void anonymize(Widget widget) {
             if (widget == null || widget.isHidden()) return;
             Widget[] tooltipChildren = widget.getChildren();
-            if (tooltipChildren == null) return;
+            if (tooltipChildren == null || tooltipChildren.length < 4) return;
+            if (tooltipChildren[0] == null || tooltipChildren[1] == null || tooltipChildren[3] == null) return;
             if (tooltipChildren[2] == null || tooltipChildren[2].getText() == null || tooltipChildren[2].getText().isEmpty()) return;
             String newText = tooltipChildren[2].getText().split(":")[0]+":";
             tooltipChildren[0].revalidate();
