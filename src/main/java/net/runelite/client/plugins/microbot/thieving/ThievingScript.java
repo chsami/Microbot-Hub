@@ -22,6 +22,7 @@ import net.runelite.client.plugins.microbot.thieving.enums.ThievingNpc;
 import net.runelite.client.plugins.microbot.thieving.enums.ThievingFood;
 import net.runelite.client.plugins.microbot.thieving.npc.ThievingNpcStrategy;
 import net.runelite.client.plugins.microbot.thieving.npc.WealthyCitizenStrategy;
+import net.runelite.client.plugins.microbot.util.antiban.Rs2AntibanSettings;
 import net.runelite.client.plugins.microbot.util.bank.Rs2Bank;
 import net.runelite.client.plugins.microbot.util.bank.enums.BankLocation;
 import net.runelite.client.plugins.microbot.util.coords.Rs2WorldPoint;
@@ -595,7 +596,8 @@ ThievingNpcStrategy getActiveStrategy() {
 
     protected boolean shouldRun() {
         if (!Microbot.isLoggedIn()) return false;
-        return true;
+        if (Microbot.pauseAllScripts.get()) return false;
+        return !Rs2AntibanSettings.actionCooldownActive && !Rs2AntibanSettings.microBreakActive;
     }
 
     public void markActionNow() {
@@ -635,7 +637,7 @@ ThievingNpcStrategy getActiveStrategy() {
     }
 
     private void loop() {
-        if (!shouldRun()) return;
+        if (!super.run() || !shouldRun()) return;
         if (cleanNpc) {
             cleanNpc = false;
             thievingNpc = null;
