@@ -1,6 +1,7 @@
 package net.runelite.client.plugins.microbot.baggedplants;
 
 import net.runelite.api.coords.WorldPoint;
+import net.runelite.api.gameval.InterfaceID;
 import net.runelite.api.widgets.Widget;
 import net.runelite.client.plugins.microbot.Microbot;
 import net.runelite.client.plugins.microbot.Script;
@@ -198,23 +199,35 @@ public class BaggedPlantsScript extends Script {
     }
 
     private void buildPlant() {
+        if (isBuildMenuReady()) {
+            selectPlantFromBuildMenu();
+            return;
+        }
         var plantSpace = Microbot.getRs2TileObjectCache().query().withId(PLANT_SPACE).nearest();
         if (plantSpace != null) {
             if (plantSpace.click("Build")) {
                 System.out.println("Interacted with plant space to build");
-                sleepUntilOnClientThread(this::hasBuildInterfaceOpen, 2500);
-                Rs2Keyboard.keyPress('1'); // Select first option
-                sleepUntilOnClientThread(() -> !hasBuildInterfaceOpen(), 2500);
-                System.out.println("Built plant");
-                totalPlantsPlanted++; // Increment counter
-                
-                // After building, check if we still have watering cans
-                if (!hasUsableWateringCans()) {
-                    state = BaggedPlantsState.LEAVE_HOUSE;
-                } else {
-                    state = BaggedPlantsState.REMOVE_PLANT;
+                if (sleepUntil(this::isBuildMenuReady, 2500)) {
+                    selectPlantFromBuildMenu();
                 }
             }
+        }
+    }
+
+    private void selectPlantFromBuildMenu() {
+        int plantsBefore = Rs2Inventory.count(UNNOTED_BAGGED_PLANT);
+        Rs2Keyboard.keyPress('1');
+        if (!sleepUntil(() -> Rs2Inventory.count(UNNOTED_BAGGED_PLANT) < plantsBefore, 2500)) {
+            System.out.println("Build menu did not take the key press, retrying");
+            return;
+        }
+        System.out.println("Built plant");
+        totalPlantsPlanted++;
+
+        if (!hasUsableWateringCans()) {
+            state = BaggedPlantsState.LEAVE_HOUSE;
+        } else {
+            state = BaggedPlantsState.REMOVE_PLANT;
         }
     }
 
@@ -379,10 +392,15 @@ public class BaggedPlantsScript extends Script {
         }
     }
 
-    private boolean hasBuildInterfaceOpen() {
-        // Check for furniture/build interface similar to construction2
-        Widget buildWidget = Rs2Widget.findWidget("Build", null);
-        return buildWidget != null;
+    private boolean isBuildMenuReady() {
+        return Microbot.getClientThread().runOnClientThreadOptional(() -> {
+            Widget option = Microbot.getClient().getWidget(InterfaceID.PohFurnitureCreation._01);
+            if (option == null || option.isHidden()) {
+                return false;
+            }
+            Widget[] parts = option.getDynamicChildren();
+            return parts != null && parts.length > 0;
+        }).orElse(false);
     }
 
     private boolean hasRemoveInterfaceOpen() {
