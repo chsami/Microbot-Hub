@@ -21,15 +21,28 @@ public class FortisGemStallThievingSpot implements IStallThievingSpot {
 
     private static final WorldPoint SAFESPOT = new WorldPoint(1671, 3101, 0);
     private static final int STALL_ID = 51935;
+    private static final int CANVAS_STEP_DISTANCE = 5;
 
     @Inject
     public FortisGemStallThievingSpot() {}
+
+    static boolean isNearSafespot(WorldPoint location) {
+        return location != null
+                && !SAFESPOT.equals(location)
+                && location.getPlane() == SAFESPOT.getPlane()
+                && location.distanceTo2D(SAFESPOT) <= CANVAS_STEP_DISTANCE;
+    }
 
     @Override
     public void thieve() {
         boolean atSafespot = SAFESPOT.equals(Rs2Player.getWorldLocation());
         if (!atSafespot) {
-            Rs2Walker.walkTo(SAFESPOT);
+            if (!isNearSafespot(Rs2Player.getWorldLocation())) {
+                Rs2Walker.walkTo(SAFESPOT, 0);
+            }
+            if (isNearSafespot(Rs2Player.getWorldLocation())) {
+                Rs2Walker.walkFastCanvas(SAFESPOT);
+            }
             Global.sleepUntil(() -> SAFESPOT.equals(Rs2Player.getWorldLocation()), 3000);
             if (!SAFESPOT.equals(Rs2Player.getWorldLocation())) {
                 return;
