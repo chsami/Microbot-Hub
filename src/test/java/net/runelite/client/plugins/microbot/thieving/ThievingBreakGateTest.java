@@ -1,8 +1,6 @@
 package net.runelite.client.plugins.microbot.thieving;
 
 import net.runelite.api.coords.WorldPoint;
-import net.runelite.client.callback.ClientThread;
-import net.runelite.client.config.ConfigManager;
 import net.runelite.client.plugins.microbot.BlockingEventManager;
 import net.runelite.client.plugins.microbot.Microbot;
 import net.runelite.client.plugins.microbot.thieving.enums.ThievingNpc;
@@ -13,13 +11,14 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.mockito.MockedStatic;
 
-import java.util.Optional;
+import java.lang.reflect.Method;
 
+import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
-import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.mockStatic;
+import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.when;
 
 class ThievingBreakGateTest {
@@ -33,14 +32,6 @@ class ThievingBreakGateTest {
         microbot = mockStatic(Microbot.class);
         player = mockStatic(Rs2Player.class);
         microbot.when(Microbot::isLoggedIn).thenReturn(true);
-        BlockingEventManager blockingEvents = mock(BlockingEventManager.class);
-        when(blockingEvents.shouldBlockAndProcess()).thenReturn(false);
-        microbot.when(Microbot::getBlockingEventManager).thenReturn(blockingEvents);
-        ClientThread clientThread = mock(ClientThread.class);
-        when(clientThread.runOnClientThreadOptional(any())).thenReturn(Optional.empty());
-        microbot.when(Microbot::getClientThread).thenReturn(clientThread);
-        microbot.when(Microbot::getConfigManager).thenReturn(mock(ConfigManager.class));
-        player.when(Rs2Player::hasCompletedTutorialIsland).thenReturn(true);
         player.when(Rs2Player::getWorldLocation).thenReturn(new WorldPoint(3222, 3218, 0));
         ThievingConfig config = mock(ThievingConfig.class);
         when(config.THIEVING_NPC()).thenReturn(ThievingNpc.ELVES);
@@ -90,5 +81,28 @@ class ThievingBreakGateTest {
         microbot.when(Microbot::isLoggedIn).thenReturn(false);
 
         assertFalse(script.shouldRun());
+    }
+
+    @Test
+    void waitGateLeavesTheBaseScriptSideEffectsAlone() {
+        script.shouldRun();
+
+        microbot.verify(Microbot::getClientThread, never());
+        microbot.verify(Microbot::getConfigManager, never());
+        microbot.verify(Microbot::getBlockingEventManager, never());
+    }
+
+    @Test
+    void loopIdlesWhileTheBaseScriptGateIsClosed() throws Exception {
+        BlockingEventManager blockingEvents = mock(BlockingEventManager.class);
+        when(blockingEvents.shouldBlockAndProcess()).thenReturn(true);
+        microbot.when(Microbot::getBlockingEventManager).thenReturn(blockingEvents);
+        player.when(Rs2Player::hasCompletedTutorialIsland).thenReturn(true);
+
+        Method loop = ThievingScript.class.getDeclaredMethod("loop");
+        loop.setAccessible(true);
+        assertDoesNotThrow(() -> loop.invoke(script));
+
+        player.verify(Rs2Player::getWorldLocation, never());
     }
 }

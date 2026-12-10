@@ -596,8 +596,8 @@ ThievingNpcStrategy getActiveStrategy() {
 
     protected boolean shouldRun() {
         if (!Microbot.isLoggedIn()) return false;
-        if (Rs2AntibanSettings.actionCooldownActive || Rs2AntibanSettings.microBreakActive) return false;
-        return super.run();
+        if (Microbot.pauseAllScripts.get()) return false;
+        return !Rs2AntibanSettings.actionCooldownActive && !Rs2AntibanSettings.microBreakActive;
     }
 
     public void markActionNow() {
@@ -637,7 +637,7 @@ ThievingNpcStrategy getActiveStrategy() {
     }
 
     private void loop() {
-        if (!shouldRun()) return;
+        if (!super.run() || !shouldRun()) return;
         if (cleanNpc) {
             cleanNpc = false;
             thievingNpc = null;
