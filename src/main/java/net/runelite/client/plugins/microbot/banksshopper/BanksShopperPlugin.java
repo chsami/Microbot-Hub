@@ -36,7 +36,7 @@ import java.util.stream.Collectors;
 )
 @Slf4j
 public class BanksShopperPlugin extends Plugin {
-    public final static String version = "1.4.8";
+    public final static String version = "1.4.9";
     @Inject
     private BanksShopperConfig config;
 

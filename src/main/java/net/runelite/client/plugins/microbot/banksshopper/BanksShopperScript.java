@@ -4,7 +4,9 @@ import java.util.Arrays;
 import java.util.Collections;
 import java.util.Comparator;
 import java.util.List;
+import java.util.Set;
 import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.stream.Collectors;
 
 import lombok.Setter;
@@ -42,6 +44,7 @@ public class BanksShopperScript extends Script {
     private final BanksShopperPlugin plugin;
     private ShopperState state = ShopperState.SHOPPING;
     private WorldPoint shopNpcLocation;
+    private final Set<WorldPoint> failedBankObjects = ConcurrentHashMap.newKeySet();
     @Setter
     private volatile boolean stopForSupply;
 
@@ -54,6 +57,7 @@ public class BanksShopperScript extends Script {
         Microbot.enableAutoRunOn = false;
         initialPlayerLocation = null;
         shopNpcLocation = null;
+        failedBankObjects.clear();
         stopForSupply = false;
         Rs2Antiban.resetAntibanSettings();
         Rs2AntibanSettings.naturalMouse = true;
@@ -195,6 +199,7 @@ public class BanksShopperScript extends Script {
         state = ShopperState.SHOPPING; // Reset state to SHOPPING for next run
         initialPlayerLocation = null; // Reset initial player location
         shopNpcLocation = null;
+        failedBankObjects.clear();
 
         Rs2Antiban.resetAntibanSettings();
         super.shutdown();
@@ -225,24 +230,21 @@ public class BanksShopperScript extends Script {
                     .sorted(Comparator.comparingInt(o -> o.getTileObject().getWorldLocation().distanceTo(playerLocation)))
                     .collect(Collectors.toList());
 
-            TileObject bankObject = null;
-            String bankAction = null;
-            for (Rs2TileObjectModel candidate : candidates) {
-                bankAction = bankActionOf(candidate);
-                if (bankAction != null) {
-                    bankObject = candidate.getTileObject();
-                    break;
-                }
-            }
+            Rs2TileObjectModel bankCandidate = pickBankObject(candidates, failedBankObjects);
 
-            if (bankObject != null) {
+            if (bankCandidate != null) {
+                TileObject bankObject = bankCandidate.getTileObject();
+                String bankAction = bankActionOf(bankCandidate);
+                WorldPoint bankLocation = bankObject.getWorldLocation();
                 Microbot.log("[BanksShopper] direct-click bank id=" + bankObject.getId()
                         + " (" + bankAction + ")"
-                        + " at " + bankObject.getWorldLocation()
+                        + " at " + bankLocation
                         + " from " + Rs2Player.getWorldLocation());
                 if (!new Rs2TileObjectModel(bankObject).click(bankAction)) return false;
                 if (!sleepUntil(() -> Rs2Bank.isOpen() || Rs2DepositBox.isOpen(), 15_000)) {
-                    Microbot.log("[BanksShopper] click sent but no bank/deposit UI opened");
+                    Microbot.log("[BanksShopper] click sent but no bank/deposit UI opened, skipping bank at " + bankLocation);
+                    failedBankObjects.add(bankLocation);
+                    Microbot.cantReachTarget = false;
                     return false;
                 }
             } else {
@@ -277,6 +279,15 @@ public class BanksShopperScript extends Script {
         // NPC is missing from the loaded scene, then cancel + await so the visual route
         // disappears immediately and the next SHOPPING tick can issue a clean Trade click.
         return true;
+    }
+
+    static Rs2TileObjectModel pickBankObject(List<Rs2TileObjectModel> candidates, Set<WorldPoint> failedLocations) {
+        for (Rs2TileObjectModel candidate : candidates) {
+            if (bankActionOf(candidate) == null) continue;
+            if (failedLocations.contains(candidate.getTileObject().getWorldLocation())) continue;
+            if (candidate.isReachable()) return candidate;
+        }
+        return null;
     }
 
     static String bankActionOf(Rs2TileObjectModel object) {
