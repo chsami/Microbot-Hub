@@ -159,7 +159,8 @@ public class AutoFarmerScript extends Script {
         if (stopping || latch == null || profile == null || latch.active()) return;
         if (Microbot.isLoggedIn() && !profile.equals(configManager.getRSProfileKey())) return;
         stopping = true;
-        String patch = currentTree != null ? currentTree.key()
+        TreeStop tree = currentTree;
+        String patch = tree != null ? tree.key()
                 : currentPatch == null ? null : currentPatch.getRegionName();
         try {
             latch.trip(reason, patch, System.currentTimeMillis());
@@ -335,7 +336,7 @@ public class AutoFarmerScript extends Script {
     }
 
     private void pauseBeforeAction() {
-        if (stopping) throw new IllegalStateException("Farmer is stopped after failure");
+        if (stopping) throw new IllegalStateException("Auto Farmer was stopped");
         if (!config.relaxedPacing()) return;
         java.util.concurrent.ThreadLocalRandom random = java.util.concurrent.ThreadLocalRandom.current();
         int delay = (int)Math.max(280, Math.min(1400, 650 + random.nextGaussian() * 220));
@@ -935,14 +936,19 @@ public class AutoFarmerScript extends Script {
             }
 
             } catch (Exception | LinkageError failure) {
-                waitReason = "Error: " + failure.getClass().getSimpleName() + "; see client log";
-                AutoFarmerPlugin.status = waitReason;
-                log.error("Auto Farmer loop failed", failure);
-                failRun("Runtime error: " + failure.getClass().getSimpleName() + ": " + failure.getMessage());
+                handleLoopFailure(failure);
             }
         }, 0, 1000, TimeUnit.MILLISECONDS);
 
         return true;
+    }
+
+    private void handleLoopFailure(Throwable failure) {
+        if (stopping) return;
+        waitReason = "Error: " + failure.getClass().getSimpleName() + "; see client log";
+        AutoFarmerPlugin.status = waitReason;
+        log.error("Auto Farmer loop failed", failure);
+        failRun("Runtime error: " + failure.getClass().getSimpleName() + ": " + failure.getMessage());
     }
 
     private WalkerState walkToHerbPatch(HerbPatch destination, int distance) {
