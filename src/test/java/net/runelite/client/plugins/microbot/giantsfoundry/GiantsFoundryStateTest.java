@@ -120,42 +120,31 @@ class GiantsFoundryStateTest {
     }
 
     @Test
-    void stopsWorkingTheToolOnceHeatLeavesTheStageRange() {
-        assertTrue(GiantsFoundryState.shouldStopWorking(667, HIGH_RANGE, 101, 106));
-        assertTrue(GiantsFoundryState.shouldStopWorking(694, HIGH_RANGE, 106, 106));
-        assertTrue(GiantsFoundryState.shouldStopWorking(310, LOW_RANGE, 80, 80));
-        assertTrue(GiantsFoundryState.shouldStopWorking(666, MED_RANGE, 80, 80));
-    }
-
-    @Test
-    void stopsWorkingTheToolWhenQualityDropsInRange() {
-        assertTrue(GiantsFoundryState.shouldStopWorking(800, HIGH_RANGE, 101, 106));
-        assertTrue(GiantsFoundryState.shouldStopWorking(500, MED_RANGE, 0, 1));
-    }
-
-    @Test
-    void keepsWorkingWhileHeatIsInRangeAndQualityHolds() {
-        assertFalse(GiantsFoundryState.shouldStopWorking(800, HIGH_RANGE, 106, 106));
-        assertFalse(GiantsFoundryState.shouldStopWorking(HIGH_RANGE[0], HIGH_RANGE, 106, 106));
-        assertFalse(GiantsFoundryState.shouldStopWorking(HIGH_RANGE[1], HIGH_RANGE, 110, 106));
-        assertFalse(GiantsFoundryState.shouldStopWorking(500, MED_RANGE, 106, -1));
-    }
-
-    @Test
     void handsInAFinishedSword() {
-        assertTrue(GiantsFoundryState.shouldHandIn(1000, true, 28));
+        assertTrue(GiantsFoundryState.shouldHandIn(1000, true, false));
     }
 
     @Test
     void handsInARuinedSwordInsteadOfReheatingIt() {
-        assertTrue(GiantsFoundryState.shouldHandIn(180, true, 0));
+        assertTrue(GiantsFoundryState.shouldHandIn(180, true, true));
     }
 
     @Test
-    void doesNotHandInWithoutAPreformOrWhileQualityRemains() {
-        assertFalse(GiantsFoundryState.shouldHandIn(0, false, 0));
-        assertFalse(GiantsFoundryState.shouldHandIn(180, true, 1));
-        assertFalse(GiantsFoundryState.shouldHandIn(0, true, 106));
+    void doesNotHandInAFreshPreformOrWithoutOne() {
+        assertFalse(GiantsFoundryState.shouldHandIn(0, true, false));
+        assertFalse(GiantsFoundryState.shouldHandIn(180, true, false));
+        assertFalse(GiantsFoundryState.shouldHandIn(0, false, true));
+    }
+
+    @Test
+    void recognisesTheRuinedSwordGameMessage() {
+        assertTrue(GiantsFoundryState.isRuinedMessage(
+                "@mes_hl_red@This sword is too damaged to keep working. You should give it to Kovac and try again."));
+        assertTrue(GiantsFoundryState.isRuinedMessage(
+                "<col=ef1020>This sword is too damaged to keep working. You should give it to Kovac and try again.</col>"));
+        assertFalse(GiantsFoundryState.isRuinedMessage(
+                "Your attempt to overwork the preform causes you to miss the action altogether."));
+        assertFalse(GiantsFoundryState.isRuinedMessage(null));
     }
 
     @Test

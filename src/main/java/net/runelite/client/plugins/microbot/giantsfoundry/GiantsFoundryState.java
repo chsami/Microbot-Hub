@@ -48,6 +48,7 @@ public class GiantsFoundryState {
     private static final int SPRITE_ID_POLISHING_WHEEL = 4444;
 
     private static final Pattern ADD_ALL_OPTION = Pattern.compile("\\ball\\b", Pattern.CASE_INSENSITIVE);
+    private static final String RUINED_MESSAGE = "too damaged to keep working";
 
     @Setter
     @Getter
@@ -73,12 +74,12 @@ public class GiantsFoundryState {
         return Microbot.getVarbitValue(VARBIT_QUALITY);
     }
 
-    static boolean shouldHandIn(int progress, boolean holdingPreform, int quality) {
-        return progress == 1000 || (holdingPreform && quality == 0);
+    static boolean shouldHandIn(int progress, boolean holdingPreform, boolean ruined) {
+        return progress == 1000 || (holdingPreform && ruined);
     }
 
-    static boolean shouldStopWorking(int heat, int[] range, int quality, int previousQuality) {
-        return heat < range[0] || heat > range[1] || quality < previousQuality;
+    static boolean isRuinedMessage(String message) {
+        return message != null && Text.removeTags(message).toLowerCase().contains(RUINED_MESSAGE);
     }
 
     public static int getCrucibleCount(SmithableBars bar) {
