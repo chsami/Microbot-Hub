@@ -39,6 +39,14 @@ jobs:
       - name: Generate plugins.json
         run: ./gradlew generatePluginsJson -PpluginsReleaseTag=${{ env.PLUGINS_RELEASE_TAG }}
 
+      - name: Test release asset pruning
+        run: python3 -m unittest discover -s .github/scripts -p "test_*.py"
+
+      - name: Prune old plugin JARs from the release
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: python3 .github/scripts/prune_release_assets.py ${{ env.PLUGINS_RELEASE_TAG }} build/libs/*.jar
+
       - name: Create/Update GitHub Release with JARs (latest-release)
         uses: ncipollo/release-action@v1
         with:
@@ -47,6 +55,7 @@ jobs:
           body: "Commit: ${{ github.sha }}"
           allowUpdates: true
           replacesArtifacts: true
+          artifactErrorsFailBuild: true
           artifacts: "**/build/libs/*.jar"
 
       - name: Deploy to GitHub Pages
