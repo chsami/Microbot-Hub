@@ -41,6 +41,9 @@ public class BloodMoonHandler implements BaseHandler {
     private final boolean DisableGroundCancelClick;
     private final Rs2InventorySetup equipmentNormal;
     private static final WorldPoint afterRainTile = Locations.BLOOD_ATTACK_6.getWorldPoint();
+    private static final int ATTACK_TILE_WALK_ATTEMPTS = 3;
+    private static final int ATTACK_TILE_WAIT_MS = 1_200;
+    private static final int JAGUAR_SPAWN_RADIUS = 3;
     public boolean arrived = false;
     private final net.runelite.client.plugins.microbot.moonsofperil.handlers.BossHandler boss;
     private final boolean debugLogging;
@@ -166,23 +169,21 @@ public class BloodMoonHandler implements BaseHandler {
 
         /* 3 ─ move onto Attack tile ---------------------------------------- */
         if (debugLogging) {Microbot.log("Moving to attackTile " + attackTile);}
-        Rs2Walker.walkFastCanvas(attackTile, true);
-        sleep(600);
-        if (!attackTile.equals(Rs2Player.getWorldLocation())) {
+        boolean arrived = false;
+        for (int attempt = 0; attempt < ATTACK_TILE_WALK_ATTEMPTS && !arrived; attempt++) {
             Rs2Walker.walkFastCanvas(attackTile, true);
-            sleepUntil(() -> attackTile.equals(Rs2Player.getWorldLocation()));
+            arrived = sleepUntil(() -> attackTile.equals(Rs2Player.getWorldLocation()), ATTACK_TILE_WAIT_MS);
         }
-        boolean arrived = sleepUntil(() -> attackTile.equals(Rs2Player.getWorldLocation()), 5_000);
-        if (debugLogging) {Microbot.log(arrived
-                ? "Arrived on attackTile"
-                : "Failed to reach attackTile – aborting");}
-        if (!arrived) return;
+        if (debugLogging && arrived) {Microbot.log("Arrived on attackTile");}
+        if (!arrived) {
+            Microbot.log("Blood jaguar: could not reach attack tile " + attackTile + " from " + Rs2Player.getWorldLocation() + ", stepping to evade tile " + evadeTile);
+            Rs2Walker.walkFastCanvas(evadeTile, true);
+        }
 
-        /* 4 ─ lock the target jaguar (SW tile == spawnTile) ---------------- */
-        Rs2NpcModel targetJaguar = Microbot.getRs2NpcCache().query().where(n ->
-                        n.getId() == NpcID.PMOON_BOSS_JAGUAR &&
-                                n.getWorldLocation().equals(spawnTile))
-                .toList().stream().findFirst().orElse(null);
+        /* 4 ─ lock the target jaguar (nearest to spawnTile) ---------------- */
+        Rs2NpcModel targetJaguar = Microbot.getRs2NpcCache().query()
+                .withId(NpcID.PMOON_BOSS_JAGUAR)
+                .nearest(spawnTile, JAGUAR_SPAWN_RADIUS);
         if (targetJaguar == null) {
             if (debugLogging) {Microbot.log("jaguar not on expected spawn");}
             return;
