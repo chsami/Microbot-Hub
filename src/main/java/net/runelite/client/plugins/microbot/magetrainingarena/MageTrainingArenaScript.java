@@ -65,12 +65,16 @@ public class MageTrainingArenaScript extends Script {
 
     private static final WorldPoint portalPoint = new WorldPoint(3363, 3318, 0);
     private static final WorldPoint bankPoint = new WorldPoint(3365, 3318, 1);
+    static final int TELEKINETIC_CANVAS_ATTEMPTS = 2;
+    static final int TELEKINETIC_MAX_STUCK = 5;
 
     private MageTrainingArenaConfig config;
     private Rooms currentRoom;
     private int nextHpThreshold = 50;
     private Boolean btp = null;
     private int shapesToPick = 3;
+    private int telekineticStuckCount = 0;
+    private TelekineticRooms telekineticStuckRoom;
 
     @Getter
     private static MTAPlugin mtaPlugin;
@@ -87,6 +91,8 @@ public class MageTrainingArenaScript extends Script {
         Microbot.enableAutoRunOn = true;
         bought = 0;
         buyable = 0;
+        telekineticStuckCount = 0;
+        telekineticStuckRoom = null;
         Rs2Walker.disableTeleports = true;
         scriptState.set(ScriptState.RUNNING);
         finishReason = "";
@@ -400,6 +406,10 @@ public class MageTrainingArenaScript extends Script {
 
         var teleRoom = findTelekineticRoom(Rs2Player.getWorldLocation());
         if (teleRoom == null) return;
+        if (teleRoom != telekineticStuckRoom) {
+            telekineticStuckRoom = teleRoom;
+            telekineticStuckCount = 0;
+        }
 
         var room = mtaPlugin.getTelekineticRoom();
 
@@ -438,20 +448,32 @@ public class MageTrainingArenaScript extends Script {
             sleepUntil(() -> hasLeftTelekineticRoom(Rs2Player.getWorldLocation(), teleRoom));
         } else {
             while (isAwayFrom(Rs2Player.getWorldLocation(), targetConverted)
-                    && !Objects.equals(Microbot.getClientThread().invoke(() -> Microbot.getClient().getLocalDestinationLocation()), localTarget)) {
+                    && !isLocalDestination(localTarget)) {
                 var before = Rs2Player.getWorldLocation();
-                if (Rs2Camera.isTileOnScreen(localTarget)) {
+                if (useCanvasClick(telekineticStuckCount) && Rs2Camera.isTileOnScreen(localTarget)) {
                     Rs2Player.toggleRunEnergy(true);
                     Rs2Walker.walkFastLocal(localTarget);
-                    sleepGaussian(600, 150);
+                    sleepUntil(() -> Rs2Player.isMoving() || isLocalDestination(localTarget), 1800);
                 } else {
                     Rs2Walker.walkTo(targetConverted);
                 }
                 sleepUntil(() -> !Rs2Player.isMoving());
-                if (isStuck(before, Rs2Player.getWorldLocation())) {
-                    Rs2Camera.turnTo(localTarget);
+                if (!isStuck(before, Rs2Player.getWorldLocation())) {
+                    telekineticStuckCount = 0;
+                    continue;
+                }
+                if (isLocalDestination(localTarget))
+                    continue;
+                telekineticStuckCount++;
+                if (shouldLeaveStuckMaze(telekineticStuckCount)) {
+                    Microbot.log("Can't reach the next telekinetic maze tile after " + TELEKINETIC_MAX_STUCK + " tries...leaving room to reset.");
+                    telekineticStuckCount = 0;
+                    leaveRoom();
                     return;
                 }
+                if (!Rs2Camera.isTileOnScreen(localTarget))
+                    Rs2Camera.turnTo(localTarget);
+                return;
             }
 
             if (Rs2Player.getWorldLocation() == null)
@@ -502,6 +524,18 @@ public class MageTrainingArenaScript extends Script {
 
     static boolean isStuck(WorldPoint before, WorldPoint after) {
         return before != null && before.equals(after);
+    }
+
+    static boolean useCanvasClick(int stuckCount) {
+        return stuckCount < TELEKINETIC_CANVAS_ATTEMPTS;
+    }
+
+    static boolean shouldLeaveStuckMaze(int stuckCount) {
+        return stuckCount >= TELEKINETIC_MAX_STUCK;
+    }
+
+    private static boolean isLocalDestination(LocalPoint localTarget) {
+        return Objects.equals(Microbot.getClientThread().invoke(() -> Microbot.getClient().getLocalDestinationLocation()), localTarget);
     }
 
     static boolean isFartherThan(WorldPoint location, WorldPoint target, int distance) {

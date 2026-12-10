@@ -106,6 +106,32 @@ class MageTrainingArenaScriptTest {
         assertFalse(MageTrainingArenaScript.isStuck(new WorldPoint(3335, 9718, 1), null));
     }
 
+    @Test
+    void firstStuckTriesUseCanvasClick() {
+        assertTrue(MageTrainingArenaScript.useCanvasClick(0));
+        assertTrue(MageTrainingArenaScript.useCanvasClick(MageTrainingArenaScript.TELEKINETIC_CANVAS_ATTEMPTS - 1));
+    }
+
+    @Test
+    void repeatedStuckTriesFallBackToWalker() {
+        assertFalse(MageTrainingArenaScript.useCanvasClick(MageTrainingArenaScript.TELEKINETIC_CANVAS_ATTEMPTS));
+    }
+
+    @Test
+    void stuckBelowLimitStaysInMaze() {
+        assertFalse(MageTrainingArenaScript.shouldLeaveStuckMaze(MageTrainingArenaScript.TELEKINETIC_MAX_STUCK - 1));
+    }
+
+    @Test
+    void stuckAtLimitLeavesMaze() {
+        assertTrue(MageTrainingArenaScript.shouldLeaveStuckMaze(MageTrainingArenaScript.TELEKINETIC_MAX_STUCK));
+    }
+
+    @Test
+    void walkerFallbackComesBeforeLeavingMaze() {
+        assertTrue(MageTrainingArenaScript.TELEKINETIC_CANVAS_ATTEMPTS < MageTrainingArenaScript.TELEKINETIC_MAX_STUCK);
+    }
+
     private static WorldView worldViewOnPlane(int plane) {
         WorldView worldView = mock(WorldView.class);
         when(worldView.getPlane()).thenReturn(plane);
