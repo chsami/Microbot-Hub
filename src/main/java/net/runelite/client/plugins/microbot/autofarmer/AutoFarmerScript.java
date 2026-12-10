@@ -1735,11 +1735,7 @@ public class AutoFarmerScript extends Script {
 
         if (state.equals("Harvestable")) {
             pauseBeforeAction();
-            if (!obj.hasAction("Pick") || !obj.click("Pick")) {
-                recordPatchFailure("starting herb harvest");
-                return false;
-            }
-            patchFailures.remove("starting herb harvest");
+            if (!startHarvest(obj, "starting herb harvest")) return false;
             Rs2Player.waitForWalking();
             sleepUntil(() -> getHerbPatchState(obj).equals("Empty") || Rs2Inventory.isFull(), 20000);
             return false;
@@ -1838,6 +1834,16 @@ public class AutoFarmerScript extends Script {
         return true;
     }
 
+    private boolean startHarvest(Rs2TileObjectModel obj, String failure) {
+        String action = HerbPatchState.harvestAction(obj::hasAction);
+        if (action == null || !obj.click(action)) {
+            recordPatchFailure(failure);
+            return false;
+        }
+        patchFailures.remove(failure);
+        return true;
+    }
+
     boolean giveUpClearingHerbPatch() {
         recordPatchFailure("clearing herb patch");
         return false;
@@ -1893,7 +1899,7 @@ public class AutoFarmerScript extends Script {
                 // bulk yield (e.g. limpwurt roots) fits rather than overflowing onto the ground.
                 noteProduceViaLeprechaun();
                 pauseBeforeAction();
-            obj.click("Pick");
+                if (!startHarvest(obj, "starting flower harvest")) return false;
                 Rs2Player.waitForWalking();
                 sleepUntil(() -> getPatchState(obj).equals("Empty") || Rs2Inventory.isFull(), 10000);
                 recoverOwnLimpwurtDrops();
@@ -2008,7 +2014,7 @@ public class AutoFarmerScript extends Script {
         switch (state) {
             case "Harvestable":
                 pauseBeforeAction();
-            obj.click("Pick");
+                if (!startHarvest(obj, "starting allotment harvest")) return false;
                 Rs2Player.waitForWalking();
                 sleepUntil(() -> getPatchState(obj).equals("Empty") || Rs2Inventory.isFull(), 20000);
                 return false;

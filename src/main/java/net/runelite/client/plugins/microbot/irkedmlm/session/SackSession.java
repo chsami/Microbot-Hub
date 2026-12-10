@@ -494,7 +494,12 @@ public class SackSession extends Session {
 
                     if (box == null) {
                         // Deposit box not in scene — walk closer
-                        int dist = Rs2Player.getWorldLocation().distanceTo(DEPOSIT_BOX_LOC);
+                        WorldPoint playerLoc = Rs2Player.getWorldLocation();
+                        if (playerLoc == null) {
+                            scheduleNextAdaptive(180L, 600L);
+                            break;
+                        }
+                        int dist = playerLoc.distanceTo(DEPOSIT_BOX_LOC);
                         if (dist > 15) {
                             log.debug("[SackSession] Deposit box {} tiles away — using webwalker", dist);
                             Rs2Walker.walkTo(DEPOSIT_BOX_LOC);

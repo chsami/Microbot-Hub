@@ -12,8 +12,10 @@ import net.runelite.client.plugins.microbot.util.antiban.enums.Activity;
 import net.runelite.client.plugins.microbot.util.inventory.Rs2Inventory;
 import net.runelite.client.plugins.microbot.api.npc.models.Rs2NpcModel;
 
+import java.util.Objects;
 import java.util.Set;
 import java.util.concurrent.TimeUnit;
+import java.util.stream.Stream;
 
 /**
  * Enum representing the current bot state.
@@ -31,6 +33,8 @@ public class HunterKabbitsScript extends Script {
     // Falcon NPC IDs - use Set for multiple falcon types
     private static final int GYR_FALCON_NPC_ID = 1342;
     private static final Set<Integer> VALID_FALCON_NPC_IDS = Set.of(1342, 1343, 1344, 1345, 1346);
+    static final String INVENTORY_FULL_MESSAGE = "Kebbits stopped: the inventory is full and has no kebbit fur, raw kebbit or bones to drop. "
+            + "Free some inventory space, or enable Drop Raw Kebbit if you are keeping the meat.";
 
     public static int KebbitCaught = 0;
     public boolean hasDied;
@@ -88,17 +92,21 @@ public class HunterKabbitsScript extends Script {
      * Handles dropping or burying items when inventory is full.
      */
     private void handleDroppingState(HunterKebbitsConfig config) {
-        KebbitHunting currentKebbit = getKebbit(config);
-        Integer furItemId = getSupportedFurItemId(currentKebbit);
-        if (furItemId == null) {
-            currentState = State.CATCHING;
+        int[] dropItemIds = getDropItemIds(getKebbit(config), config.dropRawKebbit());
+
+        if (!Rs2Inventory.contains(dropItemIds) && !Rs2Inventory.contains(ItemID.BONES)) {
+            Microbot.log(INVENTORY_FULL_MESSAGE);
+            Microbot.showMessage(INVENTORY_FULL_MESSAGE);
+            Microbot.stopPlugin(HunterKebbitsPlugin.class);
             return;
         }
 
-        while (Rs2Inventory.contains(furItemId) || Rs2Inventory.contains(ItemID.BONES)) {
+        while (Rs2Inventory.contains(dropItemIds) || Rs2Inventory.contains(ItemID.BONES)) {
             if (!isRunning()) break;
 
-            if (Rs2Inventory.contains(furItemId)) Rs2Inventory.drop(furItemId);
+            for (int itemId : dropItemIds) {
+                if (Rs2Inventory.contains(itemId)) Rs2Inventory.drop(itemId);
+            }
 
             if (Rs2Inventory.contains(ItemID.BONES)) {
                 if (config.buryBones()) {
@@ -195,7 +203,7 @@ public class HunterKabbitsScript extends Script {
     /**
      * Returns the item ID for the fur based on Kebbit type.
      */
-    private Integer getSupportedFurItemId(KebbitHunting kebbit) {
+    private static Integer getSupportedFurItemId(KebbitHunting kebbit) {
         switch (kebbit) {
             case SPOTTED:
                 return ItemID.HUNTINGBEAST_SPEEDY_FUR;
@@ -206,6 +214,26 @@ public class HunterKabbitsScript extends Script {
             default:
                 return null;
         }
+    }
+
+    private static Integer getRawKebbitItemId(KebbitHunting kebbit) {
+        switch (kebbit) {
+            case DASHING:
+                return ItemID.HUNTINGBEAST_SPEEDY2_MEAT;
+            case BARBTAILED:
+                return ItemID.HUNTINGBEAST_BARBED_MEAT;
+            default:
+                return null;
+        }
+    }
+
+    static int[] getDropItemIds(KebbitHunting kebbit, boolean dropRawKebbit) {
+        Integer furItemId = getSupportedFurItemId(kebbit);
+        Integer rawKebbitItemId = dropRawKebbit ? getRawKebbitItemId(kebbit) : null;
+        return Stream.of(furItemId, rawKebbitItemId)
+                .filter(Objects::nonNull)
+                .mapToInt(Integer::intValue)
+                .toArray();
     }
 
     /**

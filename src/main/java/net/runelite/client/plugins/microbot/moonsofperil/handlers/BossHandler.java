@@ -81,15 +81,15 @@ public final class BossHandler {
 
     /** Interacts with the Boss statue and waits for the player to be teleported into Boss Arena*/
     public void enterBossArena(String bossName, int bossStatueID, WorldPoint bossWorldPoint) {
-        if (!Rs2Player.getWorldLocation().equals(bossWorldPoint)) {
+        if (!bossWorldPoint.equals(Rs2Player.getWorldLocation())) {
             if (Rs2Walker.walkFastCanvas(bossWorldPoint)) {
                 if (debugLogging) {Microbot.log("Walking to statue tile");}
             }
-            sleepUntil(() -> Rs2Player.getWorldLocation().equals(bossWorldPoint));
+            sleepUntil(() -> bossWorldPoint.equals(Rs2Player.getWorldLocation()));
         }
         if (Microbot.getRs2TileObjectCache().query().interact(bossStatueID, "Use")) {
             if (debugLogging) {Microbot.log("Entering " + bossName + " arena");}
-            sleepUntil(() -> !Rs2Player.getWorldLocation().equals(bossWorldPoint),5_000);
+            sleepUntil(() -> !bossWorldPoint.equals(Rs2Player.getWorldLocation()),5_000);
         }
     }
 

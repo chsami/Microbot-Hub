@@ -1,21 +1,21 @@
 package net.runelite.client.plugins.microbot.crafting.scripts;
 
 import net.runelite.api.coords.WorldPoint;
+import net.runelite.api.gameval.InterfaceID;
 import net.runelite.api.gameval.ItemID;
+import net.runelite.api.widgets.Widget;
 import net.runelite.client.plugins.microbot.Microbot;
 import net.runelite.client.plugins.microbot.Script;
 import net.runelite.client.plugins.microbot.crafting.CraftingConfig;
 import net.runelite.client.plugins.microbot.crafting.enums.FlaxSpinLocations;
 import net.runelite.client.plugins.microbot.util.bank.Rs2Bank;
 import net.runelite.client.plugins.microbot.util.inventory.Rs2Inventory;
-import net.runelite.client.plugins.microbot.util.keyboard.Rs2Keyboard;
-import net.runelite.client.plugins.microbot.util.math.Rs2Random;
 import net.runelite.client.plugins.microbot.util.player.Rs2Player;
 import net.runelite.client.plugins.microbot.util.walker.Rs2Walker;
 import net.runelite.client.plugins.microbot.util.widget.Rs2Widget;
 
-import java.awt.event.KeyEvent;
 import java.util.Collections;
+import java.util.List;
 import java.util.Map;
 import java.util.concurrent.TimeUnit;
 
@@ -27,6 +27,7 @@ enum State {
 
 public class FlaxSpinScript extends Script implements ICraftingScript {
     public static double version = 1.0;
+    static final String BOW_STRING_OPTION = "Bow string";
 
     State state;
     boolean init = true;
@@ -91,8 +92,14 @@ public class FlaxSpinScript extends Script implements ICraftingScript {
                         }
                         Rs2Inventory.useItemOnObject(ItemID.FLAX, config.flaxSpinLocation().getObjectID());
                         sleepUntil(() -> !Rs2Player.isMoving());
-                        Rs2Widget.sleepUntilHasWidget("how many do you wish to make?");
-                        Rs2Keyboard.keyPress(KeyEvent.VK_SPACE);
+                        if (!sleepUntil(Rs2Widget::isProductionWidgetOpen, 5000)) return;
+                        if (!sleepUntil(() -> findBowStringOption() != null, 1800)) {
+                            Microbot.showMessage("Flax Spinner stopped: could not find the Bow string option on the spinning wheel. Spin one Bow string by hand to check it works (you need 10 Crafting), then start the script again.");
+                            shutdown();
+                            return;
+                        }
+                        if (!Rs2Widget.clickWidget(findBowStringOption())) return;
+                        if (!sleepUntil(() -> !Rs2Widget.isProductionWidgetOpen(), 3000)) return;
                         sleepUntilTrue(() -> !Rs2Inventory.hasItem(ItemID.FLAX), 600, 150000);
                         state = State.BANKING;
                         break;
@@ -100,10 +107,17 @@ public class FlaxSpinScript extends Script implements ICraftingScript {
                         boolean isBankOpen = Rs2Bank.walkToBankAndUseBank();
                         if (!isBankOpen || !Rs2Bank.isOpen()) return;
 
-                        Rs2Bank.depositAll(ItemID.BOW_STRING);
-                        sleep(Rs2Random.between(600, 800));
-                        Rs2Bank.withdrawAll(ItemID.FLAX);
-                        sleep(Rs2Random.between(600, 800));
+                        Rs2Bank.depositAllExcept(ItemID.FLAX);
+                        if (!sleepUntil(() -> Rs2Inventory.onlyContains(ItemID.FLAX), 3000)) return;
+                        if (!Rs2Inventory.hasItem(ItemID.FLAX)) {
+                            if (!Rs2Bank.hasItem(ItemID.FLAX)) {
+                                Microbot.showMessage("Flax Spinner stopped: no Flax left in your bank. Restock Flax, then start the script again.");
+                                shutdown();
+                                return;
+                            }
+                            Rs2Bank.withdrawAll(ItemID.FLAX);
+                            if (!sleepUntil(() -> Rs2Inventory.hasItem(ItemID.FLAX), 3000)) return;
+                        }
                         Rs2Bank.closeBank();
                         state = State.WALKING;
                         break;
@@ -159,6 +173,12 @@ public class FlaxSpinScript extends Script implements ICraftingScript {
 
     static boolean isNearSpinningWheel(WorldPoint playerLocation, WorldPoint spinLocation, int distance) {
         return playerLocation != null && spinLocation != null && playerLocation.distanceTo(spinLocation) <= distance;
+    }
+
+    static Widget findBowStringOption() {
+        Widget makeInterface = Rs2Widget.getWidget(InterfaceID.SKILLMULTI, 0);
+        if (makeInterface == null) return null;
+        return Rs2Widget.findWidget(BOW_STRING_OPTION, List.of(makeInterface), true);
     }
 
     static WorldPoint getSpinLocation(CraftingConfig config) {

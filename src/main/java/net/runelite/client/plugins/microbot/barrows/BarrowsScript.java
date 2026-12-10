@@ -248,7 +248,7 @@ public class BarrowsScript extends Script {
                 // Never leave for Barrows / POH until inventory meets configured mins.
                 // (e.g. min prayer pots = 3 with only 2 → bank at Ferox first, not Burgh after.)
                 if(shouldBank && !isNearBarrows() && !inTunnels
-                        && Rs2Player.getWorldLocation().getPlane() != 3
+                        && isOutOfCryptMound()
                         && !isInPlayerOwnedHouse()){
                     // Fall through to the shouldBank restock block this tick.
                 } else if(isPohTravelMode(config)) {
@@ -367,7 +367,7 @@ public class BarrowsScript extends Script {
                         }
 
                         //Enter mound
-                        if (Rs2Player.getWorldLocation().getPlane() != 3) {
+                        if (isOutOfCryptMound()) {
                             Microbot.log("Entering the mound");
                             // Only use POH portal when actually in the house — never from Barrows surface.
                             if(isInPlayerOwnedHouse()){
@@ -377,7 +377,11 @@ public class BarrowsScript extends Script {
                             digIntoTheMound(mound);
                         }
 
-                        if (Rs2Player.getWorldLocation().getPlane() == 3) {
+                        if (Rs2Player.getWorldLocation() == null) {
+                            return;
+                        }
+
+                        if (isInCryptMound()) {
                             Microbot.log("We're in the mound");
 
                             // Empty-coffin tunnel brother: no combat prayer, keep searching until tunnels.
@@ -547,7 +551,7 @@ public class BarrowsScript extends Script {
                             final int maxTunnelSearchAttempts = 8;
                             while(!Rs2Dialogue.isInDialogue() && !isInTunnelCoords()) {
                                 if (!super.isRunning()) break;
-                                if (Rs2Player.getWorldLocation().getPlane() != 3) break;
+                                if (!isInCryptMound()) break;
                                 if (tunnelSearchAttempts >= maxTunnelSearchAttempts) {
                                     Microbot.log("Tunnel sarcophagus never opened dialogue; leaving mound to retry.");
                                     this.leaveTheMound();
@@ -698,7 +702,7 @@ public class BarrowsScript extends Script {
                             Microbot.log("We should bank.");
                         } else if(!isPohTravelMode(config)){
                             Rs2Inventory.interact("Barrows teleport", "Break");
-                            sleepUntil(() -> Rs2Player.getWorldLocation().getY() < 9600 || Rs2Player.getWorldLocation().getY() > 9730, Rs2Random.between(6000, 10000));
+                            sleepUntil(this::isOutOfTunnelRows, Rs2Random.between(6000, 10000));
                         } else {
                             if(Rs2Bank.isOpen()){
                                 closeBank();
@@ -708,7 +712,7 @@ public class BarrowsScript extends Script {
                                 shouldBank = true;
                                 return;
                             }
-                            sleepUntil(() -> Rs2Player.getWorldLocation().getY() < 9600 || Rs2Player.getWorldLocation().getY() > 9730, Rs2Random.between(6000, 10000));
+                            sleepUntil(this::isOutOfTunnelRows, Rs2Random.between(6000, 10000));
                             handlePOH(config);
                         }
                         return;
@@ -755,10 +759,13 @@ public class BarrowsScript extends Script {
                         return;
                     }
                     if(!Rs2Bank.isOpen()){
+                        if(Rs2Player.getWorldLocation() == null){
+                            return;
+                        }
                         stopFutureWalker();
                         // From Barrows / crypt / tunnels / POH: RoD to Ferox — never walk Burgh.
                         if(isNearBarrows() || inTunnels || isInPlayerOwnedHouse()
-                                || Rs2Player.getWorldLocation().getPlane() == 3){
+                                || isInCryptMound()){
                             outOfSupplies(config);
                             if(!isAtFeroxEnclave()){
                                 if(tryFeroxTeleportViaRingOfDueling()){
@@ -1387,8 +1394,15 @@ public class BarrowsScript extends Script {
 
     /** Still standing in a brother crypt (empty coffin / tunnel entry room). */
     private boolean isInCryptMound(){
-        WorldPoint loc = Rs2Player.getWorldLocation();
-        return loc != null && loc.getPlane() == 3;
+        return BarrowsTunnelRules.isOnCryptPlane(Rs2Player.getWorldLocation());
+    }
+
+    private boolean isOutOfCryptMound(){
+        return BarrowsTunnelRules.isOffCryptPlane(Rs2Player.getWorldLocation());
+    }
+
+    private boolean isOutOfTunnelRows(){
+        return BarrowsTunnelRules.isOutsideTunnelRows(Rs2Player.getWorldLocation());
     }
 
     /** @deprecated use {@link #enterTunnelsFromDialogue()} */
@@ -1467,10 +1481,22 @@ public class BarrowsScript extends Script {
     }
 
     public void digIntoTheMound(Rs2WorldArea moundArea, boolean prepareForFight){
-        while (moundArea.contains(Rs2Player.getWorldLocation()) && Rs2Player.getWorldLocation().getPlane() != 3) {
-            checkForWorldMap();
-
+        int missingLocationWaits = 0;
+        while (!isInCryptMound()) {
             if (!super.isRunning()) break;
+
+            WorldPoint here = Rs2Player.getWorldLocation();
+            if (here == null) {
+                if (++missingLocationWaits > BarrowsTunnelRules.MAX_MISSING_LOCATION_WAITS) {
+                    Microbot.log("Area still loading after digging into the mound — will retry next tick.");
+                    break;
+                }
+                sleepUntil(() -> Rs2Player.getWorldLocation() != null, Rs2Random.between(1000, 2000));
+                continue;
+            }
+            if (!moundArea.contains(here)) break;
+
+            checkForWorldMap();
 
             // Only antipattern-pray when we expect a brother fight (not empty-coffin tunnel entry).
             if(prepareForFight){
@@ -1480,11 +1506,9 @@ public class BarrowsScript extends Script {
 
             if (Rs2Inventory.contains("Spade")) {
                 if (Rs2Inventory.interact("Spade", "Dig")) {
-                    sleepUntil(() -> Rs2Player.getWorldLocation().getPlane() == 3, Rs2Random.between(3000, 5000));
+                    sleepUntil(this::isInCryptMound, Rs2Random.between(3000, 5000));
                 }
             }
-
-            if (Rs2Player.getWorldLocation().getPlane() == 3) break;
         }
     }
 
@@ -1531,7 +1555,7 @@ public class BarrowsScript extends Script {
     }
 
     public void leaveTheMound(){
-        if(Rs2Player.getWorldLocation().getPlane() != 3){
+        if(!isInCryptMound()){
             return;
         }
         // Never climb out while our hinted brother is still alive.
@@ -1543,9 +1567,19 @@ public class BarrowsScript extends Script {
         Rs2TileObjectModel stairs = rs2TileObjectCache.query().withIds(20668,20669,20670,20671,20672,20667).nearest();
         if(stairs != null) {
             if (Rs2Walker.canReach(stairs.getWorldLocation())) {
-                while (Rs2Player.getWorldLocation().getPlane() == 3) {
-                    Microbot.log("Leaving the mound");
+                int missingLocationWaits = 0;
+                while (!isOutOfCryptMound()) {
                     if (!super.isRunning()) break;
+
+                    if (Rs2Player.getWorldLocation() == null) {
+                        if (++missingLocationWaits > BarrowsTunnelRules.MAX_MISSING_LOCATION_WAITS) {
+                            Microbot.log("Area still loading after leaving the mound — will retry next tick.");
+                            break;
+                        }
+                        sleepUntil(() -> Rs2Player.getWorldLocation() != null, Rs2Random.between(1000, 2000));
+                        continue;
+                    }
+                    Microbot.log("Leaving the mound");
 
                     livingBrother = findTunnelBrother();
                     if(livingBrother != null && !livingBrother.isDead()){
@@ -1554,13 +1588,11 @@ public class BarrowsScript extends Script {
                     }
 
                     if (stairs.click("Climb-up")) {
-                        sleepUntil(() -> Rs2Player.getWorldLocation().getPlane() != 3, Rs2Random.between(3000, 6000));
+                        sleepUntil(this::isOutOfCryptMound, Rs2Random.between(3000, 6000));
                     }
-
-                    if (Rs2Player.getWorldLocation().getPlane() != 3) {
-                        disablePrayer();
-                        break;
-                    }
+                }
+                if (isOutOfCryptMound()) {
+                    disablePrayer();
                 }
             }
         }
@@ -2757,7 +2789,7 @@ public class BarrowsScript extends Script {
         if(inTunnels){
             needFeroxRingTeleport = true;
         }
-        if(Rs2Player.getWorldLocation().getPlane() == 3){
+        if(isInCryptMound()){
             needFeroxRingTeleport = true;
         }
         if(isInPlayerOwnedHouse()){
