@@ -94,7 +94,7 @@ public class FlaxSpinScript extends Script implements ICraftingScript {
                         sleepUntil(() -> !Rs2Player.isMoving());
                         if (!sleepUntil(Rs2Widget::isProductionWidgetOpen, 5000)) return;
                         if (!sleepUntil(() -> findBowStringOption() != null, 1800)) {
-                            Microbot.showMessage("Flax Spinner: the spinning wheel does not offer Bow string");
+                            Microbot.showMessage("Flax Spinner stopped: could not find the Bow string option on the spinning wheel. Spin one Bow string by hand to check it works (you need 10 Crafting), then start the script again.");
                             shutdown();
                             return;
                         }
@@ -111,7 +111,7 @@ public class FlaxSpinScript extends Script implements ICraftingScript {
                         if (!sleepUntil(() -> Rs2Inventory.onlyContains(ItemID.FLAX), 3000)) return;
                         if (!Rs2Inventory.hasItem(ItemID.FLAX)) {
                             if (!Rs2Bank.hasItem(ItemID.FLAX)) {
-                                Microbot.showMessage("Flax Spinner: no flax left in the bank");
+                                Microbot.showMessage("Flax Spinner stopped: no Flax left in your bank. Restock Flax, then start the script again.");
                                 shutdown();
                                 return;
                             }

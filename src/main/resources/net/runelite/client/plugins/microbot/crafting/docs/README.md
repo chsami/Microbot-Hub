@@ -7,7 +7,7 @@ The **Crafting Plugin** is a comprehensive automation tool for Old School RuneSc
 ## Features
 
 - **Supports Multiple Crafting Activities:**
-    - **Spinning Flax:** Automatically spins flax into bowstrings at supported locations.
+    - **Spinning Flax:** Spins Flax into Bow strings at supported locations. At the bank everything except Flax is deposited, so start with only Flax in your inventory.
     - **Glassblowing:** Crafts various glass items from molten glass.
     - **Gem Cutting:** Cuts uncut gems into their finished forms.
     - **Bolt Tips:** Cuts gems into bolt tips for Fletching.
