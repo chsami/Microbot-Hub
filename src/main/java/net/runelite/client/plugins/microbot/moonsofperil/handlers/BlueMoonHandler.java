@@ -74,6 +74,12 @@ public class BlueMoonHandler implements BaseHandler {
         }
         int bossNpcID = NpcID.PMOON_BOSS_BLUE_MOON_VIS;
         while (Rs2Widget.isWidgetVisible(bossHealthBarWidgetID) || Microbot.getRs2NpcCache().query().withId(bossNpcID).nearest() != null) {
+            if (boss.isOutOfFood()) {
+                if (boss.escapeIfOutOfFood(bossName, bossLobbyLocation)) {
+                    break;
+                }
+                continue;
+            }
             if (isSpecialAttack1Sequence()) {
                 specialAttack1Sequence();
             }
