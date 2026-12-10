@@ -294,6 +294,27 @@ public final class Needs
 		return c;
 	}
 
+	public Needs armourBalanced(Ledger l, java.util.function.ToIntFunction<Resource> known)
+	{
+		Resource[] mats = {Resource.ORE, Resource.BARK, Resource.LINUM};
+		int[] reach = new int[mats.length];
+		int low = Integer.MAX_VALUE;
+		for (int i = 0; i < mats.length; i++)
+		{
+			reach[i] = l.get(mats[i]) + Math.min(get(mats[i]), Math.max(0, known.applyAsInt(mats[i])));
+			low = Math.min(low, reach[i]);
+		}
+		Needs c = withCap(Resource.ORE, get(Resource.ORE));
+		for (int i = 0; i < mats.length; i++)
+		{
+			if (reach[i] > low)
+			{
+				c.deficit.put(mats[i], Math.min(get(mats[i]), Math.max(0, low - l.get(mats[i]))));
+			}
+		}
+		return c;
+	}
+
 	public boolean gatheringDone()
 	{
 		return deficit.values().stream().allMatch(v -> v == 0);
