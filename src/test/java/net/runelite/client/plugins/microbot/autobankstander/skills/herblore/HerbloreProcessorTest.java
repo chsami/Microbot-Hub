@@ -10,8 +10,10 @@ import net.runelite.client.plugins.microbot.autobankstander.skills.herblore.enum
 import net.runelite.client.plugins.microbot.autobankstander.skills.herblore.enums.UnfinishedPotionMode;
 import net.runelite.client.plugins.microbot.util.Global;
 import net.runelite.client.plugins.microbot.util.bank.Rs2Bank;
+import net.runelite.client.plugins.microbot.util.dialogues.Rs2Dialogue;
 import net.runelite.client.plugins.microbot.util.equipment.Rs2Equipment;
 import net.runelite.client.plugins.microbot.util.inventory.Rs2Inventory;
+import net.runelite.client.plugins.microbot.util.keyboard.Rs2Keyboard;
 import net.runelite.client.plugins.microbot.util.player.Rs2Player;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
@@ -21,6 +23,7 @@ import org.mockito.MockedStatic;
 
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyChar;
 import static org.mockito.ArgumentMatchers.anyInt;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.inOrder;
@@ -143,5 +146,44 @@ public final class HerbloreProcessorTest {
 
         bank.verify(() -> Rs2Bank.withdrawAndEquip(anyInt()), never());
         bank.verify(() -> Rs2Bank.withdrawX(eq(ItemID.RANARRVIAL), anyInt()), times(2));
+    }
+
+    private HerbloreProcessor bankedPrayerPotions() {
+        HerbloreProcessor processor = prayerPotions(false);
+        assertTrue(processor.performBanking());
+        inventory.when(() -> Rs2Inventory.hasItem(anyInt())).thenReturn(true);
+        inventory.when(() -> Rs2Inventory.combine(anyInt(), anyInt())).thenReturn(true);
+        global.when(() -> Global.sleepUntil(any(BooleanSupplier.class), anyInt()))
+            .thenAnswer(invocation -> ((BooleanSupplier) invocation.getArgument(0)).getAsBoolean());
+        return processor;
+    }
+
+    @Test
+    void doesNotPressOneWhenTheMakeDialogNeverOpens() {
+        try (MockedStatic<Rs2Dialogue> dialogue = mockStatic(Rs2Dialogue.class);
+             MockedStatic<Rs2Keyboard> keyboard = mockStatic(Rs2Keyboard.class)) {
+            HerbloreProcessor processor = bankedPrayerPotions();
+            dialogue.when(Rs2Dialogue::hasCombinationDialogue).thenReturn(false);
+
+            assertTrue(processor.process());
+
+            keyboard.verify(() -> Rs2Keyboard.keyPress(anyChar()), never());
+        }
+    }
+
+    @Test
+    void waitsForTheBatchToStartAfterPressingOne() {
+        try (MockedStatic<Rs2Dialogue> dialogue = mockStatic(Rs2Dialogue.class);
+             MockedStatic<Rs2Keyboard> keyboard = mockStatic(Rs2Keyboard.class)) {
+            HerbloreProcessor processor = bankedPrayerPotions();
+            dialogue.when(Rs2Dialogue::hasCombinationDialogue).thenReturn(true);
+            player.when(() -> Rs2Player.isAnimating()).thenReturn(true);
+            InOrder order = inOrder(Rs2Keyboard.class, Rs2Player.class);
+
+            assertTrue(processor.process());
+
+            order.verify(keyboard, () -> Rs2Keyboard.keyPress('1'));
+            order.verify(player, () -> Rs2Player.isAnimating());
+        }
     }
 }

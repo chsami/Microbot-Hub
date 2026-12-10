@@ -399,12 +399,12 @@ public class HerbloreProcessor implements BankStandingProcessor {
     private boolean processUnfinishedPotions() {
         if (Rs2Inventory.hasItem(currentHerbForUnfinished.clean) && Rs2Inventory.hasItem(ItemID.VIAL_WATER)) {
             log.info("Combining {} with vial of water", currentHerbForUnfinished.name());
-            
+
+            int countBefore = Rs2Inventory.count(currentHerbForUnfinished.clean);
             if (Rs2Inventory.combine(currentHerbForUnfinished.clean, ItemID.VIAL_WATER)) {
                 sleep(600, 800);
-                if (withdrawnAmount > 1) {
-                    sleepUntil(() -> Rs2Dialogue.hasCombinationDialogue(), 3000);
-                    Rs2Keyboard.keyPress('1');
+                if (!startBatch(currentHerbForUnfinished.clean, countBefore)) {
+                    return true;
                 }
                 log.info("Started making unfinished potions");
                 return true;
@@ -425,11 +425,11 @@ public class HerbloreProcessor implements BankStandingProcessor {
         if (Rs2Inventory.hasItem(ItemID.TORSTOL) && Rs2Inventory.hasItem(ItemID._4DOSE2ATTACK)) {
             log.info("Combining torstol with super attack for super combat");
             
+            int countBefore = Rs2Inventory.count(ItemID.TORSTOL);
             if (Rs2Inventory.combine(ItemID.TORSTOL, ItemID._4DOSE2ATTACK)) {
                 sleep(600, 800);
-                if (withdrawnAmount > 1) {
-                    sleepUntil(() -> Rs2Dialogue.hasCombinationDialogue(), 3000);
-                    Rs2Keyboard.keyPress('1');
+                if (!startBatch(ItemID.TORSTOL, countBefore)) {
+                    return true;
                 }
                 log.info("Started making super combat potions");
                 return true;
@@ -442,17 +442,32 @@ public class HerbloreProcessor implements BankStandingProcessor {
         if (Rs2Inventory.hasItem(currentPotion.unfinished) && Rs2Inventory.hasItem(currentPotion.secondary)) {
             log.info("Combining {} unfinished with secondary ingredient", currentPotion.name());
             
+            int countBefore = Rs2Inventory.count(currentPotion.unfinished);
             if (Rs2Inventory.combine(currentPotion.unfinished, currentPotion.secondary)) {
                 sleep(600, 800);
-                if (withdrawnAmount > 1) {
-                    sleepUntil(() -> Rs2Dialogue.hasCombinationDialogue(), 3000);
-                    Rs2Keyboard.keyPress('1');
+                if (!startBatch(currentPotion.unfinished, countBefore)) {
+                    return true;
                 }
                 log.info("Started making {} potions", currentPotion.name());
                 return true;
             }
         }
         return false;
+    }
+
+    private boolean startBatch(int consumedItemId, int countBefore) {
+        if (withdrawnAmount > 1) {
+            if (!sleepUntil(Rs2Dialogue::hasCombinationDialogue, 3000)) {
+                log.info("Make dialog did not open - not pressing 1");
+                return false;
+            }
+            Rs2Keyboard.keyPress('1');
+        }
+        boolean started = sleepUntil(() -> Rs2Player.isAnimating() || Rs2Inventory.count(consumedItemId) < countBefore, 3000);
+        if (!started) {
+            log.info("Batch did not start after the combine");
+        }
+        return started;
     }
     
     // Helper methods from original script
