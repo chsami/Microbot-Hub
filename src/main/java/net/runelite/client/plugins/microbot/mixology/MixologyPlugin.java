@@ -31,7 +31,7 @@ import java.util.*;
         description = "Mixology plugin",
         authors = { "Mocrosoft" },
         version = MixologyPlugin.version,
-        minClientVersion = "1.9.9.1",
+        minClientVersion = "2.6.56",
         tags = {"herblore", "microbot", "mixology"},
         iconUrl = "https://chsami.github.io/Microbot-Hub/MixologyPlugin/assets/icon.png",
         cardUrl = "https://chsami.github.io/Microbot-Hub/MixologyPlugin/assets/card.png",

@@ -21,6 +21,7 @@ import net.runelite.client.plugins.microbot.util.walker.Rs2Walker;
 import net.runelite.client.plugins.microbot.util.walker.WalkerState;
 import net.runelite.client.plugins.microbot.util.widget.Rs2Widget;
 import net.runelite.client.plugins.microbot.api.tileobject.models.Rs2TileObjectModel;
+import org.slf4j.event.Level;
 
 import java.time.Duration;
 import java.time.Instant;
@@ -44,6 +45,10 @@ public class MixologyScript extends Script {
     public AlchemyObject digweed;
     public int leverRetries = 0;
     static final int MAX_UNREACHABLE_WALKS = 3;
+    static final String LAB_UNREACHABLE = "Mixology stopped: it can't find a way to the Mastering Mixology lab in Aldarin (Varlamore).";
+    static final String LAB_UNREACHABLE_ADVICE = "Walk to the lab yourself, or allow teleports in the Web Walker settings, then turn Mixology on again.";
+    static final String BANK_UNREACHABLE = "Mixology stopped: it can't reach the bank inside the lab from where you are standing.";
+    static final String BANK_UNREACHABLE_ADVICE = "Move next to the lab bank, then turn Mixology on again.";
     int unreachableWalks = 0;
     public List<PotionModifier> customOrder = Arrays.asList(
             PotionModifier.CRYSTALISED,
@@ -87,7 +92,7 @@ public class MixologyScript extends Script {
 
 
                 if (!isInMinigame && mixologyState != MixologyState.REFINER) {
-                    handleLabWalk(Rs2Walker.walkWithState(new WorldPoint(1395, 9322, 0), 2));
+                    handleLabWalk(Rs2Walker.walkWithState(new WorldPoint(1395, 9322, 0), 2), LAB_UNREACHABLE, LAB_UNREACHABLE_ADVICE);
                     return;
                 }
 
@@ -163,7 +168,7 @@ public class MixologyScript extends Script {
                         String herb = "";
                         WorldPoint bankLocation = new WorldPoint(1398, 9313, 0);
                         if (Rs2Player.getWorldLocation().distanceTo(bankLocation) > 10) {
-                            handleLabWalk(Rs2Walker.walkWithState(bankLocation));
+                            handleLabWalk(Rs2Walker.walkWithState(bankLocation), BANK_UNREACHABLE, BANK_UNREACHABLE_ADVICE);
                             return;
                         }
 
@@ -333,7 +338,7 @@ public class MixologyScript extends Script {
         return true;
     }
 
-    void handleLabWalk(WalkerState walkerState) {
+    void handleLabWalk(WalkerState walkerState, String problem, String advice) {
         if (walkerState != WalkerState.UNREACHABLE) {
             unreachableWalks = 0;
             return;
@@ -341,8 +346,13 @@ public class MixologyScript extends Script {
         if (++unreachableWalks < MAX_UNREACHABLE_WALKS) {
             return;
         }
-        Microbot.log("Mixology could not find a path to the Mastering Mixology lab. Start the script in or near the lab.");
+        String reason = Rs2Walker.getLastUnreachableReason();
+        String message = reason == null || reason.isEmpty()
+                ? problem + " " + advice
+                : problem + " " + reason + " " + advice;
+        Microbot.log(message, Level.WARN);
         shutdown();
+        Microbot.stopPlugin(MixologyPlugin.class);
     }
 
     private boolean hasAllFulFilledItems() {
