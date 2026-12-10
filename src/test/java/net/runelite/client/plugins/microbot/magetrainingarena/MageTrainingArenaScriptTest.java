@@ -8,6 +8,9 @@ import net.runelite.client.plugins.microbot.magetrainingarena.enums.Rooms;
 import net.runelite.client.plugins.microbot.magetrainingarena.enums.TelekineticRooms;
 import org.junit.jupiter.api.Test;
 
+import java.util.ArrayList;
+import java.util.List;
+
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNull;
@@ -107,29 +110,53 @@ class MageTrainingArenaScriptTest {
     }
 
     @Test
-    void firstStuckTriesUseCanvasClick() {
-        assertTrue(MageTrainingArenaScript.useCanvasClick(0));
-        assertTrue(MageTrainingArenaScript.useCanvasClick(MageTrainingArenaScript.TELEKINETIC_CANVAS_ATTEMPTS - 1));
+    void clickThatDoesNotMoveThePlayerAddsAStuckTry() {
+        WorldPoint tile = new WorldPoint(3347, 9690, 1);
+        assertEquals(3, MageTrainingArenaScript.nextStuckCount(tile, tile, 2));
     }
 
     @Test
-    void repeatedStuckTriesFallBackToWalker() {
-        assertFalse(MageTrainingArenaScript.useCanvasClick(MageTrainingArenaScript.TELEKINETIC_CANVAS_ATTEMPTS));
+    void clickThatMovesThePlayerClearsStuckTries() {
+        assertEquals(0, MageTrainingArenaScript.nextStuckCount(new WorldPoint(3347, 9690, 1), new WorldPoint(3346, 9690, 1), 4));
     }
 
     @Test
-    void stuckBelowLimitStaysInMaze() {
-        assertFalse(MageTrainingArenaScript.shouldLeaveStuckMaze(MageTrainingArenaScript.TELEKINETIC_MAX_STUCK - 1));
+    void playerThatNeverMovesSwitchesToWalkerThenLeavesMaze() {
+        WorldPoint tile = new WorldPoint(3347, 9690, 1);
+        List<String> actions = new ArrayList<>();
+        int stuckCount = 0;
+        for (int click = 0; click < 20; click++) {
+            actions.add(MageTrainingArenaScript.useCanvasClick(stuckCount) ? "canvas" : "walker");
+            stuckCount = MageTrainingArenaScript.nextStuckCount(tile, tile, stuckCount);
+            if (MageTrainingArenaScript.shouldLeaveStuckMaze(stuckCount)) {
+                actions.add("leave");
+                break;
+            }
+        }
+        assertEquals(List.of("canvas", "canvas", "walker", "walker", "walker", "leave"), actions);
     }
 
     @Test
-    void stuckAtLimitLeavesMaze() {
-        assertTrue(MageTrainingArenaScript.shouldLeaveStuckMaze(MageTrainingArenaScript.TELEKINETIC_MAX_STUCK));
+    void movementBetweenStuckClicksKeepsPlayerInMaze() {
+        WorldPoint first = new WorldPoint(3347, 9690, 1);
+        WorldPoint second = new WorldPoint(3346, 9690, 1);
+        int stuckCount = 0;
+        for (int click = 0; click < 20; click++) {
+            WorldPoint before = click % 4 == 3 ? first : second;
+            WorldPoint after = click % 4 == 3 ? second : before;
+            stuckCount = MageTrainingArenaScript.nextStuckCount(before, after, stuckCount);
+            assertFalse(MageTrainingArenaScript.shouldLeaveStuckMaze(stuckCount));
+        }
     }
 
     @Test
-    void walkerFallbackComesBeforeLeavingMaze() {
-        assertTrue(MageTrainingArenaScript.TELEKINETIC_CANVAS_ATTEMPTS < MageTrainingArenaScript.TELEKINETIC_MAX_STUCK);
+    void stuckResetsBelowLimitKeepScriptRunning() {
+        assertFalse(MageTrainingArenaScript.shouldStopAfterResets(MageTrainingArenaScript.TELEKINETIC_MAX_RESETS - 1));
+    }
+
+    @Test
+    void stuckResetsAtLimitStopScript() {
+        assertTrue(MageTrainingArenaScript.shouldStopAfterResets(MageTrainingArenaScript.TELEKINETIC_MAX_RESETS));
     }
 
     private static WorldView worldViewOnPlane(int plane) {

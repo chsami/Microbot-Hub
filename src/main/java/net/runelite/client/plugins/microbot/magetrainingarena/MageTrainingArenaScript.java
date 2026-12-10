@@ -1,6 +1,7 @@
 package net.runelite.client.plugins.microbot.magetrainingarena;
 
 import lombok.Getter;
+import lombok.extern.slf4j.Slf4j;
 import net.runelite.api.EquipmentInventorySlot;
 import net.runelite.api.Skill;
 import net.runelite.api.WorldView;
@@ -46,6 +47,7 @@ import java.util.stream.StreamSupport;
 import static net.runelite.client.plugins.microbot.util.magic.Rs2Magic.getRs2Staff;
 import static net.runelite.client.plugins.microbot.util.magic.Rs2Magic.getRs2Tome;
 
+@Slf4j
 public class MageTrainingArenaScript extends Script {
     
     public enum ScriptState {
@@ -67,6 +69,7 @@ public class MageTrainingArenaScript extends Script {
     private static final WorldPoint bankPoint = new WorldPoint(3365, 3318, 1);
     static final int TELEKINETIC_CANVAS_ATTEMPTS = 2;
     static final int TELEKINETIC_MAX_STUCK = 5;
+    static final int TELEKINETIC_MAX_RESETS = 3;
 
     private MageTrainingArenaConfig config;
     private Rooms currentRoom;
@@ -75,6 +78,7 @@ public class MageTrainingArenaScript extends Script {
     private int shapesToPick = 3;
     private int telekineticStuckCount = 0;
     private TelekineticRooms telekineticStuckRoom;
+    private int telekineticResets = 0;
 
     @Getter
     private static MTAPlugin mtaPlugin;
@@ -93,6 +97,7 @@ public class MageTrainingArenaScript extends Script {
         buyable = 0;
         telekineticStuckCount = 0;
         telekineticStuckRoom = null;
+        telekineticResets = 0;
         Rs2Walker.disableTeleports = true;
         scriptState.set(ScriptState.RUNNING);
         finishReason = "";
@@ -453,21 +458,26 @@ public class MageTrainingArenaScript extends Script {
                 if (useCanvasClick(telekineticStuckCount) && Rs2Camera.isTileOnScreen(localTarget)) {
                     Rs2Player.toggleRunEnergy(true);
                     Rs2Walker.walkFastLocal(localTarget);
-                    sleepUntil(() -> Rs2Player.isMoving() || isLocalDestination(localTarget), 1800);
+                    sleepUntil(Rs2Player::isMoving, 1800);
                 } else {
                     Rs2Walker.walkTo(targetConverted);
                 }
                 sleepUntil(() -> !Rs2Player.isMoving());
-                if (!isStuck(before, Rs2Player.getWorldLocation())) {
-                    telekineticStuckCount = 0;
+                var after = Rs2Player.getWorldLocation();
+                telekineticStuckCount = nextStuckCount(before, after, telekineticStuckCount);
+                if (telekineticStuckCount == 0) {
+                    telekineticResets = 0;
                     continue;
                 }
-                if (isLocalDestination(localTarget))
-                    continue;
-                telekineticStuckCount++;
+                logStuckClick(telekineticStuckCount, after, targetConverted, localTarget);
                 if (shouldLeaveStuckMaze(telekineticStuckCount)) {
-                    Microbot.log("Can't reach the next telekinetic maze tile after " + TELEKINETIC_MAX_STUCK + " tries...leaving room to reset.");
                     telekineticStuckCount = 0;
+                    telekineticResets++;
+                    if (shouldStopAfterResets(telekineticResets)) {
+                        finishWithError("Can't move through the telekinetic maze after " + TELEKINETIC_MAX_RESETS + " resets. Walk out of the room and restart the script.");
+                        return;
+                    }
+                    Microbot.log("Can't reach the next telekinetic maze tile after " + TELEKINETIC_MAX_STUCK + " tries, leaving the room to reset the maze. The script will continue automatically.");
                     leaveRoom();
                     return;
                 }
@@ -526,6 +536,10 @@ public class MageTrainingArenaScript extends Script {
         return before != null && before.equals(after);
     }
 
+    static int nextStuckCount(WorldPoint before, WorldPoint after, int stuckCount) {
+        return isStuck(before, after) ? stuckCount + 1 : 0;
+    }
+
     static boolean useCanvasClick(int stuckCount) {
         return stuckCount < TELEKINETIC_CANVAS_ATTEMPTS;
     }
@@ -534,8 +548,24 @@ public class MageTrainingArenaScript extends Script {
         return stuckCount >= TELEKINETIC_MAX_STUCK;
     }
 
+    static boolean shouldStopAfterResets(int resets) {
+        return resets >= TELEKINETIC_MAX_RESETS;
+    }
+
     private static boolean isLocalDestination(LocalPoint localTarget) {
         return Objects.equals(Microbot.getClientThread().invoke(() -> Microbot.getClient().getLocalDestinationLocation()), localTarget);
+    }
+
+    private static void logStuckClick(int tries, WorldPoint player, WorldPoint target, LocalPoint localTarget) {
+        String scene = Microbot.getClientThread().invoke(() -> {
+            var client = Microbot.getClient();
+            var localPlayer = client.getLocalPlayer();
+            return "playerLocal=" + (localPlayer == null ? null : localPlayer.getLocalLocation())
+                    + " destination=" + client.getLocalDestinationLocation()
+                    + " plane=" + client.getTopLevelWorldView().getPlane();
+        });
+        log.info("[MTA] Telekinetic walk did not move the player (try {}): player={} target={} localTarget={} {}",
+                tries, player, target, localTarget, scene);
     }
 
     static boolean isFartherThan(WorldPoint location, WorldPoint target, int distance) {
