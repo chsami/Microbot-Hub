@@ -26,7 +26,7 @@ import java.time.Duration;
         description = "Microbot thieving plugin",
         authors = { "Mocrosoft", "Kryox", "Jesusfh" },
         version = ThievingPlugin.version,
-        minClientVersion = "2.6.25",
+        minClientVersion = "2.6.53",
         tags = {"thieving", "skilling"},
 		iconUrl = "https://chsami.github.io/Microbot-Hub/ThievingPlugin/assets/icon.png",
 		cardUrl = "https://chsami.github.io/Microbot-Hub/ThievingPlugin/assets/card.png",
@@ -35,7 +35,7 @@ import java.time.Duration;
 )
 @Slf4j
 public class ThievingPlugin extends Plugin {
-	public static final String version = "2.2.1";
+	public static final String version = "2.2.2";
 
     @Inject
     @Getter

@@ -8,6 +8,7 @@ import net.runelite.api.ObjectComposition;
 import net.runelite.api.Player;
 import net.runelite.api.Tile;
 import net.runelite.api.TileObject;
+import net.runelite.api.coords.WorldArea;
 import net.runelite.api.coords.WorldPoint;
 import net.runelite.api.gameval.ItemID;
 import net.runelite.api.Skill;
@@ -37,6 +38,9 @@ import net.runelite.api.Quest;
 import net.runelite.api.QuestState;
 import net.runelite.client.plugins.microbot.util.player.Rs2Player;
 import net.runelite.client.plugins.microbot.util.security.Login;
+import net.runelite.client.plugins.microbot.util.walker.Rs2PathApi;
+import net.runelite.client.plugins.microbot.util.walker.Rs2RouteRequest;
+import net.runelite.client.plugins.microbot.util.walker.Rs2RouteResult;
 import net.runelite.client.plugins.microbot.util.walker.Rs2Walker;
 import net.runelite.client.plugins.microbot.util.walker.WalkerState;
 import net.runelite.client.plugins.microbot.util.prayer.Rs2Prayer;
@@ -47,6 +51,7 @@ import java.time.Duration;
 import java.time.Instant;
 import java.util.Optional;
 import java.util.Arrays;
+import java.util.Collection;
 import java.util.Collections;
 import java.util.Comparator;
 import java.util.HashSet;
@@ -67,6 +72,8 @@ public class ThievingScript extends Script {
     private final ThievingPlugin plugin;
 
     private WorldPoint startingLocation = null;
+    private BankLocation walkBackBank = null;
+    private WorldPoint walkBackBankAnchor = null;
     /** Where WALK_TO_NPC is heading; resolved once per trip (spawn-data lookups are not free). */
     private WorldPoint travelTarget = null;
     private boolean travelLookupFailed = false;
@@ -1182,7 +1189,7 @@ ThievingNpcStrategy getActiveStrategy() {
                 equip(ThievingData.VYRE_SET, false);
             } else {
                 log.debug("Not Near Hallowed");
-                bank = Rs2Bank.getNearestBank();
+                bank = bankForWalkBack();
                 if (bank == null) {
                     bankLookupFailures++;
                     log.warn("No reachable bank found ({}/{})", bankLookupFailures, MAX_BANK_LOOKUP_FAILURES);
@@ -1300,6 +1307,50 @@ ThievingNpcStrategy getActiveStrategy() {
         returnToStartAfterEscape();
     }
 
+    private BankLocation bankForWalkBack() {
+        final WorldPoint anchor = startingLocation;
+        if (anchor == null) {
+            return Rs2Bank.getNearestBank();
+        }
+        if (!anchor.equals(walkBackBankAnchor)) {
+            walkBackBankAnchor = anchor;
+            walkBackBank = nearestBankOnFoot(anchor);
+            if (walkBackBank != null) {
+                log.info("Banking at {}, the closest bank on foot, so the walk back stays short", walkBackBank);
+            } else {
+                log.info("No bank within walking distance of {}, using the nearest bank including teleports", anchor);
+            }
+        }
+        return walkBackBank != null ? walkBackBank : Rs2Bank.getNearestBank();
+    }
+
+    private static BankLocation nearestBankOnFoot(WorldPoint anchor) {
+        final List<BankLocation> banks = Arrays.stream(BankLocation.values())
+                .filter(BankLocation::hasRequirements)
+                .collect(Collectors.toList());
+        if (banks.isEmpty()) {
+            return null;
+        }
+        final Set<WorldPoint> targets = banks.stream()
+                .map(BankLocation::getWorldPoint)
+                .collect(Collectors.toSet());
+        final Rs2RouteResult route = Rs2PathApi.plan(Rs2RouteRequest.toAny(anchor, targets)
+                .withRefreshPolicy(Rs2RouteRequest.RefreshPolicy.ALWAYS)
+                .withoutTeleports());
+        return bankAtPathEnd(route.getPath(), banks);
+    }
+
+    static BankLocation bankAtPathEnd(List<WorldPoint> path, Collection<BankLocation> banks) {
+        if (path == null || path.isEmpty()) {
+            return null;
+        }
+        final WorldArea end = new WorldArea(path.get(path.size() - 1), 2, 2);
+        return banks.stream()
+                .filter(bank -> new WorldArea(bank.getWorldPoint(), 2, 2).intersectsWith2D(end))
+                .findFirst()
+                .orElse(null);
+    }
+
     private void returnToStartAfterEscape() {
         if (startingLocation == null) {
             DOOR_TIMER.set();
@@ -1401,6 +1452,8 @@ ThievingNpcStrategy getActiveStrategy() {
         Rs2Walker.setTarget(null);
         Microbot.isCantReachTargetDetectionEnabled = false;
         startingLocation = null;
+        walkBackBank = null;
+        walkBackBankAnchor = null;
         travelTarget = null;
         travelLookupFailed = false;
         travelFailures = 0;
