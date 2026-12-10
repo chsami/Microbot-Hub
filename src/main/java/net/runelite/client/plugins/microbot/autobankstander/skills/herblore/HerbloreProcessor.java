@@ -5,6 +5,7 @@ import java.util.List;
 import java.util.Random;
 import java.util.stream.Collectors;
 
+import net.runelite.api.EquipmentInventorySlot;
 import net.runelite.api.Skill;
 import net.runelite.api.gameval.ItemID;
 import net.runelite.client.plugins.microbot.Microbot;
@@ -53,7 +54,7 @@ public class HerbloreProcessor implements BankStandingProcessor {
     private Herb currentHerbForUnfinished;
     private HerblorePotion currentPotion;
     private int withdrawnAmount;
-    private boolean amuletBroken = false;
+    private boolean missingAmuletWarned = false;
 
     public HerbloreProcessor(Mode mode, CleanHerbMode cleanHerbMode, UnfinishedPotionMode unfinishedPotionMode,
                            HerblorePotion finishedPotion, boolean useAmuletOfChemistry) {
@@ -413,11 +414,6 @@ public class HerbloreProcessor implements BankStandingProcessor {
     }
     
     private boolean processFinishedPotions() {
-        if (amuletBroken && useAmuletOfChemistry) {
-            log.info("Amulet broke - need banking");
-            return false;
-        }
-        
         if (isSuperCombat(currentPotion)) {
             return processSuperCombat();
         } else {
@@ -549,31 +545,42 @@ public class HerbloreProcessor implements BankStandingProcessor {
     
     private void checkAndEquipAmulet() {
         if (!useAmuletOfChemistry) return;
-        
-        if (!Rs2Equipment.isWearing(ItemID.AMULET_OF_CHEMISTRY) && 
-            !Rs2Equipment.isWearing(ItemID.AMULET_OF_CHEMISTRY_IMBUED_CHARGED)) {
-            
-            log.info("No amulet equipped - need to get one from bank");
-            
-            if (Rs2Bank.hasItem(ItemID.AMULET_OF_CHEMISTRY_IMBUED_CHARGED)) {
-                log.info("Withdrawing and equipping imbued amulet of chemistry");
-                Rs2Bank.withdrawAndEquip(ItemID.AMULET_OF_CHEMISTRY_IMBUED_CHARGED);
-                sleepUntil(() -> Rs2Equipment.isWearing(ItemID.AMULET_OF_CHEMISTRY_IMBUED_CHARGED), 3000);
-            } else if (Rs2Bank.hasItem(ItemID.AMULET_OF_CHEMISTRY)) {
-                log.info("Withdrawing and equipping regular amulet of chemistry");
-                Rs2Bank.withdrawAndEquip(ItemID.AMULET_OF_CHEMISTRY);
-                sleepUntil(() -> Rs2Equipment.isWearing(ItemID.AMULET_OF_CHEMISTRY), 3000);
-            } else {
-                log.info("No amulet of chemistry found in bank");
+
+        if (Rs2Equipment.isWearing(ItemID.AMULET_OF_CHEMISTRY) ||
+            Rs2Equipment.isWearing(ItemID.AMULET_OF_CHEMISTRY_IMBUED_CHARGED)) {
+            return;
+        }
+
+        int amuletId;
+        String amuletName;
+        if (Rs2Bank.hasItem(ItemID.AMULET_OF_CHEMISTRY_IMBUED_CHARGED)) {
+            amuletId = ItemID.AMULET_OF_CHEMISTRY_IMBUED_CHARGED;
+            amuletName = "Alchemist's amulet";
+        } else if (Rs2Bank.hasItem(ItemID.AMULET_OF_CHEMISTRY)) {
+            amuletId = ItemID.AMULET_OF_CHEMISTRY;
+            amuletName = "Amulet of chemistry";
+        } else {
+            if (!missingAmuletWarned) {
+                log.warn("No Amulet of chemistry or Alchemist's amulet in your bank - continuing without it. Bank more amulets or untick Use amulet of chemistry.");
+                missingAmuletWarned = true;
             }
+            return;
+        }
+
+        Rs2ItemModel wornNeckItem = Rs2Equipment.get(EquipmentInventorySlot.AMULET);
+        log.info("Withdrawing and equipping {}", amuletName);
+        Rs2Bank.withdrawAndEquip(amuletId);
+        sleepUntil(() -> Rs2Equipment.isWearing(amuletId), 3000);
+
+        if (!Rs2Inventory.isEmpty()) {
+            if (wornNeckItem != null && wornNeckItem.getName() != null) {
+                log.info("Put your {} in the bank to wear the {}.", wornNeckItem.getName(), amuletName);
+            }
+            Rs2Bank.depositAll();
+            sleepUntil(() -> Rs2Inventory.isEmpty(), 3000);
         }
     }
-    
-    // setters for amulet breaking detection
-    public void setAmuletBroken(boolean broken) {
-        this.amuletBroken = broken;
-    }
-    
+
     // mapping methods
     private Herb getHerbFromMode(CleanHerbMode mode) {
         switch (mode) {

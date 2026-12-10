@@ -16,14 +16,17 @@ import net.runelite.client.plugins.microbot.util.player.Rs2Player;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.mockito.InOrder;
 import org.mockito.MockedStatic;
 
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyInt;
 import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.inOrder;
 import static org.mockito.Mockito.mockStatic;
 import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.times;
 
 public final class HerbloreProcessorTest {
     private MockedStatic<Rs2Bank> bank;
@@ -104,5 +107,41 @@ public final class HerbloreProcessorTest {
 
         bank.verify(() -> Rs2Bank.withdrawAndEquip(anyInt()), never());
         bank.verify(() -> Rs2Bank.withdrawX(eq(ItemID.RANARRVIAL), anyInt()));
+    }
+
+    @Test
+    void banksTheSwappedOutNeckItemBeforeWithdrawingIngredients() {
+        inventory.when(Rs2Inventory::isEmpty).thenReturn(false);
+        InOrder order = inOrder(Rs2Bank.class);
+
+        assertTrue(prayerPotions(true).performBanking());
+
+        order.verify(bank, () -> Rs2Bank.depositAll());
+        order.verify(bank, () -> Rs2Bank.withdrawAndEquip(ItemID.AMULET_OF_CHEMISTRY_IMBUED_CHARGED));
+        order.verify(bank, () -> Rs2Bank.depositAll());
+        order.verify(bank, () -> Rs2Bank.withdrawX(eq(ItemID.RANARRVIAL), anyInt()));
+    }
+
+    @Test
+    void doesNotDepositAgainWhenTheNeckSlotWasEmpty() {
+        inventory.when(Rs2Inventory::isEmpty).thenReturn(true);
+
+        assertTrue(prayerPotions(true).performBanking());
+
+        bank.verify(() -> Rs2Bank.withdrawAndEquip(ItemID.AMULET_OF_CHEMISTRY_IMBUED_CHARGED));
+        bank.verify(Rs2Bank::depositAll, times(1));
+    }
+
+    @Test
+    void keepsMakingPotionsWhenNoAmuletIsBanked() {
+        bank.when(() -> Rs2Bank.hasItem(ItemID.AMULET_OF_CHEMISTRY_IMBUED_CHARGED)).thenReturn(false);
+        bank.when(() -> Rs2Bank.hasItem(ItemID.AMULET_OF_CHEMISTRY)).thenReturn(false);
+        HerbloreProcessor processor = prayerPotions(true);
+
+        assertTrue(processor.performBanking());
+        assertTrue(processor.performBanking());
+
+        bank.verify(() -> Rs2Bank.withdrawAndEquip(anyInt()), never());
+        bank.verify(() -> Rs2Bank.withdrawX(eq(ItemID.RANARRVIAL), anyInt()), times(2));
     }
 }
