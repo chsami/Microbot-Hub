@@ -273,6 +273,16 @@ public class DroSlayerScript extends Script {
         }
     }
 
+    private final java.util.Map<Integer, Long> foreignSuperiors = new java.util.concurrent.ConcurrentHashMap<>();
+
+    public void onForeignSuperiorMessage() {
+        long now = System.currentTimeMillis();
+        if (lastAttackIndex < 0 || now - lastAttackMs > UNREACHABLE_MESSAGE_WINDOW_MS) return;
+        foreignSuperiors.put(lastAttackIndex, now + UNREACHABLE_SET_ASIDE_MS);
+        log.info("Superior belongs to another player; skipping it for a minute");
+        lastAttackIndex = -1;
+    }
+
     private static boolean setAside(java.util.Map<?, Long> setAside, Object key) {
         Long until = setAside.get(key);
         if (until == null) return false;
@@ -6719,6 +6729,9 @@ public class DroSlayerScript extends Script {
                 .where(npc -> !npc.isDead() && npc.getHealthRatio() != 0)
                 .where(npc -> npc.getName() != null)
                 .where(npc -> SUPERIOR_MONSTERS.contains(npc.getName()))
+                .where(npc -> !setAside(foreignSuperiors, npc.getIndex()))
+                .where(npc -> !(npc.getInteracting() instanceof Player)
+                        || npc.getInteracting() == Microbot.getClient().getLocalPlayer())
                 .where(npc -> !isWildernessSlayer()
                         || eligibleWildernessSuperior(npc.getName(), getTargetMonsterNames()))
                 .where(npc -> taskDestination == null ||

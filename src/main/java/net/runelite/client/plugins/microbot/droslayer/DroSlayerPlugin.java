@@ -43,7 +43,7 @@ import java.awt.*;
 @Slf4j
 public class DroSlayerPlugin extends Plugin {
 
-    public static final String version = "1.3.104";
+    public static final String version = "1.3.105";
 
     @Inject
     private DroSlayerConfig config;
@@ -262,6 +262,9 @@ public class DroSlayerPlugin extends Plugin {
         slayerScript.onLootMessage(message);
         if (message.contains("reach that")) {
             slayerScript.onUnreachableMessage();
+        }
+        if (message.contains("that is not your superior creature")) {
+            slayerScript.onForeignSuperiorMessage();
         }
         if (message.contains("enough space to set up") || message.contains("cannot set up a cannon here")) {
             slayerScript.onCannonPlacementRejected();
