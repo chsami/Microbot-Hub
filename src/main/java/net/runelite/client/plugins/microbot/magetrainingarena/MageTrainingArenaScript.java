@@ -439,13 +439,19 @@ public class MageTrainingArenaScript extends Script {
         } else {
             while (isAwayFrom(Rs2Player.getWorldLocation(), targetConverted)
                     && !Objects.equals(Microbot.getClientThread().invoke(() -> Microbot.getClient().getLocalDestinationLocation()), localTarget)) {
+                var before = Rs2Player.getWorldLocation();
                 if (Rs2Camera.isTileOnScreen(localTarget)) {
-                    Rs2Walker.walkFastCanvas(targetConverted);
+                    Rs2Player.toggleRunEnergy(true);
+                    Rs2Walker.walkFastLocal(localTarget);
                     sleepGaussian(600, 150);
                 } else {
                     Rs2Walker.walkTo(targetConverted);
                 }
                 sleepUntil(() -> !Rs2Player.isMoving());
+                if (isStuck(before, Rs2Player.getWorldLocation())) {
+                    Rs2Camera.turnTo(localTarget);
+                    return;
+                }
             }
 
             if (Rs2Player.getWorldLocation() == null)
@@ -492,6 +498,10 @@ public class MageTrainingArenaScript extends Script {
 
     static boolean isAwayFrom(WorldPoint location, WorldPoint target) {
         return location != null && !location.equals(target);
+    }
+
+    static boolean isStuck(WorldPoint before, WorldPoint after) {
+        return before != null && before.equals(after);
     }
 
     static boolean isFartherThan(WorldPoint location, WorldPoint target, int distance) {

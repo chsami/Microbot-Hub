@@ -86,6 +86,26 @@ class MageTrainingArenaScriptTest {
         assertTrue(MageTrainingArenaScript.isAwayFrom(new WorldPoint(3335, 9718, 0), new WorldPoint(3334, 9718, 0)));
     }
 
+    @Test
+    void unchangedPositionAfterClickIsStuck() {
+        assertTrue(MageTrainingArenaScript.isStuck(new WorldPoint(3335, 9718, 1), new WorldPoint(3335, 9718, 1)));
+    }
+
+    @Test
+    void changedPositionAfterClickIsNotStuck() {
+        assertFalse(MageTrainingArenaScript.isStuck(new WorldPoint(3335, 9718, 1), new WorldPoint(3336, 9718, 1)));
+    }
+
+    @Test
+    void unknownPositionBeforeClickIsNotStuck() {
+        assertFalse(MageTrainingArenaScript.isStuck(null, new WorldPoint(3335, 9718, 1)));
+    }
+
+    @Test
+    void unknownPositionAfterClickIsNotStuck() {
+        assertFalse(MageTrainingArenaScript.isStuck(new WorldPoint(3335, 9718, 1), null));
+    }
+
     private static WorldView worldViewOnPlane(int plane) {
         WorldView worldView = mock(WorldView.class);
         when(worldView.getPlane()).thenReturn(plane);
