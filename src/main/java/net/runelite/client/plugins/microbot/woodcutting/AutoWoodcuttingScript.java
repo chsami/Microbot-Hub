@@ -4,6 +4,7 @@ import lombok.extern.slf4j.Slf4j;
 import net.runelite.api.AnimationID;
 import net.runelite.api.GameObject;
 import net.runelite.api.Skill;
+import net.runelite.api.coords.WorldArea;
 import net.runelite.api.coords.WorldPoint;
 import net.runelite.api.gameval.ItemID;
 import net.runelite.client.plugins.microbot.Microbot;
@@ -26,6 +27,9 @@ import net.runelite.client.plugins.microbot.util.math.Rs2Random;
 import net.runelite.client.plugins.microbot.util.player.Rs2Player;
 import net.runelite.client.plugins.microbot.util.skills.fletching.Rs2Fletching;
 import net.runelite.client.plugins.microbot.util.tile.Rs2Tile;
+import net.runelite.client.plugins.microbot.util.walker.Rs2PathApi;
+import net.runelite.client.plugins.microbot.util.walker.Rs2RouteRequest;
+import net.runelite.client.plugins.microbot.util.walker.Rs2RouteResult;
 import net.runelite.client.plugins.microbot.util.walker.Rs2Walker;
 import net.runelite.client.plugins.microbot.util.widget.Rs2Widget;
 import net.runelite.client.plugins.microbot.woodcutting.enums.*;
@@ -399,8 +403,41 @@ public class AutoWoodcuttingScript extends Script {
         return false;
     }
 
+    private BankLocation bankForWalkBack() {
+        WorldPoint playerLocation = Rs2Player.getWorldLocation();
+        BankLocation onFoot = playerLocation == null ? null : nearestBankOnFoot(playerLocation);
+        return onFoot != null ? onFoot : Rs2Bank.getNearestBank();
+    }
+
+    private static BankLocation nearestBankOnFoot(WorldPoint start) {
+        List<BankLocation> banks = Arrays.stream(BankLocation.values())
+                .filter(BankLocation::hasRequirements)
+                .collect(Collectors.toList());
+        if (banks.isEmpty()) {
+            return null;
+        }
+        Set<WorldPoint> targets = banks.stream()
+                .map(BankLocation::getWorldPoint)
+                .collect(Collectors.toSet());
+        Rs2RouteResult route = Rs2PathApi.plan(Rs2RouteRequest.toAny(start, targets)
+                .withRefreshPolicy(Rs2RouteRequest.RefreshPolicy.ALWAYS)
+                .withoutTeleports());
+        return bankAtPathEnd(route.getPath(), banks);
+    }
+
+    static BankLocation bankAtPathEnd(List<WorldPoint> path, Collection<BankLocation> banks) {
+        if (path == null || path.isEmpty()) {
+            return null;
+        }
+        WorldArea end = new WorldArea(path.get(path.size() - 1), 2, 2);
+        return banks.stream()
+                .filter(bank -> new WorldArea(bank.getWorldPoint(), 2, 2).intersectsWith2D(end))
+                .findFirst()
+                .orElse(null);
+    }
+
     private boolean handleBanking(AutoWoodcuttingConfig config) {
-        BankLocation nearestBank = Rs2Bank.getNearestBank();
+        BankLocation nearestBank = bankForWalkBack();
         boolean isBankOpen = Rs2Bank.isNearBank(nearestBank, 8) ? Rs2Bank.openBank() : Rs2Bank.walkToBankAndUseBank(nearestBank);
         if (!isBankOpen || !Rs2Bank.isOpen()) return false;
 
