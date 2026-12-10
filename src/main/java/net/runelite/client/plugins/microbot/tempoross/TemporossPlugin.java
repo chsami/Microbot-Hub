@@ -38,7 +38,7 @@ import java.util.regex.Pattern;
 )
 @Slf4j
 public class TemporossPlugin extends Plugin {
-    public static final String version = "2.24.10";
+    public static final String version = "2.24.11";
     @Inject
     private TemporossConfig config;
 
