@@ -134,6 +134,18 @@ public final class BossHandler {
         }
     }
 
+    public boolean isOutOfFood() {
+        return Rs2Player.getHealthPercentage() < healthPercentage && Rs2Inventory.getInventoryFood().isEmpty();
+    }
+
+    public boolean escapeIfOutOfFood(String bossName, WorldPoint bailOutLocation) {
+        if (!isOutOfFood()) {
+            return false;
+        }
+        Microbot.log("Out of food below " + healthPercentage + "% hitpoints, leaving the " + bossName + " fight to resupply");
+        return bossBailOut(bailOutLocation);
+    }
+
     /**
      * Drinks prayer potion if prayer points below percentage threshold
      */
@@ -219,6 +231,11 @@ public final class BossHandler {
             eatIfNeeded();
             drinkIfNeeded();
 
+            if (isOutOfFood()) {
+                if (debugLogging) {Microbot.log("Out of food with low hitpoints, stopping the attack");}
+                break;
+            }
+
             if (!dest.equals(Rs2Player.getWorldLocation())) {
                 if (debugLogging) {Microbot.log("Not on the attack tile yet, holding the attack until the walk click lands");}
                 sleep(300);
@@ -243,15 +260,17 @@ public final class BossHandler {
     }
 
     /** Runs the player out of the arena */
-    public void bossBailOut(WorldPoint bailOutLocation) {
+    public boolean bossBailOut(WorldPoint bailOutLocation) {
         int exitStairsGroundObjectID = 53003;
         long endTime = System.currentTimeMillis() + 10_000;
 
         while (System.currentTimeMillis() < endTime) {
             if (Microbot.getRs2TileObjectCache().query().interact(exitStairsGroundObjectID)) {
-                sleepUntil(() -> Rs2Widget.isWidgetVisible(Widgets.BOSS_HEALTH_BAR.getID()),5_000);
-                if (debugLogging) {Microbot.log("Successfully bailed out of the boss arena");}
-                return;
+                if (sleepUntil(() -> !Rs2Widget.isWidgetVisible(Widgets.BOSS_HEALTH_BAR.getID()),5_000)) {
+                    if (debugLogging) {Microbot.log("Successfully bailed out of the boss arena");}
+                    return true;
+                }
+                continue;
             }
 
             if (debugLogging) {Microbot.log("Couldn't interact with the door. Attempting to move closer");}
@@ -259,6 +278,7 @@ public final class BossHandler {
             sleep(600);
         }
         if (debugLogging) {Microbot.log("Timeout: Failed to bail out of the boss arena after 10 seconds.");}
+        return false;
     }
 
     /** If current run energy is less than 80%, recharges run energy at a campfire located on the world canvas */

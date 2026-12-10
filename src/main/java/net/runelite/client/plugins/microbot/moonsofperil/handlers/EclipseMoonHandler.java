@@ -77,6 +77,9 @@ public class EclipseMoonHandler implements BaseHandler {
         }
         int bossNpcID = NpcID.PMOON_BOSS_ECLIPSE_MOON_VIS;
         while (Rs2Widget.isWidgetVisible(bossHealthBarWidgetID) || Microbot.getRs2NpcCache().query().withId(bossNpcID).nearest() != null) {
+            if (boss.escapeIfOutOfFood(bossName, exitTile)) {
+                break;
+            }
             if (isSpecialAttack1Sequence()) {
                 specialAttack1Sequence();
             }

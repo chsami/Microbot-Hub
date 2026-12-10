@@ -76,6 +76,9 @@ public class BloodMoonHandler implements BaseHandler {
 
         int bossNpcID = NpcID.PMOON_BOSS_BLOOD_MOON_VIS;
         while (Rs2Widget.isWidgetVisible(bossHealthBarWidgetID) || Microbot.getRs2NpcCache().query().withId(bossNpcID).nearest() != null) {
+            if (boss.escapeIfOutOfFood(bossName, bossLobbyLocation)) {
+                break;
+            }
             if (isSpecialAttack1Sequence()) {
                 specialAttack1Sequence();
             }
@@ -133,6 +136,9 @@ public class BloodMoonHandler implements BaseHandler {
             }
             boss.eatIfNeeded();
             boss.drinkIfNeeded();
+            if (boss.isOutOfFood()) {
+                return;
+            }
             sleep(600);
         }
     }
@@ -193,6 +199,9 @@ public class BloodMoonHandler implements BaseHandler {
         final long TIMEOUT_MS = 30_000;
 
         while (isSpecialAttack1Sequence() && System.currentTimeMillis() - startMs < TIMEOUT_MS) {
+            if (boss.isOutOfFood()) {
+                return;
+            }
             int bloodPoolTick = MoonsOfPerilPlugin.bloodPoolTick;
             if (targetJaguar.getNpc().getAnimation() == 12492) {
                 sleep(600);

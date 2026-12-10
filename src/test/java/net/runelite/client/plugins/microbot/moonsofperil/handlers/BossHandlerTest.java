@@ -7,21 +7,29 @@ import net.runelite.client.plugins.microbot.Microbot;
 import net.runelite.client.plugins.microbot.api.npc.Rs2NpcCache;
 import net.runelite.client.plugins.microbot.api.npc.Rs2NpcQueryable;
 import net.runelite.client.plugins.microbot.api.npc.models.Rs2NpcModel;
+import net.runelite.client.plugins.microbot.api.tileobject.Rs2TileObjectCache;
+import net.runelite.client.plugins.microbot.api.tileobject.Rs2TileObjectQueryable;
 import net.runelite.client.plugins.microbot.moonsofperil.MoonsOfPerilConfig;
 import net.runelite.client.plugins.microbot.util.Global;
 import net.runelite.client.plugins.microbot.util.Rs2InventorySetup;
 import net.runelite.client.plugins.microbot.util.combat.Rs2Combat;
 import net.runelite.client.plugins.microbot.util.inventory.Rs2Inventory;
+import net.runelite.client.plugins.microbot.util.inventory.Rs2ItemModel;
 import net.runelite.api.gameval.ItemID;
 import net.runelite.client.plugins.microbot.util.player.Rs2Player;
 import net.runelite.client.plugins.microbot.util.prayer.Rs2Prayer;
 import net.runelite.client.plugins.microbot.util.prayer.Rs2PrayerEnum;
 import net.runelite.client.plugins.microbot.util.walker.Rs2Walker;
+import net.runelite.client.plugins.microbot.util.widget.Rs2Widget;
 import org.junit.jupiter.api.Test;
 import org.mockito.MockedStatic;
 
+import java.util.List;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.function.BooleanSupplier;
 
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyBoolean;
 import static org.mockito.ArgumentMatchers.anyInt;
@@ -91,6 +99,7 @@ class BossHandlerTest {
             player.when(Rs2Player::getWorldLocation).thenReturn(SIGIL_TILE);
             player.when(() -> Rs2Player.getRealSkillLevel(Skill.PRAYER)).thenReturn(70);
             player.when(Rs2Player::hasMoonlightActive).thenReturn(true);
+            player.when(Rs2Player::getHealthPercentage).thenReturn(100.0);
 
             new BossHandler(config()).normalAttackSequence(SIGIL_ID, BOSS_ID, new WorldPoint[]{SIGIL_TILE}, setup);
 
@@ -120,6 +129,7 @@ class BossHandlerTest {
             player.when(Rs2Player::getWorldLocation).thenReturn(SIGIL_TILE);
             player.when(() -> Rs2Player.getRealSkillLevel(Skill.PRAYER)).thenReturn(70);
             player.when(Rs2Player::hasMoonlightActive).thenReturn(true);
+            player.when(Rs2Player::getHealthPercentage).thenReturn(100.0);
 
             new BossHandler(config()).normalAttackSequence(SIGIL_ID, BOSS_ID, new WorldPoint[]{SIGIL_TILE}, setup);
 
@@ -148,6 +158,7 @@ class BossHandlerTest {
             player.when(Rs2Player::getWorldLocation).thenReturn(NEXT_TO_SIGIL_TILE);
             player.when(() -> Rs2Player.getRealSkillLevel(Skill.PRAYER)).thenReturn(70);
             player.when(Rs2Player::hasMoonlightActive).thenReturn(true);
+            player.when(Rs2Player::getHealthPercentage).thenReturn(100.0);
             walker.when(() -> Rs2Walker.walkFastCanvas(SIGIL_TILE, true)).thenReturn(false);
 
             new BossHandler(config()).normalAttackSequence(SIGIL_ID, BOSS_ID, new WorldPoint[]{SIGIL_TILE}, setup);
@@ -178,6 +189,7 @@ class BossHandlerTest {
             player.when(Rs2Player::getWorldLocation).thenReturn(NEXT_TO_SIGIL_TILE, SIGIL_TILE);
             player.when(() -> Rs2Player.getRealSkillLevel(Skill.PRAYER)).thenReturn(70);
             player.when(Rs2Player::hasMoonlightActive).thenReturn(true);
+            player.when(Rs2Player::getHealthPercentage).thenReturn(100.0);
             walker.when(() -> Rs2Walker.walkFastCanvas(SIGIL_TILE, true)).thenReturn(true);
 
             new BossHandler(config()).normalAttackSequence(SIGIL_ID, BOSS_ID, new WorldPoint[]{SIGIL_TILE}, setup);
@@ -241,6 +253,97 @@ class BossHandlerTest {
 
             handler.eatIfNeeded();
             player.verify(() -> Rs2Player.eatAt(60), times(2));
+        }
+    }
+
+    @Test
+    void isOutOfFoodOnlyWhenHitpointsAreLowAndNoFoodIsLeft() {
+        try (MockedStatic<Rs2Player> player = mockStatic(Rs2Player.class);
+             MockedStatic<Rs2Inventory> inventory = mockStatic(Rs2Inventory.class)) {
+            BossHandler handler = new BossHandler(config());
+
+            player.when(Rs2Player::getHealthPercentage).thenReturn(40.0);
+            inventory.when(Rs2Inventory::getInventoryFood).thenReturn(List.of());
+            assertTrue(handler.isOutOfFood());
+
+            inventory.when(Rs2Inventory::getInventoryFood).thenReturn(List.of(mock(Rs2ItemModel.class)));
+            assertFalse(handler.isOutOfFood());
+
+            player.when(Rs2Player::getHealthPercentage).thenReturn(80.0);
+            inventory.when(Rs2Inventory::getInventoryFood).thenReturn(List.of());
+            assertFalse(handler.isOutOfFood());
+        }
+    }
+
+    @Test
+    void normalAttackSequenceStopsAttackingWhenOutOfFoodWithLowHitpoints() {
+        Rs2InventorySetup setup = mock(Rs2InventorySetup.class);
+        when(setup.doesEquipmentMatch()).thenReturn(true);
+        Rs2NpcCache cache = npcCacheWithSigilIterations(3);
+        Rs2NpcQueryable queryable = cache.query();
+
+        try (MockedStatic<Microbot> microbot = mockStatic(Microbot.class);
+             MockedStatic<Global> global = mockStatic(Global.class);
+             MockedStatic<Rs2Player> player = mockStatic(Rs2Player.class);
+             MockedStatic<Rs2Inventory> inventory = mockStatic(Rs2Inventory.class);
+             MockedStatic<Rs2Prayer> prayer = mockStatic(Rs2Prayer.class);
+             MockedStatic<Rs2Combat> combat = mockStatic(Rs2Combat.class);
+             MockedStatic<Rs2Walker> walker = mockStatic(Rs2Walker.class)) {
+            microbot.when(Microbot::getRs2NpcCache).thenReturn(cache);
+            microbot.when(Microbot::getClient).thenReturn(mock(Client.class));
+            prayer.when(Rs2Prayer::getBestMeleePrayer).thenReturn(Rs2PrayerEnum.PIETY);
+            combat.when(Rs2Combat::inCombat).thenReturn(false);
+            player.when(Rs2Player::getWorldLocation).thenReturn(SIGIL_TILE);
+            player.when(() -> Rs2Player.getRealSkillLevel(Skill.PRAYER)).thenReturn(70);
+            player.when(Rs2Player::hasMoonlightActive).thenReturn(true);
+            player.when(Rs2Player::getHealthPercentage).thenReturn(40.0);
+            inventory.when(Rs2Inventory::getInventoryFood).thenReturn(List.of());
+
+            new BossHandler(config()).normalAttackSequence(SIGIL_ID, BOSS_ID, new WorldPoint[]{SIGIL_TILE}, setup);
+
+            verify(queryable, never()).interact("Attack");
+            player.verify(() -> Rs2Player.eatAt(60), times(1));
+        }
+    }
+
+    @Test
+    void escapeIfOutOfFoodTakesTheQuickEscapeStairs() {
+        Rs2TileObjectQueryable objects = mock(Rs2TileObjectQueryable.class);
+        when(objects.interact(53003)).thenReturn(true);
+        Rs2TileObjectCache objectCache = mock(Rs2TileObjectCache.class);
+        when(objectCache.query()).thenReturn(objects);
+
+        try (MockedStatic<Microbot> microbot = mockStatic(Microbot.class);
+             MockedStatic<Global> global = mockStatic(Global.class);
+             MockedStatic<Rs2Player> player = mockStatic(Rs2Player.class);
+             MockedStatic<Rs2Inventory> inventory = mockStatic(Rs2Inventory.class);
+             MockedStatic<Rs2Widget> widget = mockStatic(Rs2Widget.class);
+             MockedStatic<Rs2Walker> walker = mockStatic(Rs2Walker.class)) {
+            microbot.when(Microbot::getRs2TileObjectCache).thenReturn(objectCache);
+            player.when(Rs2Player::getHealthPercentage).thenReturn(40.0);
+            inventory.when(Rs2Inventory::getInventoryFood).thenReturn(List.of());
+            widget.when(() -> Rs2Widget.isWidgetVisible(anyInt())).thenReturn(false);
+            global.when(() -> Global.sleepUntil(any(BooleanSupplier.class), anyInt()))
+                    .thenAnswer(invocation -> ((BooleanSupplier) invocation.getArgument(0)).getAsBoolean());
+
+            assertTrue(new BossHandler(config()).escapeIfOutOfFood("Blood Moon", SIGIL_TILE));
+
+            verify(objects, times(1)).interact(53003);
+            walker.verify(() -> Rs2Walker.walkFastCanvas(any(WorldPoint.class), anyBoolean()), never());
+        }
+    }
+
+    @Test
+    void escapeIfOutOfFoodStaysInTheFightWhileFoodIsLeft() {
+        try (MockedStatic<Microbot> microbot = mockStatic(Microbot.class);
+             MockedStatic<Rs2Player> player = mockStatic(Rs2Player.class);
+             MockedStatic<Rs2Inventory> inventory = mockStatic(Rs2Inventory.class)) {
+            player.when(Rs2Player::getHealthPercentage).thenReturn(40.0);
+            inventory.when(Rs2Inventory::getInventoryFood).thenReturn(List.of(mock(Rs2ItemModel.class)));
+
+            assertFalse(new BossHandler(config()).escapeIfOutOfFood("Blood Moon", SIGIL_TILE));
+
+            microbot.verify(Microbot::getRs2TileObjectCache, never());
         }
     }
 }
