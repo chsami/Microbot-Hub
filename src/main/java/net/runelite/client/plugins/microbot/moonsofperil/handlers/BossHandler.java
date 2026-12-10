@@ -2,11 +2,13 @@ package net.runelite.client.plugins.microbot.moonsofperil.handlers;
 
 import net.runelite.api.*;
 import net.runelite.api.coords.WorldPoint;
+import net.runelite.api.gameval.ItemID;
 import net.runelite.api.gameval.ObjectID;
 import net.runelite.api.widgets.WidgetInfo;
 import net.runelite.client.plugins.microbot.Microbot;
 import net.runelite.client.plugins.microbot.moonsofperil.enums.Widgets;
 import net.runelite.client.plugins.microbot.moonsofperil.MoonsOfPerilConfig;
+import net.runelite.client.plugins.microbot.moonsofperil.MoonsOfPerilPlugin;
 import net.runelite.client.plugins.microbot.util.Rs2InventorySetup;
 import net.runelite.client.plugins.microbot.util.camera.Rs2Camera;
 import net.runelite.client.plugins.microbot.util.combat.Rs2Combat;
@@ -29,13 +31,16 @@ public final class BossHandler {
 
     private final int healthPercentage;
     private final int prayerPercentage;
+    private final int cookedBreamMinimum;
     private final boolean debugLogging;
     private static final int EAT_DELAY_TICKS = 3;
     private int nextEatTick;
+    private boolean escapeAnnounced;
 
     public BossHandler(MoonsOfPerilConfig cfg) {
         this.healthPercentage = cfg.healthPercentage();
         this.prayerPercentage = cfg.prayerPercentage();
+        this.cookedBreamMinimum = cfg.cookedBreamMinimum();
         this.debugLogging = cfg.debugLogging();
     }
 
@@ -142,8 +147,27 @@ public final class BossHandler {
         if (!isOutOfFood()) {
             return false;
         }
-        Microbot.log("Out of food below " + healthPercentage + "% hitpoints, leaving the " + bossName + " fight to resupply");
-        return bossBailOut(bailOutLocation);
+        boolean restocks = Rs2Inventory.count(ItemID.BREAM_FISH_COOKED) < cookedBreamMinimum;
+        if (!escapeAnnounced) {
+            Microbot.log("No food left and HP below " + healthPercentage + "%, leaving the " + bossName + " fight" + (restocks ? " to get more food" : ""));
+            escapeAnnounced = true;
+        }
+        String previousStatus = Microbot.status;
+        Microbot.status = "Leaving fight: out of food";
+        boolean escaped = bossBailOut(bailOutLocation);
+        Microbot.status = previousStatus;
+        if (!escaped) {
+            Microbot.log("Could not reach the Quick-escape stairs, trying again");
+            return false;
+        }
+        escapeAnnounced = false;
+        if (!restocks) {
+            String message = "Out of food and Cooked Bream Minimum is " + cookedBreamMinimum + ", so the script cannot restock. Set Cooked Bream Minimum above 0 or bring more food, then start again.";
+            Microbot.log(message);
+            Microbot.showMessage(message, 8_000);
+            Microbot.stopPlugin(MoonsOfPerilPlugin.class);
+        }
+        return true;
     }
 
     /**

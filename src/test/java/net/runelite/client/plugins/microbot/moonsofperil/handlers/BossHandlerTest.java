@@ -10,6 +10,7 @@ import net.runelite.client.plugins.microbot.api.npc.models.Rs2NpcModel;
 import net.runelite.client.plugins.microbot.api.tileobject.Rs2TileObjectCache;
 import net.runelite.client.plugins.microbot.api.tileobject.Rs2TileObjectQueryable;
 import net.runelite.client.plugins.microbot.moonsofperil.MoonsOfPerilConfig;
+import net.runelite.client.plugins.microbot.moonsofperil.MoonsOfPerilPlugin;
 import net.runelite.client.plugins.microbot.util.Global;
 import net.runelite.client.plugins.microbot.util.Rs2InventorySetup;
 import net.runelite.client.plugins.microbot.util.combat.Rs2Combat;
@@ -33,9 +34,12 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyBoolean;
 import static org.mockito.ArgumentMatchers.anyInt;
+import static org.mockito.ArgumentMatchers.contains;
+import static org.mockito.Mockito.doReturn;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.mockStatic;
 import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.spy;
 import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
@@ -47,8 +51,13 @@ class BossHandlerTest {
     private static final WorldPoint NEXT_TO_SIGIL_TILE = new WorldPoint(1501, 9600, 0);
 
     private static MoonsOfPerilConfig config() {
+        return config(10);
+    }
+
+    private static MoonsOfPerilConfig config(int cookedBreamMinimum) {
         MoonsOfPerilConfig config = mock(MoonsOfPerilConfig.class);
         when(config.healthPercentage()).thenReturn(60);
+        when(config.cookedBreamMinimum()).thenReturn(cookedBreamMinimum);
         when(config.prayerPercentage()).thenReturn(50);
         when(config.debugLogging()).thenReturn(false);
         return config;
@@ -330,6 +339,43 @@ class BossHandlerTest {
 
             verify(objects, times(1)).interact(53003);
             walker.verify(() -> Rs2Walker.walkFastCanvas(any(WorldPoint.class), anyBoolean()), never());
+            microbot.verify(() -> Microbot.stopPlugin(MoonsOfPerilPlugin.class), never());
+        }
+    }
+
+    @Test
+    void escapeIfOutOfFoodStopsThePluginWhenResupplyWouldNotRestock() {
+        try (MockedStatic<Microbot> microbot = mockStatic(Microbot.class);
+             MockedStatic<Rs2Player> player = mockStatic(Rs2Player.class);
+             MockedStatic<Rs2Inventory> inventory = mockStatic(Rs2Inventory.class)) {
+            player.when(Rs2Player::getHealthPercentage).thenReturn(40.0);
+            inventory.when(Rs2Inventory::getInventoryFood).thenReturn(List.of());
+            BossHandler handler = spy(new BossHandler(config(0)));
+            doReturn(true).when(handler).bossBailOut(SIGIL_TILE);
+
+            assertTrue(handler.escapeIfOutOfFood("Blood Moon", SIGIL_TILE));
+
+            microbot.verify(() -> Microbot.showMessage(contains("Cooked Bream Minimum is 0"), anyInt()));
+            microbot.verify(() -> Microbot.stopPlugin(MoonsOfPerilPlugin.class));
+        }
+    }
+
+    @Test
+    void escapeIfOutOfFoodAnnouncesOnceAndReportsAFailedEscape() {
+        try (MockedStatic<Microbot> microbot = mockStatic(Microbot.class);
+             MockedStatic<Rs2Player> player = mockStatic(Rs2Player.class);
+             MockedStatic<Rs2Inventory> inventory = mockStatic(Rs2Inventory.class)) {
+            player.when(Rs2Player::getHealthPercentage).thenReturn(40.0);
+            inventory.when(Rs2Inventory::getInventoryFood).thenReturn(List.of());
+            BossHandler handler = spy(new BossHandler(config()));
+            doReturn(false).when(handler).bossBailOut(SIGIL_TILE);
+
+            assertFalse(handler.escapeIfOutOfFood("Blood Moon", SIGIL_TILE));
+            assertFalse(handler.escapeIfOutOfFood("Blood Moon", SIGIL_TILE));
+
+            microbot.verify(() -> Microbot.log("No food left and HP below 60%, leaving the Blood Moon fight to get more food"), times(1));
+            microbot.verify(() -> Microbot.log("Could not reach the Quick-escape stairs, trying again"), times(2));
+            microbot.verify(() -> Microbot.stopPlugin(MoonsOfPerilPlugin.class), never());
         }
     }
 
