@@ -21,6 +21,7 @@ public class GiantsFoundryState {
     // heat and progress are from 0-1000
     private static final int VARBIT_HEAT = 13948;
     private static final int VARBIT_PROGRESS = 13949;
+    private static final int VARBIT_QUALITY = 13939;
 
     public static final int VARBIT_ORE_COUNT = 13934;
     static final int VARBIT_BRONZE_COUNT = 13931;    public static final int VARBIT_FORTE_SELECTED = 13910;
@@ -66,6 +67,18 @@ public class GiantsFoundryState {
 
     public static int getProgressAmount() {
         return Microbot.getVarbitValue(VARBIT_PROGRESS);
+    }
+
+    public static int getQualityAmount() {
+        return Microbot.getVarbitValue(VARBIT_QUALITY);
+    }
+
+    static boolean shouldHandIn(int progress, boolean holdingPreform, int quality) {
+        return progress == 1000 || (holdingPreform && quality == 0);
+    }
+
+    static boolean shouldStopWorking(int heat, int[] range, int quality, int previousQuality) {
+        return heat < range[0] || heat > range[1] || quality < previousQuality;
     }
 
     public static int getCrucibleCount(SmithableBars bar) {

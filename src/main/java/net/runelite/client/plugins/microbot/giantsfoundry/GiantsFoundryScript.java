@@ -48,6 +48,7 @@ public class GiantsFoundryScript extends Script {
         secondBarName = useBars ? config.SecondBar().getName() : config.secondItem();
 
         setState(State.CRAFTING_WEAPON, true);
+        lastQuality = -1;
         mainScheduledFuture = scheduledExecutorService.scheduleWithFixedDelay(() -> {
             try {
                 if (!super.run()) return;
@@ -68,7 +69,8 @@ public class GiantsFoundryScript extends Script {
                     sleep(5000);
                     return;
                 }
-                if (GiantsFoundryState.getProgressAmount() == 1000) {
+                if (GiantsFoundryState.shouldHandIn(GiantsFoundryState.getProgressAmount(), weapon != null,
+                        GiantsFoundryState.getQualityAmount())) {
                     handIn();
                     sleep(600, 1200);
                     Rs2Keyboard.keyPress(KeyEvent.VK_SPACE);
@@ -316,6 +318,7 @@ public class GiantsFoundryScript extends Script {
     }
 
     boolean doAction = false;
+    int lastQuality = -1;
 
     public void setState(State state) {
         if (GiantsFoundryScript.state == state) return;
@@ -339,6 +342,14 @@ public class GiantsFoundryScript extends Script {
             Microbot.log("Not animating, doAction -> true");
             doAction = true;
         }
+        int quality = GiantsFoundryState.getQualityAmount();
+        if (state == State.CRAFTING_WEAPON && GiantsFoundryState.getCurrentStage() != null
+                && GiantsFoundryState.shouldStopWorking(GiantsFoundryState.getHeatAmount(),
+                GiantsFoundryState.getCurrentHeatRange(), quality, lastQuality)) {
+            Microbot.log("Heat out of range or quality dropped, doAction -> true");
+            doAction = true;
+        }
+        lastQuality = quality;
         if (!doAction && remainingDuration != 0) return;
 
         if (change < 0) {

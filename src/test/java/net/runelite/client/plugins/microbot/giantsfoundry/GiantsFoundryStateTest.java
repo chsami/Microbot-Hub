@@ -8,6 +8,7 @@ import static net.runelite.client.plugins.microbot.giantsfoundry.enums.Stage.GRI
 import static net.runelite.client.plugins.microbot.giantsfoundry.enums.Stage.POLISHING_WHEEL;
 import static net.runelite.client.plugins.microbot.giantsfoundry.enums.Stage.TRIP_HAMMER;
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class GiantsFoundryStateTest {
@@ -116,6 +117,45 @@ class GiantsFoundryStateTest {
         assertEquals(-10, GiantsFoundryState.getHeatChangeNeeded(310, LOW_RANGE, POLISHING_WHEEL, 9, TRIP_HAMMER));
         assertEquals(20, GiantsFoundryState.getHeatChangeNeeded(680, HIGH_RANGE, TRIP_HAMMER, 1, TRIP_HAMMER));
         assertEquals(-10, GiantsFoundryState.getHeatChangeNeeded(640, MED_RANGE, GRINDSTONE, 4, POLISHING_WHEEL));
+    }
+
+    @Test
+    void stopsWorkingTheToolOnceHeatLeavesTheStageRange() {
+        assertTrue(GiantsFoundryState.shouldStopWorking(667, HIGH_RANGE, 101, 106));
+        assertTrue(GiantsFoundryState.shouldStopWorking(694, HIGH_RANGE, 106, 106));
+        assertTrue(GiantsFoundryState.shouldStopWorking(310, LOW_RANGE, 80, 80));
+        assertTrue(GiantsFoundryState.shouldStopWorking(666, MED_RANGE, 80, 80));
+    }
+
+    @Test
+    void stopsWorkingTheToolWhenQualityDropsInRange() {
+        assertTrue(GiantsFoundryState.shouldStopWorking(800, HIGH_RANGE, 101, 106));
+        assertTrue(GiantsFoundryState.shouldStopWorking(500, MED_RANGE, 0, 1));
+    }
+
+    @Test
+    void keepsWorkingWhileHeatIsInRangeAndQualityHolds() {
+        assertFalse(GiantsFoundryState.shouldStopWorking(800, HIGH_RANGE, 106, 106));
+        assertFalse(GiantsFoundryState.shouldStopWorking(HIGH_RANGE[0], HIGH_RANGE, 106, 106));
+        assertFalse(GiantsFoundryState.shouldStopWorking(HIGH_RANGE[1], HIGH_RANGE, 110, 106));
+        assertFalse(GiantsFoundryState.shouldStopWorking(500, MED_RANGE, 106, -1));
+    }
+
+    @Test
+    void handsInAFinishedSword() {
+        assertTrue(GiantsFoundryState.shouldHandIn(1000, true, 28));
+    }
+
+    @Test
+    void handsInARuinedSwordInsteadOfReheatingIt() {
+        assertTrue(GiantsFoundryState.shouldHandIn(180, true, 0));
+    }
+
+    @Test
+    void doesNotHandInWithoutAPreformOrWhileQualityRemains() {
+        assertFalse(GiantsFoundryState.shouldHandIn(0, false, 0));
+        assertFalse(GiantsFoundryState.shouldHandIn(180, true, 1));
+        assertFalse(GiantsFoundryState.shouldHandIn(0, true, 106));
     }
 
     @Test
