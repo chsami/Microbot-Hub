@@ -269,11 +269,8 @@ public class HerbloreProcessor implements BankStandingProcessor {
     }
     
     private boolean bankForFinishedPotions() {
-        if (amuletBroken && useAmuletOfChemistry) {
-            checkAndEquipAmulet();
-            amuletBroken = false;
-        }
-        
+        checkAndEquipAmulet();
+
         currentPotion = findPotion();
         if (currentPotion == null) {
             log.info("No more ingredients for selected potion");

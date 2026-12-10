@@ -33,7 +33,7 @@ import java.awt.image.BufferedImage;
 )
 @Slf4j
 public class AutoBankStanderPlugin extends Plugin {
-    static final String version = "1.0.4";
+    static final String version = "1.0.5";
     
     @Inject
     private AutoBankStanderConfig config;
