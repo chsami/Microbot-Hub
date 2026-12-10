@@ -1149,6 +1149,7 @@ public class AutoFarmerScript extends Script {
         }
         if (yieldToRandomEvents()) return true;
         TreeStop tree = currentTree;
+        if (tree == null) return true;
         AutoFarmerPlugin.status = "Tending " + tree.key();
 
         if (!hasTreeSupplies(tree) || Rs2Inventory.isFull()) {
@@ -1656,6 +1657,7 @@ public class AutoFarmerScript extends Script {
 
     private void finishTree(String outcome, int minutes) {
         TreeStop tree = currentTree;
+        if (tree == null) return;
         long checkAt = System.currentTimeMillis() + TimeUnit.MINUTES.toMillis(minutes);
         ledger.record(tree.key(), outcome, checkAt);
         saveMemory();
@@ -2697,6 +2699,7 @@ public class AutoFarmerScript extends Script {
 
     @Override
     public void shutdown() {
+        stopping = true;
         if(safetyExecutor!=null){safetyExecutor.shutdownNow();safetyExecutor=null;}
         super.shutdown();
         navigationGuard.release();
