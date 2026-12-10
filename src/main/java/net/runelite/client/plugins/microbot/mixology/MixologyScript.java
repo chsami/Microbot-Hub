@@ -18,6 +18,7 @@ import net.runelite.client.plugins.microbot.util.inventory.Rs2Inventory;
 import net.runelite.client.plugins.microbot.util.math.Rs2Random;
 import net.runelite.client.plugins.microbot.util.player.Rs2Player;
 import net.runelite.client.plugins.microbot.util.walker.Rs2Walker;
+import net.runelite.client.plugins.microbot.util.walker.WalkerState;
 import net.runelite.client.plugins.microbot.util.widget.Rs2Widget;
 import net.runelite.client.plugins.microbot.api.tileobject.models.Rs2TileObjectModel;
 
@@ -42,6 +43,8 @@ public class MixologyScript extends Script {
     public int alembicQuickActionTicks = 0;
     public AlchemyObject digweed;
     public int leverRetries = 0;
+    static final int MAX_UNREACHABLE_WALKS = 3;
+    int unreachableWalks = 0;
     public List<PotionModifier> customOrder = Arrays.asList(
             PotionModifier.CRYSTALISED,
             PotionModifier.CONCENTRATED,
@@ -63,6 +66,7 @@ public class MixologyScript extends Script {
         currentAgaPoints = 0;
         currentLyePoints = 0;
         leverRetries = 0;
+        unreachableWalks = 0;
         if (!Rs2AntibanSettings.naturalMouse) {
             Microbot.log("Hey! Did you know this script works really well with natural mouse? Feel free to enable it in the antiban settings.");
         }
@@ -83,7 +87,7 @@ public class MixologyScript extends Script {
 
 
                 if (!isInMinigame && mixologyState != MixologyState.REFINER) {
-                    Rs2Walker.walkTo(1395, 9322, 0, 2);
+                    handleLabWalk(Rs2Walker.walkWithState(new WorldPoint(1395, 9322, 0), 2));
                     return;
                 }
 
@@ -159,7 +163,7 @@ public class MixologyScript extends Script {
                         String herb = "";
                         WorldPoint bankLocation = new WorldPoint(1398, 9313, 0);
                         if (Rs2Player.getWorldLocation().distanceTo(bankLocation) > 10) {
-                            Rs2Walker.walkTo(bankLocation);
+                            handleLabWalk(Rs2Walker.walkWithState(bankLocation));
                             return;
                         }
 
@@ -327,6 +331,18 @@ public class MixologyScript extends Script {
             }
         }, 0, 100, TimeUnit.MILLISECONDS);
         return true;
+    }
+
+    void handleLabWalk(WalkerState walkerState) {
+        if (walkerState != WalkerState.UNREACHABLE) {
+            unreachableWalks = 0;
+            return;
+        }
+        if (++unreachableWalks < MAX_UNREACHABLE_WALKS) {
+            return;
+        }
+        Microbot.log("Mixology could not find a path to the Mastering Mixology lab. Start the script in or near the lab.");
+        shutdown();
     }
 
     private boolean hasAllFulFilledItems() {
