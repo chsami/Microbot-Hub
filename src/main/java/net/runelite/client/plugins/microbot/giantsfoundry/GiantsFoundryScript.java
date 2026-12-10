@@ -48,6 +48,7 @@ public class GiantsFoundryScript extends Script {
         secondBarName = useBars ? config.SecondBar().getName() : config.secondItem();
 
         setState(State.CRAFTING_WEAPON, true);
+        clearRuined();
         mainScheduledFuture = scheduledExecutorService.scheduleWithFixedDelay(() -> {
             try {
                 if (!super.run()) return;
@@ -68,8 +69,12 @@ public class GiantsFoundryScript extends Script {
                     sleep(5000);
                     return;
                 }
-                if (GiantsFoundryState.getProgressAmount() == 1000) {
+                if (weapon == null) clearRuined();
+                int progress = GiantsFoundryState.getProgressAmount();
+                if (GiantsFoundryState.shouldHandIn(progress, weapon != null, ruined)) {
+                    if (progress < 1000 && !ruinedHandInAllowed(System.currentTimeMillis())) return;
                     handIn();
+                    if (progress < 1000) Microbot.status = "Handing in ruined sword";
                     sleep(600, 1200);
                     Rs2Keyboard.keyPress(KeyEvent.VK_SPACE);
                 } else {
@@ -315,7 +320,53 @@ public class GiantsFoundryScript extends Script {
         Rs2Bank.closeBank();
     }
 
+    static final long RUINED_HAND_IN_TIMEOUT_MS = 30_000;
+
     boolean doAction = false;
+    int lastQuality = -1;
+    int qualityDropLoggedAt = -1;
+    volatile boolean ruined;
+    long ruinedHandInSince;
+
+    void markRuined() {
+        ruined = true;
+    }
+
+    private void clearRuined() {
+        ruined = false;
+        ruinedHandInSince = 0;
+        lastQuality = -1;
+        qualityDropLoggedAt = -1;
+    }
+
+    static boolean ruinedHandInTimedOut(long since, long now) {
+        return since != 0 && now - since > RUINED_HAND_IN_TIMEOUT_MS;
+    }
+
+    private boolean ruinedHandInAllowed(long now) {
+        if (ruinedHandInTimedOut(ruinedHandInSince, now)) {
+            Microbot.showMessage("Giants Foundry: Kovac would not accept the ruined sword. "
+                    + "Hand it in or drop it manually, then start the script again.");
+            this.shutdown();
+            return false;
+        }
+        if (ruinedHandInSince == 0) {
+            ruinedHandInSince = now;
+            Microbot.log("Giants Foundry: the sword's quality dropped to 0, so it can't be finished. "
+                    + "Handing it in to Kovac and starting a new commission.");
+        }
+        return true;
+    }
+
+    boolean onQualityChanged(int quality, boolean atStageTile) {
+        boolean dropped = lastQuality > 0 && quality < lastQuality;
+        lastQuality = quality;
+        if (!dropped) return false;
+        GiantsFoundryState.heatingCoolingState.stop();
+        if (atStageTile) return false;
+        doAction = true;
+        return true;
+    }
 
     public void setState(State state) {
         if (GiantsFoundryScript.state == state) return;
@@ -328,6 +379,17 @@ public class GiantsFoundryScript extends Script {
     }
 
     public void handleGameLoop() {
+        Stage currentStage = GiantsFoundryState.getCurrentStage();
+        boolean atStageTile = currentStage != null
+                && currentStage.getLocation().equals(Rs2Player.getWorldLocation());
+        if (onQualityChanged(GiantsFoundryState.getQualityAmount(), atStageTile) && currentStage != null) {
+            int progress = GiantsFoundryState.getProgressAmount();
+            if (progress != qualityDropLoggedAt) {
+                qualityDropLoggedAt = progress;
+                Microbot.log("Giants Foundry: sword quality dropped, so the script stopped working this tool "
+                        + "and is moving on to the " + currentStage.name().toLowerCase().replace('_', ' ') + ".");
+            }
+        }
 
         int remainingDuration = GiantsFoundryState.heatingCoolingState.getRemainingDuration();
         int change = GiantsFoundryState.getHeatChangeNeeded();
@@ -339,6 +401,8 @@ public class GiantsFoundryScript extends Script {
             Microbot.log("Not animating, doAction -> true");
             doAction = true;
         }
+        trace("gate", state + " " + currentStage + " change=" + Integer.signum(change)
+                + " armed=" + (remainingDuration != 0) + " doAction=" + doAction);
         if (!doAction && remainingDuration != 0) return;
 
         if (change < 0) {
@@ -354,7 +418,10 @@ public class GiantsFoundryScript extends Script {
                 boolean isAtLavaTile = Rs2Player.getWorldLocation().equals(new WorldPoint(3371, 11497, 0))
                         || Rs2Player.getWorldLocation().equals(new WorldPoint(3371, 11498, 0));
                 if (!doAction && isAtLavaTile) return;
-                Microbot.getRs2TileObjectCache().query().interact(LAVA_POOL, "Heat-preform");
+                if (!Microbot.getRs2TileObjectCache().query().interact(LAVA_POOL, "Heat-preform")) {
+                    trace("missed", "Heat-preform heat=" + GiantsFoundryState.getHeatAmount());
+                    return;
+                }
                 GiantsFoundryState.heatingCoolingState.stop();
                 GiantsFoundryState.heatingCoolingState.setup(false, true, "heats");
                 GiantsFoundryState.heatingCoolingState.start(GiantsFoundryState.getHeatAmount());
@@ -363,7 +430,10 @@ public class GiantsFoundryScript extends Script {
             case COOLING_DOWN:
                 boolean isAtWaterFallTile = Rs2Player.getWorldLocation().equals(new WorldPoint(3360, 11489, 0));
                 if (!doAction && isAtWaterFallTile) return;
-                Microbot.getRs2TileObjectCache().query().interact(WATERFALL, "Cool-preform");
+                if (!Microbot.getRs2TileObjectCache().query().interact(WATERFALL, "Cool-preform")) {
+                    trace("missed", "Cool-preform heat=" + GiantsFoundryState.getHeatAmount());
+                    return;
+                }
                 GiantsFoundryState.heatingCoolingState.stop();
                 GiantsFoundryState.heatingCoolingState.setup(false, false, "cools");
                 GiantsFoundryState.heatingCoolingState.start(GiantsFoundryState.getHeatAmount());
