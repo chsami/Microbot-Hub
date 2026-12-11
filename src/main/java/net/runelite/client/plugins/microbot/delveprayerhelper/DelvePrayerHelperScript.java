@@ -12,8 +12,8 @@ import net.runelite.client.plugins.microbot.util.prayer.Rs2PrayerEnum;
 
 import javax.inject.Inject;
 import java.util.Comparator;
-import java.util.HashMap;
-import java.util.Map;
+import java.util.Set;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.TimeUnit;
 
 @Slf4j
@@ -24,7 +24,11 @@ public class DelvePrayerHelperScript extends Script {
 
     private DelvePrayerHelperState state = DelvePrayerHelperState.IDLE;
 
-    final Map<Integer, Projectile> incomingProjectiles = new HashMap<>();
+    private static final int CYCLES_PER_TICK = 30;
+
+    final Set<Projectile> incomingProjectiles = ConcurrentHashMap.newKeySet();
+
+    private volatile int tickStartCycle;
 
 	@Inject
 	public DelvePrayerHelperScript(DelvePrayerHelperPlugin plugin, DelvePrayerHelperConfig config) {
@@ -47,11 +51,18 @@ public class DelvePrayerHelperScript extends Script {
         return true;
     }
 
+    void onGameTick(int gameCycle) {
+        tickStartCycle = gameCycle;
+    }
+
+    int ticksUntilImpact(Projectile projectile) {
+        return Math.floorDiv(projectile.getEndCycle() - tickStartCycle, CYCLES_PER_TICK);
+    }
+
     void handleProjectiles() {
-        int currentCycle = Microbot.getClient().getGameCycle();
         Rs2NpcModel boss = Microbot.getRs2NpcCache().query().where(n -> n.getName() != null && n.getName().contains("Doom of Mokhaiotl")).nearest();
 
-        incomingProjectiles.entrySet().removeIf(e -> e.getKey() < currentCycle);
+        incomingProjectiles.removeIf(p -> ticksUntilImpact(p) < 0);
 
         boolean bossAlive = boss != null && !boss.getNpc().isDead();
 
@@ -71,18 +82,17 @@ public class DelvePrayerHelperScript extends Script {
         }
 
         // Find soonest impact
-        Map.Entry<Integer, Projectile> next = incomingProjectiles.entrySet().stream()
-                .min(Comparator.comparingInt(Map.Entry::getKey))
+        Projectile next = incomingProjectiles.stream()
+                .filter(p -> ticksUntilImpact(p) > 1)
+                .min(Comparator.comparingInt(this::ticksUntilImpact).thenComparingInt(Projectile::getEndCycle))
                 .orElse(null);
 
         if (next == null) {
             return;
         }
 
-        int ticksUntilImpact = (next.getKey() - currentCycle) / 30;
-
-        if (ticksUntilImpact <= 1)  {
-            switchPrayer(next.getValue());
+        if (ticksUntilImpact(next) <= 2)  {
+            switchPrayer(next);
         }
     }
 

@@ -2,7 +2,9 @@ package net.runelite.client.plugins.microbot.delveprayerhelper;
 
 import com.google.inject.Provides;
 import lombok.extern.slf4j.Slf4j;
+import net.runelite.api.Client;
 import net.runelite.api.Projectile;
+import net.runelite.api.events.GameTick;
 import net.runelite.api.events.ProjectileMoved;
 import net.runelite.client.config.ConfigManager;
 import net.runelite.client.eventbus.Subscribe;
@@ -30,8 +32,10 @@ import java.awt.*;
 @Slf4j
 public class DelvePrayerHelperPlugin extends Plugin {
 
-	static final String version = "1.0.1";
+	static final String version = "1.0.2";
 
+    @Inject
+    private Client client;
     @Inject
     private DelvePrayerHelperConfig config;
     @Provides
@@ -75,7 +79,12 @@ public class DelvePrayerHelperPlugin extends Plugin {
             return;
         }
 
-        int hitCycle = projectile.getEndCycle();
-        delvePrayerHelperScript.incomingProjectiles.put(hitCycle, projectile);
+        delvePrayerHelperScript.incomingProjectiles.add(projectile);
+    }
+
+    @Subscribe
+    public void onGameTick(GameTick e)
+    {
+        delvePrayerHelperScript.onGameTick(client.getGameCycle());
     }
 }
