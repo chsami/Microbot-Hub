@@ -409,7 +409,9 @@ public class FarmTreeRunScript extends Script {
                 }
                 Microbot.logStackTrace(this.getClass().getSimpleName(), ex);
             } catch (Error error) {
-                Microbot.log("[FarmTreeRun] Stopped by an unexpected error: " + error, Level.ERROR);
+                String message = internalErrorStopReason(error);
+                Microbot.log(message, Level.ERROR);
+                SwingUtilities.invokeLater(() -> Microbot.showMessage(message));
                 shutdown();
             }
         }, 0, 600, TimeUnit.MILLISECONDS);
@@ -1152,7 +1154,12 @@ public class FarmTreeRunScript extends Script {
 
     static String leprechaunCompostStopReason(CompostType compostType) {
         return "Could not take " + compostType + " from the Tool Leprechaun. "
-                + "Store " + compostType + " with the leprechaun or carry it, then start again. Shut down.";
+                + "Store " + compostType + " with the leprechaun, bring it in your inventory, or set 'Compost type' to None, then start again. Shut down.";
+    }
+
+    static String internalErrorStopReason(Throwable error) {
+        return "Farm Tree Run stopped because of an internal error. Update the plugin from the Plugin Hub and start again. "
+                + "If it happens again, report it with this detail: " + error;
     }
 
     private boolean useCompostOnPatch(FarmTreeRunConfig config, Patch patch) {
