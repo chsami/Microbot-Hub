@@ -26,8 +26,10 @@ import net.runelite.client.plugins.microbot.util.npc.Rs2Npc;
 import net.runelite.client.plugins.microbot.util.npc.Rs2NpcModel;
 import net.runelite.client.plugins.microbot.util.player.Rs2Player;
 import net.runelite.client.plugins.microbot.util.walker.Rs2Walker;
+import org.slf4j.event.Level;
 
 import javax.inject.Inject;
+import javax.swing.SwingUtilities;
 import java.util.*;
 import java.util.concurrent.TimeUnit;
 import java.util.function.BooleanSupplier;
@@ -406,6 +408,9 @@ public class FarmTreeRunScript extends Script {
                     return;
                 }
                 Microbot.logStackTrace(this.getClass().getSimpleName(), ex);
+            } catch (Error error) {
+                Microbot.log("[FarmTreeRun] Stopped by an unexpected error: " + error, Level.ERROR);
+                shutdown();
             }
         }, 0, 600, TimeUnit.MILLISECONDS);
         return true;
@@ -1033,7 +1038,9 @@ public class FarmTreeRunScript extends Script {
             if (!hasCompost && !config.compostType().isReusable()) {
                 hasCompost = withdrawCompostFromLeprechaun(config.compostType());
                 if (!hasCompost) {
-                    Microbot.showMessage("Tool Leprechaun has no " + config.compostType() + ". Store compost with the leprechaun before starting.");
+                    String message = leprechaunCompostStopReason(config.compostType());
+                    Microbot.log(message);
+                    SwingUtilities.invokeLater(() -> Microbot.showMessage(message));
                     shutdown();
                     return false;
                 }
@@ -1141,6 +1148,11 @@ public class FarmTreeRunScript extends Script {
 
     private boolean withdrawCompostFromLeprechaun(CompostType compostType) {
         return Rs2Leprechaun.withdrawCompost(compostType.getItemId());
+    }
+
+    static String leprechaunCompostStopReason(CompostType compostType) {
+        return "Could not take " + compostType + " from the Tool Leprechaun. "
+                + "Store " + compostType + " with the leprechaun or carry it, then start again. Shut down.";
     }
 
     private boolean useCompostOnPatch(FarmTreeRunConfig config, Patch patch) {

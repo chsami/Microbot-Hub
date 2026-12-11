@@ -26,7 +26,7 @@ import java.awt.*;
 @Slf4j
 
 public class HerbrunPlugin extends Plugin {
-    public static final String version = "1.2.6";
+    public static final String version = "1.2.7";
     @Inject
     private HerbrunConfig config;
 
