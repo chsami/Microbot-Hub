@@ -50,7 +50,7 @@ public interface SalamanderConfig extends Config {
             position = 3,
             keyName = "withdrawNumber",
             name = "Number of net traps to withdraw",
-            description = "Number of net traps to withdraw from bank"
+            description = "Number of net traps to withdraw from bank. With no net traps in the bank, this many ropes and small fishing nets are withdrawn and combined into net traps"
     )
     @Range(
             min = 3,
