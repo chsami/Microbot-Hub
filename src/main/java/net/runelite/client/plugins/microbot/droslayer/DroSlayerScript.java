@@ -1721,7 +1721,9 @@ public class DroSlayerScript extends Script {
                         (Runnable) () -> Rs2Bank.closeBank());
                 return;
             }
-            if (Rs2Player.getWorldLocation().distanceTo(FEROX_POOL) > 6) {
+            WorldPoint location = Rs2Player.getWorldLocation();
+            if (location == null) return;
+            if (location.distanceTo(FEROX_POOL) > 6) {
                 DroSlayerRuntime.walkFull(config, FEROX_POOL, 1);
                 return;
             }
