@@ -48,6 +48,7 @@ import static net.runelite.client.plugins.microbot.Microbot.isLoggedIn;
 public class BradleyCombatPlugin extends Plugin implements KeyListener {
     final static String version = "1.0.2";
     static final String HOTKEY_HINT = "Bradley Combat runs on hotkeys only: right-click an NPC or player and choose Set Target, turn on Caps Lock, then press a hotkey you set in the plugin config.";
+    static final String ACTION_FAILED_HINT = "Bradley Combat: that hotkey could not finish, set your target again and retry.";
     @Inject
     private BradleyCombatConfig config;
     @Inject
@@ -168,6 +169,7 @@ public class BradleyCombatPlugin extends Plugin implements KeyListener {
                     if (isLoggedIn()) action.run();
                 } catch (Exception ex) {
                     log.warn("Bradley Combat hotkey action failed", ex);
+                    clientThread.invokeLater(() -> Microbot.getClient().addChatMessage(ChatMessageType.GAMEMESSAGE, "", ACTION_FAILED_HINT, null));
                 }
                 return null;
             });
