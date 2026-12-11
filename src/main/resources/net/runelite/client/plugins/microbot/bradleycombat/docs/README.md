@@ -1,130 +1,52 @@
 ﻿# Bradley Combat Plugin
 
-The **Bradley Combat Plugin** is an advanced automation tool for Old School RuneScape, designed to handle a wide variety of combat scenarios with precision and efficiency. Built for the Microbot RuneLite client, this plugin automates combat actions, manages gear and prayers, and adapts to different combat styles, making it ideal for both AFK and high-intensity PvM or PvP situations.
+The **Bradley Combat Plugin** is a hotkey helper for PvM and PvP switching. It does not fight on its own: nothing happens until you press one of your configured hotkeys with Caps Lock turned on. Each hotkey swaps gear, toggles prayers, casts spells or uses special attacks, and can then attack your current target.
 
 ---
 
-## Features
+## Quick Start
 
-- **Automated Combat Actions:**  
-  Automatically attacks NPCs or players, switches combat styles (melee, range, mage), and uses special attacks when appropriate.
+1. Enable **Bradley Combat** in the Microbot plugin list. A chat message confirms the plugin is in hotkey mode.
+2. Open the plugin config and set at least one hotkey, for example **Melee: Primary > Hotkey for Melee** = `1`.
+3. Fill in **Gear IDs** with item IDs (numbers, comma-separated), for example `4151,8850`. Names are ignored.
+4. Turn on **Attack Target** for that hotkey if you want it to attack after swapping.
+5. Right-click an NPC or player and choose **Set Target**. The target tile is highlighted. Choosing **Set Target** on the same NPC or player again clears it. Clicking **Attack** or **Follow** on someone also makes them the target.
+6. Turn on **Caps Lock** and press your hotkey.
 
-- **Prayer Management:**  
-  Activates and deactivates offensive and defensive prayers based on combat situations, including rapid switching for maximum efficiency.
-
-- **Gear and Inventory Handling:**  
-  Equips the best available gear for the selected combat style and manages inventory for food, potions, and special items.
-
-- **Special Attack Usage:**  
-  Detects when special attacks are available and uses them strategically for maximum damage or utility.
-
-- **Advanced Combat Tactics:**  
-  Supports tanking, walking under targets, vengeance casting, and other advanced PvM/PvP tactics.
-
-- **Overlay Display:**  
-  Real-time overlay shows current combat status, active prayers, special attack energy, and other useful stats.
-
-- **Configurable Options:**  
-  Users can select combat styles, prayer strategies, special attack preferences, and overlay settings via the configuration panel.
-
-- **Modular Action System:**  
-  Uses a modular action and handler system, allowing for easy extension and customization of combat behaviors.
+Example: at the Lumbridge cows, set **Hotkey for Melee** to `1`, turn on **Attack Target**, right-click a cow and choose **Set Target**, turn on Caps Lock, then press `1`. Your melee gear is equipped and you attack the cow.
 
 ---
 
-## How It Works
+## Hotkey Actions
 
-1. **Configuration:**  
-   Select your preferred combat style, prayer setup, and special attack options in the plugin panel.
+- **Melee / Range (Primary, Secondary, Tertiary):** if **Prayers > Enable Offensive Spells** is on, switch to the best offensive prayer for your Prayer level (tick **Piety Unlocked** or **Rigour Unlocked** to use those). Then equip the listed gear from your inventory, optionally cast Vengeance, and attack the target if **Attack Target** is on.
+- **Mage (Primary, Secondary, Tertiary):** if **Prayers > Enable Offensive Spells** is on, switch to the best offensive magic prayer for your Prayer level (tick **Augury Unlocked** to use Augury). Then equip the listed gear and cast the selected spell on the target.
+- **Special Attack (Primary, Secondary, Tertiary):** when you have enough special attack energy, set the chosen prayer, equip the spec weapon, enable the special attack (single or double), optionally cast Vengeance and attack the target if **Attack Target** is on.
+- **Tank:** equip the **Tank Gear IDs**. This also happens automatically when your character performs one of the animation IDs listed in **Trigger On Animation(s)**.
+- **Prayers:** toggle Protect from Magic, Missiles or Melee.
+- **Walk Under:** walk under the target player. This only works when your target is a player, not an NPC.
 
-2. **Startup:**  
-   The plugin checks your gear, inventory, and combat settings, preparing for battle.
-
-3. **Combat Loop:**  
-   The script performs the following:
-    - Attacks targets using the chosen combat style
-    - Switches prayers and gear as needed
-    - Uses special attacks and defensive abilities
-    - Handles advanced tactics like tanking, walking under, and vengeance
-
-4. **Overlay:**  
-   Displays real-time information such as:
-    - Current action (e.g., "Attacking", "Switching Gear", "Using Spec")
-    - Active prayers and special attack status
-    - Combat stats and timers
-
-5. **Failsafes:**  
-   Pauses or stops if requirements are not met, or if unexpected events occur.
+Hotkeys only work while you are logged in and Caps Lock is on. With Caps Lock off, the keys type normally.
 
 ---
 
-## Configuration
+## Not Yet Active
 
-The plugin provides a configuration panel (`BradleyCombatConfig`) where you can:
+The potion, food and Clear Target hotkeys in the config are not used yet.
 
-- Select combat style (melee, range, mage)
-- Choose prayer and special attack strategies
-- Enable or disable the overlay
-- Adjust advanced options (delays, anti-patterns, etc.)
+---
+
+## Troubleshooting
+
+- **Nothing happens when I press a hotkey:** check that Caps Lock is on, that the key is set in the config, and that you have a target set with **Set Target**.
+- **Gear does not swap:** the Gear IDs fields only accept item IDs, not item names.
+- **The target is not attacked:** make sure **Attack Target** is enabled for that hotkey and the target is still nearby.
+- **Offensive prayers do not turn on:** enable **Prayers > Enable Offensive Spells** (it controls offensive prayers despite its name).
+- **"That hotkey could not finish" in chat:** the action stopped part way, for example because the target despawned. Set your target again and retry.
 
 ---
 
 ## Requirements
 
 - Microbot RuneLite client
-- Appropriate combat gear and supplies in your inventory/bank
-- Sufficient stats for selected combat styles and prayers
-
----
-
-## Usage
-
-1. **Enable the Plugin:**  
-   Open the Microbot sidebar, find the Bradley Combat Plugin, and enable it.
-
-2. **Configure Settings:**  
-   Select your desired combat style and adjust settings as needed.
-
-3. **Start the Plugin:**  
-   Click "Start" to begin automated combat.
-
-4. **Monitor Progress:**  
-   Watch the overlay for real-time updates on combat status and actions.
-
-5. **Stop at Any Time:**  
-   Click "Stop" to halt the automation.
-
----
-
-## Limitations
-
-- Only supports combat actions and tactics defined in the script logic.
-- Requires the player to have the necessary gear, stats, and supplies.
-- May not handle all random events or interruptions (e.g., player death, aggressive NPCs outside the script's logic).
-
----
-
-## Source Files
-
-- `BradleyCombatPlugin.java` – Main plugin class, manages lifecycle and integration.
-- `BradleyCombatScript.java` – Core automation logic for combat.
-- `BradleyCombatConfig.java` – User configuration options.
-- `BradleyCombatOverlay.java` – In-game overlay display.
-
-### Actions (`actions/`)
-- Modular combat actions (Attack, Equip, Mage, Melee, Range, Spec, Tank, Vengeance, etc.)
-
-### Handlers (`handlers/`)
-- Menu, post-action, relay, and tanking logic.
-
-### Enums (`enums/`)
-- `PrayerStyle.java` – Supported prayer styles.
-- `SpecType.java` – Special attack types.
-
-### Interfaces (`interfaces/`)
-- `CombatAction.java` – Action interface.
-- `Relay.java` – Relay interface for event handling.
-
----
-
-**Automate your combat and maximize your efficiency with the Bradley Combat Plugin!**
+- The gear, runes and stats needed for your configured switches
