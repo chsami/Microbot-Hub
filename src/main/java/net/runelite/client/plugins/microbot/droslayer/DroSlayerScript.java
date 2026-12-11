@@ -1721,7 +1721,9 @@ public class DroSlayerScript extends Script {
                         (Runnable) () -> Rs2Bank.closeBank());
                 return;
             }
-            if (Rs2Player.getWorldLocation().distanceTo(FEROX_POOL) > 6) {
+            WorldPoint location = Rs2Player.getWorldLocation();
+            if (location == null) return;
+            if (location.distanceTo(FEROX_POOL) > 6) {
                 DroSlayerRuntime.walkFull(config, FEROX_POOL, 1);
                 return;
             }
@@ -6725,6 +6727,8 @@ public class DroSlayerScript extends Script {
      * @return The superior NPC if found, null otherwise
      */
     private Rs2NpcModel findNearbySuperior() {
+        WorldPoint playerLocation = Rs2Player.getWorldLocation();
+        if (playerLocation == null) return null;
         return Microbot.getRs2NpcCache().query()
                 .where(npc -> !npc.isDead() && npc.getHealthRatio() != 0)
                 .where(npc -> npc.getName() != null)
@@ -6739,7 +6743,7 @@ public class DroSlayerScript extends Script {
                 .toListOnClientThread()
                 .stream()
                 .min(Comparator.comparingInt(npc ->
-                        Rs2Player.getWorldLocation().distanceTo(npc.getWorldLocation())))
+                        playerLocation.distanceTo(npc.getWorldLocation())))
                 .orElse(null);
     }
 

@@ -102,12 +102,26 @@ public class DroSlayerForeignSuperiorTest {
                     ? Collections.singletonList(unclaimed) : Collections.emptyList());
             return query;
         });
-        try (MockedStatic<Microbot> dro = mockStatic(Microbot.class)) {
+        try (MockedStatic<Microbot> dro = mockStatic(Microbot.class);
+             MockedStatic<Rs2Player> player = mockStatic(Rs2Player.class)) {
             dro.when(Microbot::getClient).thenReturn(client);
             dro.when(Microbot::getRs2NpcCache).thenReturn(cache);
+            player.when(Rs2Player::getWorldLocation).thenReturn(new WorldPoint(3200, 3200, 0));
             DroSlayerScript script = new DroSlayerScript();
             script.onForeignSuperiorMessage();
             assertSame(unclaimed, findNearbySuperior(script));
+        }
+    }
+
+    @Test
+    public void missingPlayerLocationFindsNoSuperior() throws Exception {
+        Rs2NpcCache cache = mock(Rs2NpcCache.class);
+        try (MockedStatic<Microbot> dro = mockStatic(Microbot.class);
+             MockedStatic<Rs2Player> player = mockStatic(Rs2Player.class)) {
+            dro.when(Microbot::getRs2NpcCache).thenReturn(cache);
+            player.when(Rs2Player::getWorldLocation).thenReturn(null);
+            assertDoesNotThrow(() -> assertNull(findNearbySuperior(new DroSlayerScript())));
+            verify(cache, never()).query();
         }
     }
 }
