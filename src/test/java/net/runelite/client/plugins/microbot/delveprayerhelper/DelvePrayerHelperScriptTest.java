@@ -42,6 +42,91 @@ class DelvePrayerHelperScriptTest {
         return boss;
     }
 
+    private static Projectile projectile(DelvePrayerHelperProjectile style, int endCycle) {
+        Projectile projectile = mock(Projectile.class);
+        when(projectile.getId()).thenReturn(style.getProjectileID());
+        when(projectile.getEndCycle()).thenReturn(endCycle);
+        return projectile;
+    }
+
+    @Test
+    void switchesToSecondPrayerOnTheTickBeforeTheFirstImpact() {
+        DelvePrayerHelperConfig config = mock(DelvePrayerHelperConfig.class);
+        Rs2NpcCache cache = cacheWith(aliveBoss());
+
+        try (MockedStatic<Microbot> microbot = mockStatic(Microbot.class);
+             MockedStatic<Rs2Prayer> prayer = mockStatic(Rs2Prayer.class)) {
+            microbot.when(Microbot::getRs2NpcCache).thenReturn(cache);
+
+            DelvePrayerHelperScript script = new DelvePrayerHelperScript(null, config);
+            script.onGameTick(100, 1000);
+            script.track(projectile(DelvePrayerHelperProjectile.RANGE, 1070));
+            script.track(projectile(DelvePrayerHelperProjectile.MAGE, 1100));
+
+            script.handleProjectiles();
+            prayer.verify(() -> Rs2Prayer.toggle(Rs2PrayerEnum.PROTECT_RANGE, true));
+            prayer.verify(() -> Rs2Prayer.toggle(eq(Rs2PrayerEnum.PROTECT_MAGIC), anyBoolean()), never());
+
+            script.onGameTick(101, 1030);
+            script.handleProjectiles();
+            prayer.verify(() -> Rs2Prayer.toggle(Rs2PrayerEnum.PROTECT_MAGIC, true));
+            assertEquals("Protect from Magic", script.getState().getDisplayName());
+        }
+    }
+
+    @Test
+    void switchesTwoTicksBeforeImpactWhenTheNextTickStartsLate() {
+        DelvePrayerHelperConfig config = mock(DelvePrayerHelperConfig.class);
+        Rs2NpcCache cache = cacheWith(aliveBoss());
+
+        try (MockedStatic<Microbot> microbot = mockStatic(Microbot.class);
+             MockedStatic<Rs2Prayer> prayer = mockStatic(Rs2Prayer.class)) {
+            microbot.when(Microbot::getRs2NpcCache).thenReturn(cache);
+
+            DelvePrayerHelperScript script = new DelvePrayerHelperScript(null, config);
+            script.onGameTick(100, 1000);
+            script.track(projectile(DelvePrayerHelperProjectile.MAGE, 1091));
+
+            script.handleProjectiles();
+            prayer.verify(() -> Rs2Prayer.toggle(eq(Rs2PrayerEnum.PROTECT_MAGIC), anyBoolean()), never());
+
+            script.onGameTick(101, 1032);
+            script.handleProjectiles();
+            prayer.verify(() -> Rs2Prayer.toggle(Rs2PrayerEnum.PROTECT_MAGIC, true));
+            assertEquals("Protect from Magic", script.getState().getDisplayName());
+        }
+    }
+
+    @Test
+    void ignoresProjectileFirstSeenOneTickBeforeImpact() {
+        DelvePrayerHelperConfig config = mock(DelvePrayerHelperConfig.class);
+        Rs2NpcCache cache = cacheWith(aliveBoss());
+
+        try (MockedStatic<Microbot> microbot = mockStatic(Microbot.class);
+             MockedStatic<Rs2Prayer> prayer = mockStatic(Rs2Prayer.class)) {
+            microbot.when(Microbot::getRs2NpcCache).thenReturn(cache);
+
+            DelvePrayerHelperScript script = new DelvePrayerHelperScript(null, config);
+            script.onGameTick(100, 1000);
+            script.track(projectile(DelvePrayerHelperProjectile.MAGE, 1045));
+
+            script.handleProjectiles();
+            prayer.verify(() -> Rs2Prayer.toggle(eq(Rs2PrayerEnum.PROTECT_MAGIC), anyBoolean()), never());
+            assertEquals("Off", script.getState().getDisplayName());
+        }
+    }
+
+    @Test
+    void tracksProjectilesThatLandOnTheSameCycle() {
+        DelvePrayerHelperScript script = new DelvePrayerHelperScript(null, mock(DelvePrayerHelperConfig.class));
+
+        script.onGameTick(100, 1000);
+        script.track(projectile(DelvePrayerHelperProjectile.RANGE, 1060));
+        script.track(projectile(DelvePrayerHelperProjectile.MAGE, 1060));
+
+        assertEquals(2, script.incomingProjectiles.size());
+    }
+
     @Test
     void keepsProtectionPrayerUpWhileBossIsAliveAndNoTrackedProjectileIsIncoming() {
         DelvePrayerHelperConfig config = mock(DelvePrayerHelperConfig.class);
