@@ -6727,6 +6727,8 @@ public class DroSlayerScript extends Script {
      * @return The superior NPC if found, null otherwise
      */
     private Rs2NpcModel findNearbySuperior() {
+        WorldPoint playerLocation = Rs2Player.getWorldLocation();
+        if (playerLocation == null) return null;
         return Microbot.getRs2NpcCache().query()
                 .where(npc -> !npc.isDead() && npc.getHealthRatio() != 0)
                 .where(npc -> npc.getName() != null)
@@ -6741,7 +6743,7 @@ public class DroSlayerScript extends Script {
                 .toListOnClientThread()
                 .stream()
                 .min(Comparator.comparingInt(npc ->
-                        Rs2Player.getWorldLocation().distanceTo(npc.getWorldLocation())))
+                        playerLocation.distanceTo(npc.getWorldLocation())))
                 .orElse(null);
     }
 

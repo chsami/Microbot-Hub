@@ -102,6 +102,35 @@ public class DroSlayerWildernessRecoveryTest {
             verify(pool).click("Drink");
         }
     }
+
+    @Test public void missingPlayerLocationDuringRefreshSkipsTheTick() throws Exception {
+        try (Fixture f = new Fixture()) {
+            f.player.when(Rs2Player::getWorldLocation).thenReturn(null);
+            f.player.when(() -> Rs2Player.getBoostedSkillLevel(Skill.PRAYER)).thenReturn(1);
+            var refresh = DroSlayerWildernessRecovery.class.getDeclaredMethod("refreshPrayer", DroSlayerConfig.class);
+            refresh.setAccessible(true);
+            assertDoesNotThrow(() -> refresh.invoke(f.recovery, f.config));
+            f.runtime.verify(() -> DroSlayerRuntime.walkFull(any(), any(), anyInt()), never());
+            f.dro.verify(Microbot::getRs2TileObjectCache, never());
+        }
+    }
+
+    @Test public void missingPlayerLocationNearGraveSkipsTheTick() throws Exception {
+        try (Fixture f = new Fixture()) {
+            var grave = mock(net.runelite.client.plugins.microbot.api.npc.models.Rs2NpcModel.class);
+            when(grave.getWorldLocation()).thenReturn(f.deathPoint);
+            f.death.when(Rs2Death::hasGrave).thenReturn(true);
+            f.death.when(Rs2Death::getGrave).thenReturn(grave);
+            f.player.when(Rs2Player::getWorldLocation).thenReturn(null);
+            var collect = DroSlayerWildernessRecovery.class.getDeclaredMethod("collectGrave", DroSlayerConfig.class);
+            collect.setAccessible(true);
+            assertDoesNotThrow(() -> collect.invoke(f.recovery, f.config));
+            f.runtime.verify(() -> DroSlayerRuntime.walkFull(any(), any(), anyInt()), never());
+            f.runtime.verify(DroSlayerRuntime::cancelWalk, never());
+            f.death.verify(Rs2Death::isGraveOpen, never());
+        }
+    }
+
     @Test public void lumbridgeRespawnUsesLiveStateDespiteStaleWildernessCache() throws Exception {
         try (Fixture f = new Fixture()) {
             f.recovery.begin(f.deathPoint, f.deathPoint, 420, false);
