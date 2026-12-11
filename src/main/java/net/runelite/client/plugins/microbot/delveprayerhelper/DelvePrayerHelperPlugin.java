@@ -79,12 +79,12 @@ public class DelvePrayerHelperPlugin extends Plugin {
             return;
         }
 
-        delvePrayerHelperScript.incomingProjectiles.add(projectile);
+        delvePrayerHelperScript.track(projectile);
     }
 
     @Subscribe
     public void onGameTick(GameTick e)
     {
-        delvePrayerHelperScript.onGameTick(client.getGameCycle());
+        delvePrayerHelperScript.onGameTick(client.getTickCount(), client.getGameCycle());
     }
 }
