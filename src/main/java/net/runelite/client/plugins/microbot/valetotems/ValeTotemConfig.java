@@ -139,24 +139,34 @@ public interface ValeTotemConfig extends Config {
             return requiredLevel;
         }
 
+        public int getRequiredLevel(BowType bowType) {
+            return requiredLevel + bowType.getExtraLevel();
+        }
+
         @Override
         public String toString() {
-            return displayName + " (" + requiredLevel + " Fletching)";
+            return displayName + " (Fletching " + getRequiredLevel(BowType.SHORTBOW) + " short / " + getRequiredLevel(BowType.LONGBOW) + " long)";
         }
     }
 
     enum BowType {
-        SHORTBOW("Shortbow"),
-        LONGBOW("Longbow");
+        SHORTBOW("Shortbow", 0),
+        LONGBOW("Longbow", 5);
 
         private final String displayName;
+        private final int extraLevel;
 
-        BowType(String displayName) {
+        BowType(String displayName, int extraLevel) {
             this.displayName = displayName;
+            this.extraLevel = extraLevel;
         }
 
         public String getDisplayName() {
             return displayName;
+        }
+
+        public int getExtraLevel() {
+            return extraLevel;
         }
 
         @Override

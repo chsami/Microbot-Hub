@@ -1,5 +1,6 @@
 package net.runelite.client.plugins.microbot.valetotems;
 
+import net.runelite.api.Skill;
 import net.runelite.client.plugins.microbot.Microbot;
 import net.runelite.client.plugins.microbot.Script;
 import net.runelite.client.plugins.microbot.valetotems.enums.GameObjectId;
@@ -24,9 +25,11 @@ public class ValeTotemScript extends Script {
     private GameSession gameSession;
     private boolean isRunning = false;
     private long lastStateLogTime = 0;
+    private boolean fletchingLevelChecked = false;
 
     public boolean run(ValeTotemConfig config) {
         this.config = config;
+        fletchingLevelChecked = false;
         Microbot.enableAutoRunOn = false;
         
         // Initialize configuration for all handlers and utilities
@@ -49,7 +52,9 @@ public class ValeTotemScript extends Script {
                 if (!super.run()) return;
                 if (!isRunning) return;
                 if (CoordinateUtils.getPlayerLocation() == null) return;
-                
+                if (!fletchingLevelChecked
+                        && !checkFletchingLevel(Rs2Player.getRealSkillLevel(Skill.FLETCHING), config.logType(), config.bowType())) return;
+
                 // Main bot logic
                 executeMainLoop();
 
@@ -67,6 +72,49 @@ public class ValeTotemScript extends Script {
             }
         }, 0, 100, TimeUnit.MILLISECONDS);
         return true;
+    }
+
+    boolean checkFletchingLevel(int fletchingLevel, ValeTotemConfig.LogType logType, ValeTotemConfig.BowType bowType) {
+        if (fletchingLevel <= 0) {
+            return false;
+        }
+        String reason = fletchingLevelStopReason(fletchingLevel, logType, bowType);
+        if (reason != null) {
+            stopWithReason(reason);
+            return false;
+        }
+        fletchingLevelChecked = true;
+        return true;
+    }
+
+    static String fletchingLevelStopReason(int fletchingLevel, ValeTotemConfig.LogType logType, ValeTotemConfig.BowType bowType) {
+        int required = logType.getRequiredLevel(bowType);
+        if (fletchingLevel >= required) {
+            return null;
+        }
+        String bow = logType.getDisplayName().replace(" Logs", "") + " " + bowType.getDisplayName().toLowerCase();
+        boolean shortbowFits = bowType != ValeTotemConfig.BowType.SHORTBOW
+                && fletchingLevel >= logType.getRequiredLevel(ValeTotemConfig.BowType.SHORTBOW);
+        boolean lowerLogExists = logType.ordinal() > 0
+                && fletchingLevel >= ValeTotemConfig.LogType.values()[0].getRequiredLevel(ValeTotemConfig.BowType.SHORTBOW);
+        String fix;
+        if (shortbowFits && lowerLogExists) {
+            fix = "Set Bow Type to Shortbow or pick a lower Log Type";
+        } else if (shortbowFits) {
+            fix = "Set Bow Type to Shortbow";
+        } else if (lowerLogExists) {
+            fix = "Pick a lower Log Type";
+        } else {
+            fix = "Train Fletching to " + required;
+        }
+        return "Vale Totems stopped: " + bow + "s need Fletching " + required + ", you have " + fletchingLevel + ". "
+                + fix + ", then start again.";
+    }
+
+    void stopWithReason(String reason) {
+        Microbot.log(reason);
+        Microbot.showMessage(reason);
+        shutdown();
     }
 
     /**
