@@ -11,6 +11,7 @@ import java.util.HashSet;
 import java.util.Map;
 import java.util.Set;
 import net.runelite.api.gameval.ItemID;
+import net.runelite.client.plugins.microbot.herbsweep.data.Grindable;
 import net.runelite.client.plugins.microbot.herbsweep.data.Herb;
 import net.runelite.client.plugins.microbot.herbsweep.data.Potion;
 import net.runelite.client.plugins.microbot.herbsweep.data.SweepItems;
@@ -213,9 +214,20 @@ class HerbSweepPlannerTest
 	}
 
 	@Test
+	void nothingIsGroundUnlessTicked()
+	{
+		SweepSettings s = SweepSettings.defaults();
+		assertTrue(s.grinds.isEmpty(), "grinding must be opt-in");
+		s.herbs.put(Herb.GUAM.name(), new SweepSettings.HerbChoice(true, SweepSettings.CLEAN_ONLY));
+		Bank bank = new Bank().with(ItemID.UNICORN_HORN, 40).with(SweepItems.PESTLE_AND_MORTAR, 1).with(ItemID.UNIDENTIFIED_GUAM, 40);
+		assertEquals(Job.Kind.CLEAN, Planner.next(s, caps(99), bank).job.kind, "untouched horns: straight to the herbs");
+	}
+
+	@Test
 	void grindsFirstWithAPestle()
 	{
 		SweepSettings s = SweepSettings.defaults();
+		s.grinds.add(Grindable.UNICORN_HORN.name());
 		s.herbs.put(Herb.GUAM.name(), new SweepSettings.HerbChoice(true, SweepSettings.CLEAN_ONLY));
 		Bank bank = new Bank().with(ItemID.UNICORN_HORN, 40).with(ItemID.UNIDENTIFIED_GUAM, 40);
 		assertEquals(Job.Kind.CLEAN, Planner.next(s, caps(99), bank).job.kind, "no pestle: grinding skipped");

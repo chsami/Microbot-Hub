@@ -32,7 +32,7 @@ import org.slf4j.LoggerFactory;
 )
 public class HerbSweepPlugin extends Plugin
 {
-	static final String version = "1.1.1";
+	static final String version = "1.1.2";
 
 	private static final Logger log = LoggerFactory.getLogger(HerbSweepPlugin.class);
 

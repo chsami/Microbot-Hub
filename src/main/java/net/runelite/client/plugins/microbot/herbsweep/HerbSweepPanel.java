@@ -412,8 +412,8 @@ public class HerbSweepPanel extends PluginPanel
 	private JComponent buildGrindTab()
 	{
 		JPanel list = column();
-		list.add(hint("Ground first, before any herb, with a pestle and mortar from the bank. "
-			+ "Pricey ones (lava scales, superior bones, crystal shards) start off."));
+		list.add(hint("Nothing is ground unless you tick it. Ticked ones are ground first, before any herb, "
+			+ "with a pestle and mortar from the bank."));
 		list.add(Box.createVerticalStrut(6));
 		for (Grindable g : Grindable.values())
 		{

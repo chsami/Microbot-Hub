@@ -9,7 +9,7 @@ Sweeps your bank through Herblore in one go. It grinds secondaries, cleans herbs
 3. In the panel:
    - **Herbs**: tick each herb you want and pick what to make from its dropdown: *Clean only*, *Unfinished only*, or any potion that herb makes. The cards show bank counts (Grimy · Clean · Unf · 2nd) after the first bank visit.
    - **Upgrades**: tick the potion-from-potion steps you want. They run after the herbs, top to bottom.
-   - **Grind**: tick the secondaries to grind first. Needs a pestle and mortar in the bank.
+   - **Grind**: tick the secondaries to grind first; all off by default, so nothing is ground unless you tick it. Needs a pestle and mortar in the bank.
    - **Options**: Degrime, prescription goggles, brewing amulet, reagent pouch, herb order, log out when done.
 4. Press **Start sweep**. Your setup is saved to your profile.
 
@@ -36,7 +36,7 @@ Sweeps your bank through Herblore in one go. It grinds secondaries, cleans herbs
 
 **Upgrades:** stamina, extended stamina, super antifire, extended antifire, extended super antifire, anti-venom, anti-venom+, extended anti-venom+, super combat, and every divine potion. Per-dose upgrades accept any dose. Super antifire, anti-venom+ and super combat need 4-dose bases, as the game requires.
 
-**Grinding:** unicorn horn, chocolate bar, desert goat horn, kebbit teeth, blue dragon scale, empty bird nest, lava scale, superior dragon bones, crystal shard. Only **empty** bird nests are crushed. Nests holding seeds, rings or eggs are never withdrawn, because bank lookups match the exact item, not the shared "Bird nest" name.
+**Grinding** (all off by default; only what you tick): unicorn horn, chocolate bar, desert goat horn, kebbit teeth, blue dragon scale, empty bird nest, lava scale, superior dragon bones, crystal shard. Only **empty** bird nests are crushed. Nests holding seeds, rings or eggs are never withdrawn, because bank lookups match the exact item, not the shared "Bird nest" name.
 
 ## Options
 
@@ -61,6 +61,8 @@ Sweeps your bank through Herblore in one go. It grinds secondaries, cleans herbs
 - Set the amulet of chemistry to keep brewing when it crumbles. If it's set to stop, the plugin just clicks again, which wastes a second.
 - Not covered: sanfew serum (multi-step), Guthix rest, serum 207, weapon poison+/++, barbarian mixes, Mastering Mixology pastes.
 - If a step makes no progress twice in a row (for example a level requirement the wiki has wrong), it is skipped for the rest of the sweep and listed in the panel.
+
+- **Full bank:** each bank trip starts by depositing what the bag holds. If a deposit doesn't go through three times in a row (the bank is full, or has no slot for an item it doesn't already hold), the sweep stops. The panel names the items that wouldn't go in. Free some bank space and press Start.
 
 ## Debugging
 

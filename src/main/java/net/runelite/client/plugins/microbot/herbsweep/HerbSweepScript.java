@@ -5,6 +5,7 @@ import java.util.ArrayList;
 import java.util.Collections;
 import java.util.HashMap;
 import java.util.HashSet;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -62,6 +63,8 @@ public class HerbSweepScript extends StateMachineScript<HerbSweepScript.State>
 	/** No input consumed for this long while making = the make-all stopped (level-up, interrupt). */
 	private static final int STALL_MS = 3_600;
 	private static final int BANK_OPEN_ATTEMPTS = 3;
+	/** Deposits in a row that didn't land before the sweep stops (bank full). */
+	private static final int DEPOSIT_ATTEMPTS = 3;
 
 	private final SweepStatus status;
 
@@ -69,6 +72,7 @@ public class HerbSweepScript extends StateMachineScript<HerbSweepScript.State>
 	private volatile SweepSettings pendingSettings;
 	private volatile boolean startRequested;
 	private volatile boolean stopRequested;
+	private volatile String stopReason = "Stopped.";
 
 	// Script-thread state.
 	private SweepSettings settings = SweepSettings.defaults();
@@ -79,6 +83,7 @@ public class HerbSweepScript extends StateMachineScript<HerbSweepScript.State>
 	private boolean processDone;
 	private boolean sweepFinished;
 	private int bankOpenFailures;
+	private int depositFailures;
 	private int processStalls;
 	private int degrimeFailures;
 	private boolean degrimeBroken;
@@ -141,6 +146,13 @@ public class HerbSweepScript extends StateMachineScript<HerbSweepScript.State>
 
 	public void requestStop()
 	{
+		requestStop("Stopped.");
+	}
+
+	/** Stop with a reason the panel keeps showing (not overwritten by a plain "Stopped."). */
+	private void requestStop(String reason)
+	{
+		stopReason = reason;
 		startRequested = false;
 		State now = getCurrentState();
 		if (now == null || now == State.IDLE)
@@ -148,7 +160,7 @@ public class HerbSweepScript extends StateMachineScript<HerbSweepScript.State>
 			// Nothing to transition out of (e.g. Start pressed while logged out).
 			stopRequested = false;
 			status.running = false;
-			status.message = "Stopped.";
+			status.message = reason;
 			return;
 		}
 		stopRequested = true;
@@ -199,7 +211,8 @@ public class HerbSweepScript extends StateMachineScript<HerbSweepScript.State>
 				stopRequested = false;
 				startRequested = false;
 				status.running = false;
-				status.message = "Stopped.";
+				status.message = stopReason;
+				stopReason = "Stopped.";
 				job = null;
 				break;
 			case BANK:
@@ -266,6 +279,7 @@ public class HerbSweepScript extends StateMachineScript<HerbSweepScript.State>
 		degrimeBroken = false;
 		degrimeFailures = 0;
 		bankOpenFailures = 0;
+		depositFailures = 0;
 		warned.clear();
 		loggedSkips.clear();
 		status.reset();
@@ -303,8 +317,7 @@ public class HerbSweepScript extends StateMachineScript<HerbSweepScript.State>
 				if (++bankOpenFailures >= BANK_OPEN_ATTEMPTS)
 				{
 					warnOnce("bank", "Couldn't open a bank " + BANK_OPEN_ATTEMPTS + " times. Stand next to a bank booth, chest or banker and press Start.");
-					status.message = "No bank in reach: stopped.";
-					requestStop();
+					requestStop("No bank in reach: stopped.");
 				}
 				return;
 			}
@@ -395,10 +408,14 @@ public class HerbSweepScript extends StateMachineScript<HerbSweepScript.State>
 			}
 		}
 		// The client refuses withdrawals while it still shows a full bag: let the deposit land.
-		if (deposited && fullBefore
-			&& !sleepUntil(() -> Rs2Inventory.all(i -> !keep.contains(i.getId())).isEmpty(), 2_400))
+		if (deposited && fullBefore)
 		{
-			return;
+			if (!sleepUntil(() -> Rs2Inventory.all(i -> !keep.contains(i.getId())).isEmpty(), 2_400))
+			{
+				depositFailed(keep);
+				return;
+			}
+			depositFailures = 0;
 		}
 
 		if (job.pouch)
@@ -723,9 +740,14 @@ public class HerbSweepScript extends StateMachineScript<HerbSweepScript.State>
 			if (Rs2Inventory.items(i -> !keep.contains(i.getId())).findAny().isPresent())
 			{
 				Rs2Bank.depositAllExcept(keep.toArray(new Integer[0]));
-				if (!sleepUntil(() -> Rs2Inventory.items(i -> !keep.contains(i.getId())).findAny().isEmpty(), 3_000))
+				if (sleepUntil(() -> Rs2Inventory.items(i -> !keep.contains(i.getId())).findAny().isEmpty(), 3_000))
+				{
+					depositFailures = 0;
+				}
+				else
 				{
 					trip.deposited = false;
+					depositFailed(keep);
 				}
 				return;
 			}
@@ -791,6 +813,27 @@ public class HerbSweepScript extends StateMachineScript<HerbSweepScript.State>
 			status.trips++;
 			bankReady = true;
 		}
+	}
+
+	/**
+	 * A deposit didn't land: the bank is full, or has no slot for an item it doesn't already hold.
+	 * Retrying would click Deposit-All forever, so after {@link #DEPOSIT_ATTEMPTS} in a row the
+	 * sweep stops and says which items wouldn't go in.
+	 */
+	private void depositFailed(Set<Integer> keep)
+	{
+		if (++depositFailures < DEPOSIT_ATTEMPTS)
+		{
+			return;
+		}
+		Set<String> stuck = new LinkedHashSet<>();
+		for (Rs2ItemModel item : Rs2Inventory.all(i -> !keep.contains(i.getId())))
+		{
+			stuck.add(item.getName());
+		}
+		warnOnce("bank-full", "Bank is full: couldn't deposit " + (stuck.isEmpty() ? "the inventory" : String.join(", ", stuck))
+			+ " after " + DEPOSIT_ATTEMPTS + " tries. Free some bank space, then press Start.");
+		requestStop("Bank full: stopped.");
 	}
 
 	/** Tools the trip-start deposit leaves in the bag; everything else goes back to the bank. */
@@ -1027,7 +1070,14 @@ public class HerbSweepScript extends StateMachineScript<HerbSweepScript.State>
 		if (Rs2Inventory.items(i -> !pouchOnly.contains(i.getId())).findAny().isPresent())
 		{
 			Rs2Bank.depositAllExcept(pouchOnly.toArray(new Integer[0]));
-			sleepUntil(() -> Rs2Inventory.items(i -> !pouchOnly.contains(i.getId())).findAny().isEmpty(), 3_000);
+			if (sleepUntil(() -> Rs2Inventory.items(i -> !pouchOnly.contains(i.getId())).findAny().isEmpty(), 3_000))
+			{
+				depositFailures = 0;
+			}
+			else
+			{
+				depositFailed(pouchOnly);
+			}
 			return;
 		}
 		int epoch = Rs2Bank.getBankLiveEpoch();
