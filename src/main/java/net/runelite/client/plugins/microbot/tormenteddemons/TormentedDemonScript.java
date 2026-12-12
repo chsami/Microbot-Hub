@@ -41,6 +41,12 @@ public class TormentedDemonScript extends Script {
     final TormentedDemonBombDodge bombDodge = new TormentedDemonBombDodge();
 
     private static final WorldPoint SAFE_LOCATION = new WorldPoint(3150, 3634, 0);
+    static final String SETUP_NAME = "tormented";
+    static final String TEMPLE_TELEPORT = "Guthixian temple teleport";
+    static final String MISSING_SETUP_STOP_REASON = "Tormented Demons stopped: Full Auto needs an Inventory Setup named \"tormented\". "
+            + "Create one with your gear, food, prayer potions, a Guthixian temple teleport and a ring of dueling, then start again.";
+    static final String MISSING_TELEPORT_STOP_REASON = "Tormented Demons stopped: no Guthixian temple teleport in your inventory after loading the \"tormented\" Inventory Setup. "
+            + "Add the teleport to the setup, keep some in your bank, then start again.";
 
     private enum State {BANKING, TRAVEL_TO_TORMENTED, FIGHTING}
 
@@ -146,8 +152,13 @@ public class TormentedDemonScript extends Script {
         }
     }
 
-    private void handleBanking(TormentedDemonConfig config) {
+    void handleBanking(TormentedDemonConfig config) {
         final int FEROX_POOL_ID = 39651;
+
+        if (!Rs2InventorySetup.isInventorySetup(SETUP_NAME)) {
+            stopWithReason(MISSING_SETUP_STOP_REASON);
+            return;
+        }
 
         switch (bankingStep) {
             case DRINK:
@@ -173,7 +184,7 @@ public class TormentedDemonScript extends Script {
 
             case BANK:
                 if (isRestocking) {
-                    Rs2InventorySetup inventorySetup = new Rs2InventorySetup("tormented", mainScheduledFuture);
+                    Rs2InventorySetup inventorySetup = new Rs2InventorySetup(SETUP_NAME, mainScheduledFuture);
                     inventorySetup.wearEquipment();
                 }
 
@@ -186,20 +197,34 @@ public class TormentedDemonScript extends Script {
 
             case LOAD_INVENTORY:
                 Microbot.status = "Loading inventory and equipment setup...";
-                Rs2InventorySetup inventorySetup = new Rs2InventorySetup("tormented", mainScheduledFuture);
+                Rs2InventorySetup inventorySetup = new Rs2InventorySetup(SETUP_NAME, mainScheduledFuture);
                 boolean equipmentLoaded = inventorySetup.loadEquipment();
                 boolean inventoryLoaded = inventorySetup.loadInventory();
 
                 if (equipmentLoaded && inventoryLoaded) {
-                    Rs2Bank.closeBank();
-                    bankingStep = BankingStep.DRINK;
-                    BOT_STATUS = State.TRAVEL_TO_TORMENTED;
-                    isRestocking = true;
+                    onSetupLoaded();
                 } else {
                     shutdown();
                 }
                 break;
         }
+    }
+
+    void onSetupLoaded() {
+        Rs2Bank.closeBank();
+        if (!Rs2Inventory.hasItem(TEMPLE_TELEPORT)) {
+            stopWithReason(MISSING_TELEPORT_STOP_REASON);
+            return;
+        }
+        bankingStep = BankingStep.DRINK;
+        BOT_STATUS = State.TRAVEL_TO_TORMENTED;
+        isRestocking = true;
+    }
+
+    void stopWithReason(String reason) {
+        Microbot.log(reason);
+        Microbot.showMessage(reason);
+        shutdown();
     }
 
     void handleFighting(TormentedDemonConfig config) {
