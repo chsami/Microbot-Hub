@@ -228,4 +228,44 @@ class MageTrainingArenaScriptTest {
     void nearbyPlayerIsNotFartherThanDistance() {
         assertFalse(MageTrainingArenaScript.isFartherThan(new WorldPoint(3360, 9640, 0), new WorldPoint(3363, 9640, 0), 10));
     }
+
+    @Test
+    void fullInventoryOfDragonstonesWithoutOrbsIsNotDeposited() {
+        assertFalse(MageTrainingArenaScript.shouldDepositOrbs(true, false, true));
+    }
+
+    @Test
+    void fullInventoryWithoutOrbsIsNotDeposited() {
+        assertFalse(MageTrainingArenaScript.shouldDepositOrbs(true, false, false));
+    }
+
+    @Test
+    void fullInventoryWithOrbsAndDragonstonesCastsBeforeDepositing() {
+        assertFalse(MageTrainingArenaScript.shouldDepositOrbs(true, true, true));
+    }
+
+    @Test
+    void fullInventoryWithOrbsIsDeposited() {
+        assertTrue(MageTrainingArenaScript.shouldDepositOrbs(true, true, false));
+    }
+
+    @Test
+    void inventoryWithFreeSlotsIsNotDeposited() {
+        assertFalse(MageTrainingArenaScript.shouldDepositOrbs(false, true, false));
+    }
+
+    @Test
+    void dragonstonesAreLootedWhileShapeSlotsRemainFree() {
+        assertTrue(MageTrainingArenaScript.shouldLootDragonstone(MageTrainingArenaScript.ENCHANT_SHAPE_SLOTS + 1));
+    }
+
+    @Test
+    void dragonstonesAreNotLootedIntoReservedShapeSlots() {
+        assertFalse(MageTrainingArenaScript.shouldLootDragonstone(MageTrainingArenaScript.ENCHANT_SHAPE_SLOTS));
+    }
+
+    @Test
+    void dragonstonesAreNotLootedIntoFullInventory() {
+        assertFalse(MageTrainingArenaScript.shouldLootDragonstone(0));
+    }
 }

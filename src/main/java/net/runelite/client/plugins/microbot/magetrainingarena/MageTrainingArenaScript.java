@@ -70,6 +70,7 @@ public class MageTrainingArenaScript extends Script {
     static final int TELEKINETIC_CANVAS_ATTEMPTS = 2;
     static final int TELEKINETIC_MAX_STUCK = 5;
     static final int TELEKINETIC_MAX_RESETS = 3;
+    static final int ENCHANT_SHAPE_SLOTS = 3;
 
     private MageTrainingArenaConfig config;
     private Rooms currentRoom;
@@ -344,7 +345,7 @@ public class MageTrainingArenaScript extends Script {
             return;
         }
 
-        if (Rs2Inventory.isFull()) {
+        if (shouldDepositOrbs(Rs2Inventory.isFull(), Rs2Inventory.contains(ItemID.MAGICTRAINING_ENCHAN_SHAPEORB), Rs2Inventory.contains(ItemID.MAGICTRAINING_DRAGONSTONE))) {
             if (!Rs2Walker.walkTo(new WorldPoint(3363, 9640, 0)))
                 return;
 
@@ -353,7 +354,8 @@ public class MageTrainingArenaScript extends Script {
             return;
         }
 
-        boolean successFullLoot = Microbot.getRs2TileItemCache().query().withId(ItemID.MAGICTRAINING_DRAGONSTONE).interact("Take") && Rs2Inventory.waitForInventoryChanges(5000);
+        boolean successFullLoot = shouldLootDragonstone(Rs2Inventory.emptySlotCount())
+                && Microbot.getRs2TileItemCache().query().withId(ItemID.MAGICTRAINING_DRAGONSTONE).interact("Take") && Rs2Inventory.waitForInventoryChanges(5000);
 
         if (successFullLoot && Rs2Inventory.emptySlotCount() > 0)
             return;
@@ -379,13 +381,16 @@ public class MageTrainingArenaScript extends Script {
             itemId = bonusShape.getItemId();
         if (Rs2Inventory.contains(ItemID.MAGICTRAINING_DRAGONSTONE) || Rs2Inventory.count(itemId) >= shapesToPick) {
             shapesToPick = Rs2Random.between(2, 4);
+            int countBefore = Rs2Inventory.count(itemId);
 
             Rs2Magic.cast(enchant);
             sleepUntil(() -> Rs2Tab.getCurrentTab() == InterfaceTab.INVENTORY);
             sleepGaussian(600, 150);
             Rs2Inventory.interact(itemId);
 
-            sleepUntil(() -> !Rs2Inventory.contains(itemId) || itemId != ItemID.MAGICTRAINING_DRAGONSTONE && bonusShape != getBonusShape(), 20000);
+            sleepUntil(() -> itemId == ItemID.MAGICTRAINING_DRAGONSTONE
+                    ? Rs2Inventory.count(itemId) < countBefore
+                    : !Rs2Inventory.contains(itemId) || bonusShape != getBonusShape(), 20000);
         } else if (object.click("Take-from")) {
             Rs2Inventory.waitForInventoryChanges(1000);
         } else if (isFartherThan(Rs2Player.getWorldLocation(), object.getWorldLocation(), 10)){
@@ -570,6 +575,14 @@ public class MageTrainingArenaScript extends Script {
 
     static boolean isFartherThan(WorldPoint location, WorldPoint target, int distance) {
         return location != null && location.distanceTo(target) > distance;
+    }
+
+    static boolean shouldDepositOrbs(boolean inventoryFull, boolean hasOrbs, boolean hasDragonstones) {
+        return inventoryFull && hasOrbs && !hasDragonstones;
+    }
+
+    static boolean shouldLootDragonstone(int emptySlots) {
+        return emptySlots > ENCHANT_SHAPE_SLOTS;
     }
 
     private void handleGraveyardRoom() {
