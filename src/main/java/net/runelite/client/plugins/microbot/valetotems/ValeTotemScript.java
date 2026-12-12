@@ -25,11 +25,13 @@ public class ValeTotemScript extends Script {
     private GameSession gameSession;
     private boolean isRunning = false;
     private long lastStateLogTime = 0;
-    private boolean fletchingLevelChecked = false;
+    private ValeTotemConfig.LogType checkedLogType;
+    private ValeTotemConfig.BowType checkedBowType;
 
     public boolean run(ValeTotemConfig config) {
         this.config = config;
-        fletchingLevelChecked = false;
+        checkedLogType = null;
+        checkedBowType = null;
         Microbot.enableAutoRunOn = false;
         
         // Initialize configuration for all handlers and utilities
@@ -52,8 +54,7 @@ public class ValeTotemScript extends Script {
                 if (!super.run()) return;
                 if (!isRunning) return;
                 if (CoordinateUtils.getPlayerLocation() == null) return;
-                if (!fletchingLevelChecked
-                        && !checkFletchingLevel(Rs2Player.getRealSkillLevel(Skill.FLETCHING), config.logType(), config.bowType())) return;
+                if (!fletchingLevelFits(config.logType(), config.bowType())) return;
 
                 // Main bot logic
                 executeMainLoop();
@@ -74,6 +75,17 @@ public class ValeTotemScript extends Script {
         return true;
     }
 
+    boolean fletchingLevelFits(ValeTotemConfig.LogType logType, ValeTotemConfig.BowType bowType) {
+        if (logType == checkedLogType && bowType == checkedBowType) {
+            return true;
+        }
+        return checkFletchingLevel(fletchingLevel(), logType, bowType);
+    }
+
+    int fletchingLevel() {
+        return Rs2Player.getRealSkillLevel(Skill.FLETCHING);
+    }
+
     boolean checkFletchingLevel(int fletchingLevel, ValeTotemConfig.LogType logType, ValeTotemConfig.BowType bowType) {
         if (fletchingLevel <= 0) {
             return false;
@@ -83,7 +95,8 @@ public class ValeTotemScript extends Script {
             stopWithReason(reason);
             return false;
         }
-        fletchingLevelChecked = true;
+        checkedLogType = logType;
+        checkedBowType = bowType;
         return true;
     }
 
@@ -95,20 +108,36 @@ public class ValeTotemScript extends Script {
         String bow = logType.getDisplayName().replace(" Logs", "") + " " + bowType.getDisplayName().toLowerCase();
         boolean shortbowFits = bowType != ValeTotemConfig.BowType.SHORTBOW
                 && fletchingLevel >= logType.getRequiredLevel(ValeTotemConfig.BowType.SHORTBOW);
-        boolean lowerLogExists = logType.ordinal() > 0
-                && fletchingLevel >= ValeTotemConfig.LogType.values()[0].getRequiredLevel(ValeTotemConfig.BowType.SHORTBOW);
+        ValeTotemConfig.LogType lowerLog = highestLogFor(fletchingLevel, bowType);
+        ValeTotemConfig.LogType lowerShortbowLog = highestLogFor(fletchingLevel, ValeTotemConfig.BowType.SHORTBOW);
         String fix;
-        if (shortbowFits && lowerLogExists) {
-            fix = "Set Bow Type to Shortbow or pick a lower Log Type";
+        if (shortbowFits && lowerLog != null) {
+            fix = "Set Bow Type to Shortbow or pick " + logChoice(lowerLog) + " as Log Type";
         } else if (shortbowFits) {
             fix = "Set Bow Type to Shortbow";
-        } else if (lowerLogExists) {
-            fix = "Pick a lower Log Type";
+        } else if (lowerLog != null) {
+            fix = "Pick " + logChoice(lowerLog) + " as Log Type";
+        } else if (lowerShortbowLog != null) {
+            fix = "Set Bow Type to Shortbow and pick " + logChoice(lowerShortbowLog) + " as Log Type";
         } else {
             fix = "Train Fletching to " + required;
         }
         return "Vale Totems stopped: " + bow + "s need Fletching " + required + ", you have " + fletchingLevel + ". "
                 + fix + ", then start again.";
+    }
+
+    private static ValeTotemConfig.LogType highestLogFor(int fletchingLevel, ValeTotemConfig.BowType bowType) {
+        ValeTotemConfig.LogType highest = null;
+        for (ValeTotemConfig.LogType log : ValeTotemConfig.LogType.values()) {
+            if (fletchingLevel >= log.getRequiredLevel(bowType)) {
+                highest = log;
+            }
+        }
+        return highest;
+    }
+
+    private static String logChoice(ValeTotemConfig.LogType logType) {
+        return logType.ordinal() > 0 ? logType.getDisplayName() + " or lower" : logType.getDisplayName();
     }
 
     void stopWithReason(String reason) {

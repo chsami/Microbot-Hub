@@ -10,6 +10,7 @@ import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.Mockito.doNothing;
+import static org.mockito.Mockito.doReturn;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.spy;
 import static org.mockito.Mockito.verify;
@@ -33,18 +34,19 @@ class ValeTotemFletchingLevelTest {
     }
 
     @Test
-    void logTypeLabelShowsBothBowLevels() {
-        assertEquals("Willow Logs (Fletching 35 short / 40 long)", LogType.WILLOW.toString());
+    void logTypeLabelShowsBothBowLevelsShort() {
+        assertEquals("Willow Logs (35/40)", LogType.WILLOW.toString());
+        assertEquals("Magic Logs (80/85)", LogType.MAGIC.toString());
     }
 
     @Test
-    void willowLongbowBelowFortyStopsWithReasonNamingShortbow() {
+    void willowLongbowBelowFortyStopsWithReasonNamingShortbowAndLog() {
         ValeTotemScript script = stoppableScript();
 
         assertFalse(script.checkFletchingLevel(37, LogType.WILLOW, BowType.LONGBOW));
 
         verify(script).stopWithReason("Vale Totems stopped: Willow longbows need Fletching 40, you have 37. "
-                + "Set Bow Type to Shortbow or pick a lower Log Type, then start again.");
+                + "Set Bow Type to Shortbow or pick Oak Logs as Log Type, then start again.");
     }
 
     @Test
@@ -67,12 +69,29 @@ class ValeTotemFletchingLevelTest {
     }
 
     @Test
-    void reasonSuggestsOnlyWhatFits() {
+    void changingBowTypeWhileRunningChecksAgain() {
+        ValeTotemScript script = stoppableScript();
+        doReturn(37).when(script).fletchingLevel();
+
+        assertTrue(script.fletchingLevelFits(LogType.WILLOW, BowType.SHORTBOW));
+        assertTrue(script.fletchingLevelFits(LogType.WILLOW, BowType.SHORTBOW));
+        verify(script, never()).stopWithReason(anyString());
+
+        assertFalse(script.fletchingLevelFits(LogType.WILLOW, BowType.LONGBOW));
+        verify(script).stopWithReason(anyString());
+    }
+
+    @Test
+    void reasonNamesHighestLogThatFits() {
         assertNull(ValeTotemScript.fletchingLevelStopReason(85, LogType.MAGIC, BowType.LONGBOW));
+        assertTrue(ValeTotemScript.fletchingLevelStopReason(72, LogType.MAGIC, BowType.SHORTBOW)
+                .contains("Pick Yew Logs or lower as Log Type, then"));
         assertTrue(ValeTotemScript.fletchingLevelStopReason(45, LogType.MAPLE, BowType.SHORTBOW)
-                .contains("Pick a lower Log Type, then"));
+                .contains("Pick Willow Logs or lower as Log Type, then"));
         assertTrue(ValeTotemScript.fletchingLevelStopReason(22, LogType.OAK, BowType.LONGBOW)
                 .contains("Set Bow Type to Shortbow, then"));
+        assertTrue(ValeTotemScript.fletchingLevelStopReason(22, LogType.WILLOW, BowType.LONGBOW)
+                .contains("Set Bow Type to Shortbow and pick Oak Logs as Log Type, then"));
         assertTrue(ValeTotemScript.fletchingLevelStopReason(10, LogType.YEW, BowType.LONGBOW)
                 .contains("Train Fletching to 70, then"));
     }
