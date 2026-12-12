@@ -5,11 +5,13 @@ import net.runelite.api.coords.WorldPoint;
 import net.runelite.api.widgets.Widget;
 import net.runelite.client.plugins.microbot.Microbot;
 import net.runelite.client.plugins.microbot.Script;
+import net.runelite.client.plugins.microbot.api.npc.models.Rs2NpcModel;
 import net.runelite.client.plugins.microbot.api.tileobject.models.Rs2TileObjectModel;
 import net.runelite.client.plugins.microbot.util.inventory.Rs2Inventory;
 import net.runelite.client.plugins.microbot.util.keyboard.Rs2Keyboard;
 import net.runelite.client.plugins.microbot.util.player.Rs2Player;
 import net.runelite.client.plugins.microbot.util.tabs.Rs2Tab;
+import net.runelite.client.plugins.microbot.util.walker.Rs2Walker;
 import net.runelite.client.plugins.microbot.util.widget.Rs2Widget;
 
 import java.util.ArrayList;
@@ -155,8 +157,15 @@ public class GildedAltarScript extends Script {
             if (!Rs2Inventory.isItemSelected()) {
                 Rs2Inventory.use("bones");
             } else {
-                Microbot.getClientThread().invoke(() -> Microbot.getRs2NpcCache().query().withName("Phials").interact("Use"));
-                Rs2Player.waitForWalking();
+                Rs2NpcModel phials = Microbot.getRs2NpcCache().query().withName("Phials").nearestOnClientThread();
+                if (phials == null) {
+                    return;
+                }
+                if (phials.click("Use")) {
+                    sleepUntil(() -> Rs2Widget.isWidgetVisible(14352385));
+                } else {
+                    Rs2Walker.walkTo(phials.getWorldLocation(), 1);
+                }
             }
         } else if (Microbot.getClient().getWidget(14352385) != null) {
             Rs2Keyboard.keyPress('3');
