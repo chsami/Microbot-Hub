@@ -64,7 +64,8 @@ public final class GatherActivity extends WalkingActivity {
     private static final int MAX_BANK_VISITS = 8;
     private static final int MAX_COOK_FAILS = 3;
     private static final long SHARE_AFTER_MS = 20_000;
-    private static final int BUSY_GAP_MS = 1800;
+    private static final int BUSY_GAP_MIN_MS = 550;
+    private static final int BUSY_GAP_MAX_MS = 900;
     private static final int COOK_REACH = 6;
     private static final double FAVOURITE_CHANCE = 0.75;
     private static final Set<String> NET_ACTIONS = Set.of("net", "small net");
@@ -192,7 +193,7 @@ public final class GatherActivity extends WalkingActivity {
             side = n;
             return doSide(n, s);
         }
-        return gather(s, now);
+        return gather(s, now, !gone);
     }
 
     /** A rock gives one ore, so never take one another player is mining. */
@@ -289,7 +290,7 @@ public final class GatherActivity extends WalkingActivity {
         return now - reachedAt > UNMARKED_MS;
     }
 
-    private Outcome gather(AccountSnapshot s, long now) {
+    private Outcome gather(AccountSnapshot s, long now, boolean alreadyWaited) {
         if (Rs2Inventory.isItemSelected()) Rs2Inventory.deselect();
         if (spot == null) {
             List<Spot> usable = Spots.usable(task, s.getLevels().getOrDefault(skill, 1), skiller());
@@ -313,7 +314,7 @@ public final class GatherActivity extends WalkingActivity {
                     .within(spot.getCenter(), reach).nearestOnClientThread();
             if (npc != null) {
                 String op = Microbot.getClientThread().runOnClientThreadOptional(() -> netAction(npc)).orElse(null);
-                Global.sleep((int) pace.reactionMs(random));
+                if (!alreadyWaited) Global.sleep((int) pace.reactionMs(random));
                 return started(op != null && HumanClick.npc(npc, op), npc.getWorldLocation(), s);
             }
         } else {
@@ -324,7 +325,7 @@ public final class GatherActivity extends WalkingActivity {
                     .within(spot.getCenter(), reach).toListOnClientThread();
             Rs2TileObjectModel obj = gatherAction == Action.MINE ? pickRock(found, s.getLocation(), now, walkable) : nearest(found, s.getLocation());
             if (obj != null) {
-                Global.sleep((int) pace.reactionMs(random));
+                if (!alreadyWaited) Global.sleep((int) pace.reactionMs(random));
                 boolean clicked = HumanClick.object(obj, op);
                 if (clicked) {
                     clickedId = obj.getId();
@@ -405,7 +406,8 @@ public final class GatherActivity extends WalkingActivity {
     }
 
     private boolean busy() {
-        return Rs2Player.isAnimating(BUSY_GAP_MS) || Rs2Player.isMoving()
+        int gap = BUSY_GAP_MIN_MS + random.nextInt(BUSY_GAP_MAX_MS - BUSY_GAP_MIN_MS + 1);
+        return Rs2Player.isAnimating(gap) || Rs2Player.isMoving()
                 || (skill == Skill.FISHING && Rs2Player.isInteracting());
     }
 

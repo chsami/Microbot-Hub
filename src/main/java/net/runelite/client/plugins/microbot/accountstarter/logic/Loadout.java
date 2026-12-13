@@ -10,8 +10,8 @@ import net.runelite.client.plugins.microbot.accountstarter.model.ApTask;
 /** What must hold when the bank closes. Pure: built from the needs, the gear picks, the extras and what to keep. */
 @Value
 public class Loadout {
-    /** Never banked: the lamps, the voucher and the starter kit. */
-    public static final Set<Integer> NEVER_DEPOSIT = new HashSet<>(Set.of(ApTask.LAMP_ID, ApTask.QUEST_LAMP_ID, ApTask.VOUCHER_ID));
+    /** Never banked: the lamps and the starter kit. (Combat path voucher is banked until redeemed.) */
+    public static final Set<Integer> NEVER_DEPOSIT = new HashSet<>(Set.of(ApTask.LAMP_ID, ApTask.QUEST_LAMP_ID));
 
     static {
         NEVER_DEPOSIT.addAll(ApTask.STARTER_KIT_IDS);

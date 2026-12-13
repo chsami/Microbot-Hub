@@ -20,17 +20,17 @@ public final class ApPace {
 
     public static ApPace draw(long seed) {
         Random r = new Random(seed);
-        return new ApPace(250 + r.nextDouble() * 60, 6 + r.nextDouble() * 6, 0.10 + r.nextDouble() * 0.15);
+        return new ApPace(250 + r.nextDouble() * 60, 6 + r.nextDouble() * 6, 0.04 + r.nextDouble() * 0.04);
     }
 
     public ApPace forSession(Random r) {
-        return new ApPace(reactionMedian * (0.90 + r.nextDouble() * 0.25), msPerChar, 0.10 + r.nextDouble() * 0.15);
+        return new ApPace(reactionMedian * (0.90 + r.nextDouble() * 0.25), msPerChar, 0.04 + r.nextDouble() * 0.04);
     }
 
-    /** The wait before clicking the next tree, rock or spot: mostly a reaction, sometimes 2-20 s, short ones likelier. */
+    /** The wait before clicking the next tree, rock or spot: mostly a reaction, occasionally a brief 0.9-3.5 s pause. */
     public long reclickMs(Random r) {
         long ms = reactionMs(r);
-        return r.nextDouble() < awayChance ? ms + 2_000 + Math.round(18_000 * r.nextDouble() * r.nextDouble()) : ms;
+        return r.nextDouble() < awayChance ? ms + 900 + Math.round(2_600 * r.nextDouble() * r.nextDouble()) : ms;
     }
 
     public long reactionMs(Random r) {

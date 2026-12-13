@@ -66,6 +66,12 @@ class BankPlanTest {
     }
 
     @Test
+    void unknownBankSkipsNeedAlreadyCarriedInFull() {
+        AccountSnapshot s = AccountSnapshot.builder().inventory(Map.of(882, 100)).build();
+        assertTrue(diff(s, false, false, Set.of()).getFromBank().isEmpty());
+    }
+
+    @Test
     void withdrawalsAreSizedFromTheBankAndCapped() {
         AccountSnapshot s = snap().bank(Map.of(882, 10)).build();
         List<BankPlan.Withdrawal> w = diff(s, true, true, Set.of()).getWithdraw();
