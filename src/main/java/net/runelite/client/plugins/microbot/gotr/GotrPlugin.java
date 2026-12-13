@@ -41,7 +41,7 @@ import java.util.regex.Matcher;
 )
 @Slf4j
 public class GotrPlugin extends Plugin {
-    public static final String version = "1.5.17";
+    public static final String version = "1.5.18";
 
     @Inject
     private GotrConfig config;
@@ -159,6 +159,7 @@ public class GotrPlugin extends Plugin {
             GotrScript.nextGameStart = Optional.empty();
             GotrScript.portalClock.roundStarted(Instant.now());
             GotrScript.state = GotrState.ENTER_GAME;
+            gotrScript.optimizedEssenceLoop = false;
         } else if (msg.contains("The rift will become active in 30 seconds.")) {
             if (Microbot.isPluginEnabled(BreakHandlerPlugin.class)) {
                 BreakHandlerScript.setLockState(true);
@@ -176,6 +177,7 @@ public class GotrPlugin extends Plugin {
             GotrScript.nextGameStart = Optional.of(Instant.now().plusSeconds(60));
         } else if (isRoundEndMessage(msg)) {
             GotrScript.portalClock.reset();
+            gotrScript.optimizedEssenceLoop = false;
             if (Microbot.isPluginEnabled(BreakHandlerPlugin.class)) {
                 Global.sleep(Rs2Random.randomGaussian(2000, 300));
                 BreakHandlerScript.setLockState(false);

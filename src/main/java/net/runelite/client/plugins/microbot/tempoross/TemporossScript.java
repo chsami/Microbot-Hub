@@ -281,7 +281,7 @@ public class TemporossScript extends Script {
                             Rs2Camera.setPitch(383);
                             Rs2Camera.setZoom(200);
                         }
-                        if (TemporossPlugin.incomingWave) {
+                        if (TemporossPlugin.incomingWave || TemporossPlugin.isTethered) {
                             handleTether();
                             return;
                         }
@@ -2278,11 +2278,42 @@ public class TemporossScript extends Script {
                 Rs2Walker.setTarget(null);
                 clickObject(lockedTether, "Tether");
                 log("Tethering");
-                sleepUntil(() -> TemporossPlugin.isTethered, () -> clickObject(lockedTether, "Tether"), 8000, Rs2Random.fancyNormalSample(1200, 2800));
+                sleepUntil(() -> isTetherSettled(TemporossPlugin.incomingWave, TemporossPlugin.isTethered),
+                        () -> {
+                            if (!isTetherSettled(TemporossPlugin.incomingWave, TemporossPlugin.isTethered)) {
+                                clickObject(lockedTether, "Tether");
+                            }
+                        }, 8000, Rs2Random.fancyNormalSample(1200, 2800));
             } else {
-                lockedTether = null;
+                untether();
             }
         } else if (!TemporossPlugin.incomingWave) {
+            lockedTether = null;
+        }
+    }
+
+    static boolean isTetherSettled(boolean incomingWave, boolean tethered) {
+        return tethered || !incomingWave;
+    }
+
+    static boolean shouldUntether(boolean incomingWave, boolean tethered) {
+        return tethered && !incomingWave;
+    }
+
+    private void untether() {
+        if (!sleepUntil(() -> !shouldUntether(TemporossPlugin.incomingWave, TemporossPlugin.isTethered), 3000)) {
+            TemporossObjectSnapshot tether = lockedTether != null ? lockedTether : workArea.getClosestTether();
+            if (tether != null) {
+                log("Untethering");
+                sleepUntil(() -> !shouldUntether(TemporossPlugin.incomingWave, TemporossPlugin.isTethered),
+                        () -> {
+                            if (shouldUntether(TemporossPlugin.incomingWave, TemporossPlugin.isTethered)) {
+                                clickObject(tether, "Untether");
+                            }
+                        }, 8000, Rs2Random.fancyNormalSample(1200, 2800));
+            }
+        }
+        if (!TemporossPlugin.isTethered) {
             lockedTether = null;
         }
     }

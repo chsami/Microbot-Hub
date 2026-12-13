@@ -317,7 +317,7 @@ public interface AIOFighterConfig extends Config {
     @ConfigItem(
             keyName = "Loot untradables",
             name = "Loot untradables",
-            description = "Enable/disable loot untradables",
+            description = "Loot items the game marks untradeable. Ensouled heads are tradeable, so they are not included; to keep collecting them, add them to List of Items or loot by GE price",
             position = 50,
             section = lootSection
     )

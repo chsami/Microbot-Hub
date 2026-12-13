@@ -63,6 +63,8 @@ public class TitheFarmingScript extends Script {
 
     public static final int DISTANCE_THRESHOLD_MINIMAP_WALK = 8;
 
+    static final int MAX_OBJECT_CLICK_DISTANCE = 51;
+
     public static int gricollerCanCharges = -1;
 
     public static boolean init = true;
@@ -508,10 +510,11 @@ public class TitheFarmingScript extends Script {
             Microbot.log("Object id " + id + " not in scene");
             return false;
         }
-        WorldPoint playerLoc = Rs2Player.getWorldLocation();
-        if (playerLoc != null && playerLoc.distanceTo(model.getWorldLocation()) > 51) {
-            Microbot.log("Object id " + id + " is " + playerLoc.distanceTo(model.getWorldLocation()) + " tiles away, walking...");
-            Rs2Walker.walkTo(model.getWorldLocation());
+        WorldPoint objectLoc = model.getWorldLocation();
+        WorldPoint playerLoc = playerLocation();
+        if (playerLoc != null && objectLoc.distanceTo2D(playerLoc) > MAX_OBJECT_CLICK_DISTANCE
+                && Rs2Walker.walkMiniMap(objectLoc, 1)) {
+            Microbot.log("Object id " + id + " is " + objectLoc.distanceTo2D(playerLoc) + " tiles away, walking...");
             return false;
         }
         return action == null ? model.click() : model.click(action);

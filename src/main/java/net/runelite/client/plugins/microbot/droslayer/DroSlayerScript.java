@@ -273,6 +273,16 @@ public class DroSlayerScript extends Script {
         }
     }
 
+    private final java.util.Map<Integer, Long> foreignSuperiors = new java.util.concurrent.ConcurrentHashMap<>();
+
+    public void onForeignSuperiorMessage() {
+        long now = System.currentTimeMillis();
+        if (lastAttackIndex < 0 || now - lastAttackMs > UNREACHABLE_MESSAGE_WINDOW_MS) return;
+        foreignSuperiors.put(lastAttackIndex, now + UNREACHABLE_SET_ASIDE_MS);
+        log.info("Superior belongs to another player; skipping it for a minute");
+        lastAttackIndex = -1;
+    }
+
     private static boolean setAside(java.util.Map<?, Long> setAside, Object key) {
         Long until = setAside.get(key);
         if (until == null) return false;
@@ -1711,7 +1721,9 @@ public class DroSlayerScript extends Script {
                         (Runnable) () -> Rs2Bank.closeBank());
                 return;
             }
-            if (Rs2Player.getWorldLocation().distanceTo(FEROX_POOL) > 6) {
+            WorldPoint location = Rs2Player.getWorldLocation();
+            if (location == null) return;
+            if (location.distanceTo(FEROX_POOL) > 6) {
                 DroSlayerRuntime.walkFull(config, FEROX_POOL, 1);
                 return;
             }
@@ -6715,10 +6727,15 @@ public class DroSlayerScript extends Script {
      * @return The superior NPC if found, null otherwise
      */
     private Rs2NpcModel findNearbySuperior() {
+        WorldPoint playerLocation = Rs2Player.getWorldLocation();
+        if (playerLocation == null) return null;
         return Microbot.getRs2NpcCache().query()
                 .where(npc -> !npc.isDead() && npc.getHealthRatio() != 0)
                 .where(npc -> npc.getName() != null)
                 .where(npc -> SUPERIOR_MONSTERS.contains(npc.getName()))
+                .where(npc -> !setAside(foreignSuperiors, npc.getIndex()))
+                .where(npc -> !(npc.getInteracting() instanceof Player)
+                        || npc.getInteracting() == Microbot.getClient().getLocalPlayer())
                 .where(npc -> !isWildernessSlayer()
                         || eligibleWildernessSuperior(npc.getName(), getTargetMonsterNames()))
                 .where(npc -> taskDestination == null ||
@@ -6726,7 +6743,7 @@ public class DroSlayerScript extends Script {
                 .toListOnClientThread()
                 .stream()
                 .min(Comparator.comparingInt(npc ->
-                        Rs2Player.getWorldLocation().distanceTo(npc.getWorldLocation())))
+                        playerLocation.distanceTo(npc.getWorldLocation())))
                 .orElse(null);
     }
 

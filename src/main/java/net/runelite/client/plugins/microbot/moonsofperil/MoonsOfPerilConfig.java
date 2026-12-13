@@ -70,7 +70,7 @@ public interface MoonsOfPerilConfig extends Config {
     @ConfigItem(
             keyName  = "healthPercentage",
             name     = "Health % topup",
-            description = "Eat when HP is below this % during the boss fight (not during the Blood Moon jaguar phase, only at the start of the Eclipse clone phase). Lower = more DPS, higher = safer.",
+            description = "Eat when HP is below this % during the boss fight (not during the Blood Moon jaguar phase, only at the start of the Eclipse clone phase). Lower = more DPS, higher = safer. If no food is left below this %, the script leaves the fight through the Quick-escape stairs to restock.",
             position = 2,
             section  = generalSection
     )

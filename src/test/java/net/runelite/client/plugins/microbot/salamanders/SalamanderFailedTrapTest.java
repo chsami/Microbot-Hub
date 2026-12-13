@@ -235,6 +235,24 @@ class SalamanderFailedTrapTest {
     }
 
     @Test
+    void ropesAndSmallFishingNetsAreCombinedInsteadOfStopping() {
+        assertTrue(SalamanderScript.canCombineNetTrap(5, 5));
+        assertEquals(3, SalamanderScript.netTrapPairs(3, 5, 5));
+        assertEquals(2, SalamanderScript.netTrapPairs(8, 2, 5));
+        assertEquals(4, SalamanderScript.netTrapPairs(8, 6, 4));
+    }
+
+    @Test
+    void stopsOnlyWhenNoRopeAndSmallFishingNetPairIsLeft() {
+        assertFalse(SalamanderScript.canCombineNetTrap(5, 0));
+        assertFalse(SalamanderScript.canCombineNetTrap(0, 5));
+        assertEquals(0, SalamanderScript.netTrapPairs(8, 5, 0));
+        assertEquals(0, SalamanderScript.netTrapPairs(8, 0, 5));
+        assertTrue(SalamanderScript.NO_NET_TRAPS_STOP_REASON.contains("rope"));
+        assertTrue(SalamanderScript.NO_NET_TRAPS_STOP_REASON.contains("small fishing net"));
+    }
+
+    @Test
     void fullTrapWithoutObjectIsNeverAbandoned() throws Exception {
         HunterTrap full = track(TRAP);
         full.setState(HunterTrap.State.FULL);

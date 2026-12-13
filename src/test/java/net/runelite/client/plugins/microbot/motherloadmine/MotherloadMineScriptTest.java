@@ -8,7 +8,10 @@ import net.runelite.client.plugins.microbot.inventorysetups.InventorySetupsItem;
 import net.runelite.client.plugins.microbot.inventorysetups.InventorySetupsStackCompareID;
 import net.runelite.client.plugins.microbot.motherloadmine.enums.MLMMiningSpot;
 import net.runelite.client.plugins.microbot.util.antiban.enums.Activity;
+import net.runelite.client.plugins.microbot.util.equipment.Rs2Equipment;
+import net.runelite.client.plugins.microbot.util.inventory.Rs2Inventory;
 import org.junit.jupiter.api.Test;
+import org.mockito.MockedStatic;
 
 import java.lang.reflect.InvocationTargetException;
 import java.lang.reflect.Method;
@@ -20,7 +23,9 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.mockStatic;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
@@ -208,6 +213,20 @@ public final class MotherloadMineScriptTest {
 
         assertEquals(Arrays.asList("Skills necklace", "Gem bag"), MotherloadMineScript.setupItemNames(setupItems));
         assertTrue(MotherloadMineScript.setupItemNames(null).isEmpty());
+    }
+
+    @Test
+    void carriedHammerIsKeptAfterWaterwheelRepair() throws Exception {
+        MotherloadMineScript script = new MotherloadMineScript(null, null, null, null);
+        Method method = MotherloadMineScript.class.getDeclaredMethod("dropHammerIfNeeded");
+        method.setAccessible(true);
+        try (MockedStatic<Rs2Inventory> inventory = mockStatic(Rs2Inventory.class);
+             MockedStatic<Rs2Equipment> equipment = mockStatic(Rs2Equipment.class)) {
+            inventory.when(() -> Rs2Inventory.hasItem("hammer")).thenReturn(true);
+            equipment.when(() -> Rs2Equipment.isWearing("hammer")).thenReturn(false);
+            method.invoke(script);
+            inventory.verify(() -> Rs2Inventory.drop(anyString()), never());
+        }
     }
 
     private static InventorySetupsItem setupItem(int id, String name, boolean fuzzy) {

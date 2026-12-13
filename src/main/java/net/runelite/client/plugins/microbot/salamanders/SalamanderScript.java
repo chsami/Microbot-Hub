@@ -12,9 +12,12 @@ import net.runelite.client.plugins.microbot.util.antiban.Rs2AntibanSettings;
 import net.runelite.client.plugins.microbot.util.antiban.enums.Activity;
 import net.runelite.client.plugins.microbot.util.bank.Rs2Bank;
 import net.runelite.client.plugins.microbot.util.inventory.Rs2Inventory;
+import net.runelite.client.plugins.microbot.util.keyboard.Rs2Keyboard;
 import net.runelite.client.plugins.microbot.util.player.Rs2Player;
 import net.runelite.client.plugins.microbot.util.walker.Rs2Walker;
+import net.runelite.client.plugins.microbot.util.widget.Rs2Widget;
 
+import java.awt.event.KeyEvent;
 import java.util.Comparator;
 import java.util.List;
 import java.util.Map;
@@ -24,6 +27,13 @@ import java.util.stream.Collectors;
 
 public class SalamanderScript extends Script {
     public static final int NET_TRAP = 34631;
+    public static final int ROPE = 954;
+    public static final int SMALL_FISHING_NET = 303;
+    static final int MAX_FAILED_COMBINES = 3;
+    static final String NO_NET_TRAPS_STOP_REASON = "Salamanders stopped: no net traps, and no rope with a small fishing net to combine, in your bank or inventory. "
+            + "Bank net traps, or ropes and small fishing nets, then start again.";
+    static final String COMBINE_FAILED_STOP_REASON = "Salamanders stopped: could not combine your rope and small fishing net into a net trap. "
+            + "Make the net traps by hand, then start again.";
     static final double FAILED_TRAP_GIVE_UP_TIME = 0.5;
     private static final int[] FAILED_TRAP_RESET_IDS = {
             ObjectID.HUNTING_SAPLING_NET_RESET_SWAMP,
@@ -39,6 +49,7 @@ public class SalamanderScript extends Script {
     };
     public static int SalamandersCaught = 0;
     public boolean hasDied = false;
+    private int failedCombines = 0;
 
     public boolean run(SalamanderConfig config, SalamanderPlugin plugin) {
         Rs2Antiban.resetAntibanSettings();
@@ -49,6 +60,11 @@ public class SalamanderScript extends Script {
                 if (!super.run()) return;
                 if (!Microbot.isLoggedIn()) return;
                 if (!this.isRunning()) return;
+
+                if (canCombineNetTrap(Rs2Inventory.count(ROPE), Rs2Inventory.count(SMALL_FISHING_NET))) {
+                    combineNetTrap();
+                    return;
+                }
 
                 // Check if we have enough supplies
                 if (config.salamanderHunting().getName().equals("Black salamander") && hasDied) {
@@ -141,14 +157,50 @@ public class SalamanderScript extends Script {
         Rs2Bank.walkToBank();
         if (!Rs2Bank.openBank()) return;
         if (!Rs2Bank.hasItem(NET_TRAP) && Rs2Inventory.count(NET_TRAP) < 1) {
-            Microbot.log("No net traps in bank: combine a rope and a small fishing net, or buy them from a hunter shop");
+            int ropes = Rs2Inventory.count(ROPE);
+            int nets = Rs2Inventory.count(SMALL_FISHING_NET);
+            int pairs = netTrapPairs(config.withdrawNumber(), ropes + Rs2Bank.count(ROPE), nets + Rs2Bank.count(SMALL_FISHING_NET));
+            if (pairs < 1) {
+                Rs2Bank.closeBank();
+                Microbot.log(NO_NET_TRAPS_STOP_REASON);
+                Microbot.showMessage(NO_NET_TRAPS_STOP_REASON);
+                shutdown();
+                return;
+            }
+            if (ropes < pairs) Rs2Bank.withdrawX(ROPE, pairs - ropes);
+            if (nets < pairs) Rs2Bank.withdrawX(SMALL_FISHING_NET, pairs - nets);
             Rs2Bank.closeBank();
-            shutdown();
+            hasDied = false;
             return;
         }
         Rs2Bank.withdrawX(NET_TRAP, config.withdrawNumber());
         Rs2Bank.closeBank();
         hasDied = false;
+    }
+
+    static int netTrapPairs(int wanted, int ropes, int nets) {
+        return Math.max(0, Math.min(wanted, Math.min(ropes, nets)));
+    }
+
+    static boolean canCombineNetTrap(int ropes, int nets) {
+        return ropes > 0 && nets > 0;
+    }
+
+    private void combineNetTrap() {
+        int ropes = Rs2Inventory.count(ROPE);
+        if (Rs2Inventory.combine(ROPE, SMALL_FISHING_NET)) {
+            sleepUntil(() -> Rs2Inventory.count(ROPE) < ropes || Rs2Widget.isProductionWidgetOpen(), 3000);
+            if (Rs2Widget.isProductionWidgetOpen()) {
+                Rs2Keyboard.keyPress(KeyEvent.VK_SPACE);
+                sleepUntil(() -> Rs2Inventory.count(ROPE) < ropes, 3000);
+            }
+        }
+        failedCombines = Rs2Inventory.count(ROPE) < ropes ? 0 : failedCombines + 1;
+        if (failedCombines >= MAX_FAILED_COMBINES) {
+            Microbot.log(COMBINE_FAILED_STOP_REASON);
+            Microbot.showMessage(COMBINE_FAILED_STOP_REASON);
+            shutdown();
+        }
     }
 
     private boolean isNearSalamanderArea(SalamanderHunting salamanderType) {

@@ -50,6 +50,7 @@ class TitheFarmingCoreLoopTest {
     private static final WorldPoint FAR_AWAY = new WorldPoint(1835, 3501, 0);
     private static final WorldPoint NORTH_END = new WorldPoint(1832, 3505, 0);
     private static final WorldPoint OUT_OF_REACH = new WorldPoint(1700, 3400, 0);
+    private static final WorldPoint INSTANCE_DOOR = new WorldPoint(12253, 3941, 0);
 
     private List<TitheFarmPlant> savedPlants;
     private TitheFarmState savedState;
@@ -615,6 +616,78 @@ class TitheFarmingCoreLoopTest {
             when(localPlayer.getWorldLocation()).thenReturn(SACK);
             when(client.getLocalPlayer()).thenReturn(localPlayer);
             assertTrue(arrived.getAsBoolean());
+        }
+    }
+
+    @Test
+    void interactWithObjectClicksTheFarmDoorInsideTheInstanceWithoutWalking() throws Exception {
+        Rs2TileObjectModel door = objectAt(INSTANCE_DOOR);
+        Client client = clientWithPlayerAt(new WorldPoint(12249, 3941, 0));
+        Rs2TileObjectCache cache = cacheWithNearest(door);
+        ClientThread clientThread = runsOnCaller();
+
+        try (MockedStatic<Microbot> microbot = mockStatic(Microbot.class);
+             MockedStatic<Rs2Player> player = mockStatic(Rs2Player.class);
+             MockedStatic<Rs2Walker> walker = mockStatic(Rs2Walker.class)) {
+            microbot.when(Microbot::getClientThread).thenReturn(clientThread);
+            microbot.when(Microbot::getClient).thenReturn(client);
+            microbot.when(Microbot::getRs2TileObjectCache).thenReturn(cache);
+            player.when(Rs2Player::getWorldLocation).thenReturn(new WorldPoint(1809, 3501, 0));
+            when(door.click()).thenReturn(true);
+
+            Object clicked = method("interactWithObject", int.class, String.class).invoke(null, 27445, null);
+
+            assertEquals(true, clicked);
+            verify(door).click();
+            walker.verifyNoInteractions();
+        }
+    }
+
+    @Test
+    void interactWithObjectWalksTheMinimapTowardsAFarObjectInTheSameSpace() throws Exception {
+        Rs2TileObjectModel door = objectAt(INSTANCE_DOOR);
+        WorldPoint farInside = new WorldPoint(INSTANCE_DOOR.getX() - 60, INSTANCE_DOOR.getY(), 0);
+        Client client = clientWithPlayerAt(farInside);
+        Rs2TileObjectCache cache = cacheWithNearest(door);
+        ClientThread clientThread = runsOnCaller();
+
+        try (MockedStatic<Microbot> microbot = mockStatic(Microbot.class);
+             MockedStatic<Rs2Player> player = mockStatic(Rs2Player.class);
+             MockedStatic<Rs2Walker> walker = mockStatic(Rs2Walker.class)) {
+            microbot.when(Microbot::getClientThread).thenReturn(clientThread);
+            microbot.when(Microbot::getClient).thenReturn(client);
+            microbot.when(Microbot::getRs2TileObjectCache).thenReturn(cache);
+            walker.when(() -> Rs2Walker.walkMiniMap(any(WorldPoint.class), anyDouble())).thenReturn(true);
+
+            Object clicked = method("interactWithObject", int.class, String.class).invoke(null, 27445, null);
+
+            assertEquals(false, clicked);
+            walker.verify(() -> Rs2Walker.walkMiniMap(INSTANCE_DOOR, 1));
+            walker.verify(() -> Rs2Walker.walkTo(any(WorldPoint.class)), never());
+            verify(door, never()).click();
+        }
+    }
+
+    @Test
+    void interactWithObjectClicksAFarObjectWhenTheMinimapCannotReachIt() throws Exception {
+        Rs2TileObjectModel door = objectAt(INSTANCE_DOOR);
+        WorldPoint farInside = new WorldPoint(INSTANCE_DOOR.getX() - 60, INSTANCE_DOOR.getY(), 0);
+        Client client = clientWithPlayerAt(farInside);
+        Rs2TileObjectCache cache = cacheWithNearest(door);
+        ClientThread clientThread = runsOnCaller();
+
+        try (MockedStatic<Microbot> microbot = mockStatic(Microbot.class);
+             MockedStatic<Rs2Player> player = mockStatic(Rs2Player.class);
+             MockedStatic<Rs2Walker> walker = mockStatic(Rs2Walker.class)) {
+            microbot.when(Microbot::getClientThread).thenReturn(clientThread);
+            microbot.when(Microbot::getClient).thenReturn(client);
+            microbot.when(Microbot::getRs2TileObjectCache).thenReturn(cache);
+            walker.when(() -> Rs2Walker.walkMiniMap(any(WorldPoint.class), anyDouble())).thenReturn(false);
+
+            method("interactWithObject", int.class, String.class).invoke(null, 27445, null);
+
+            verify(door).click();
+            walker.verify(() -> Rs2Walker.walkTo(any(WorldPoint.class)), never());
         }
     }
 

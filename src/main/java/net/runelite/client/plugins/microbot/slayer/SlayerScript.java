@@ -2297,10 +2297,37 @@ public class SlayerScript extends Script {
         // Handle looting (combat check is done inside handleLooting based on forceLoot setting)
         if (config.enableLooting()) {
             handleLooting();
+            if (handleBuryAndScatter()) {
+                return;
+            }
         }
 
         // Handle combat
         handleCombat();
+    }
+
+    private boolean handleBuryAndScatter() {
+        if (Rs2Combat.inCombat() && !config.forceLoot()) {
+            return false;
+        }
+        if (config.lootBones() && config.buryBones() && useInventoryItem(Rs2Inventory.getBones(), "Bury")) {
+            return true;
+        }
+        return config.scatterAshes() && useInventoryItem(Rs2Inventory.getAshes(), "Scatter");
+    }
+
+    private boolean useInventoryItem(List<Rs2ItemModel> items, String action) {
+        if (items == null || items.isEmpty()) {
+            return false;
+        }
+        Rs2ItemModel item = items.get(0);
+        int before = Rs2Inventory.count(item.getId());
+        if (!Rs2Inventory.interact(item, action)) {
+            return false;
+        }
+        log.info("{} {}", action, item.getName());
+        sleepUntil(() -> Rs2Inventory.count(item.getId()) < before, 1800);
+        return true;
     }
 
     /**
@@ -2862,7 +2889,7 @@ public class SlayerScript extends Script {
 
         // Add specific loot types based on config
         if (config.lootBones() && config.buryBones()) {
-            builder.addBones();  // This will also bury them
+            builder.addBones();
         } else if (config.lootBones()) {
             // Just loot bones without burying - add as custom filter
             addBonesWithoutBury(builder);
