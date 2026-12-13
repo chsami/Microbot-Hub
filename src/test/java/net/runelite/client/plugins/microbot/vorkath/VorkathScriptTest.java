@@ -2,6 +2,7 @@ package net.runelite.client.plugins.microbot.vorkath;
 
 import net.runelite.api.Actor;
 import net.runelite.api.NPC;
+import net.runelite.api.Projectile;
 import net.runelite.api.coords.WorldPoint;
 import net.runelite.client.config.ConfigItem;
 import net.runelite.client.plugins.microbot.api.npc.models.Rs2NpcModel;
@@ -11,9 +12,12 @@ import net.runelite.client.plugins.skillcalculator.skills.MagicAction;
 import org.junit.jupiter.api.Test;
 import org.mockito.MockedStatic;
 
+import java.util.List;
+
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.argThat;
 import static org.mockito.ArgumentMatchers.eq;
@@ -244,6 +248,28 @@ class VorkathScriptTest {
 
         assertEquals(new WorldPoint(2275, 4057, 0), VorkathScript.sideStepTile(player, true, tile -> !tile.equals(west)));
         assertEquals(west, VorkathScript.sideStepTile(player, true, tile -> false));
+    }
+
+    @Test
+    void firebombAlreadyDodgedIsNotDodgedAgain() {
+        Projectile bomb = mock(Projectile.class);
+        when(bomb.getId()).thenReturn(1481);
+
+        assertSame(bomb, VorkathScript.undodgedProjectile(List.of(bomb), 1481, null));
+        assertNull(VorkathScript.undodgedProjectile(List.of(bomb), 1481, bomb));
+    }
+
+    @Test
+    void nextFirebombIsDodgedAfterThePreviousOne() {
+        Projectile previous = mock(Projectile.class);
+        Projectile next = mock(Projectile.class);
+        Projectile acid = mock(Projectile.class);
+        when(previous.getId()).thenReturn(1481);
+        when(next.getId()).thenReturn(1481);
+        when(acid.getId()).thenReturn(1483);
+
+        assertSame(next, VorkathScript.undodgedProjectile(List.of(acid, previous, next), 1481, previous));
+        assertNull(VorkathScript.undodgedProjectile(List.of(acid), 1481, null));
     }
 
     @Test
