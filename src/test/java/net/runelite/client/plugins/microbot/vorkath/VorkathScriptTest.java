@@ -1,10 +1,13 @@
 package net.runelite.client.plugins.microbot.vorkath;
 
 import net.runelite.api.Actor;
+import net.runelite.api.Client;
+import net.runelite.api.Deque;
 import net.runelite.api.NPC;
 import net.runelite.api.Projectile;
 import net.runelite.api.coords.WorldPoint;
 import net.runelite.client.config.ConfigItem;
+import net.runelite.client.plugins.microbot.Microbot;
 import net.runelite.client.plugins.microbot.api.npc.models.Rs2NpcModel;
 import net.runelite.client.plugins.microbot.util.magic.Rs2Magic;
 import net.runelite.client.plugins.microbot.vorkath.enums.Teleport;
@@ -12,6 +15,7 @@ import net.runelite.client.plugins.skillcalculator.skills.MagicAction;
 import org.junit.jupiter.api.Test;
 import org.mockito.MockedStatic;
 
+import java.util.ArrayList;
 import java.util.List;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -270,6 +274,63 @@ class VorkathScriptTest {
 
         assertSame(next, VorkathScript.undodgedProjectile(List.of(acid, previous, next), 1481, previous));
         assertNull(VorkathScript.undodgedProjectile(List.of(acid), 1481, null));
+    }
+
+    @SuppressWarnings("unchecked")
+    private static Client clientWithProjectiles(int... ids) {
+        List<Projectile> list = new ArrayList<>();
+        for (int id : ids) {
+            Projectile projectile = mock(Projectile.class);
+            when(projectile.getId()).thenReturn(id);
+            list.add(projectile);
+        }
+        Deque<Projectile> projectiles = mock(Deque.class);
+        when(projectiles.iterator()).thenAnswer(invocation -> list.iterator());
+        Client client = mock(Client.class);
+        when(client.getProjectiles()).thenReturn(projectiles);
+        return client;
+    }
+
+    @Test
+    void acidLaunchedDuringTheFightSwitchesToTheAcidWalk() {
+        VorkathScript script = new VorkathScript(null);
+        script.state = State.FIGHT_VORKATH;
+        Client client = clientWithProjectiles(1481, 1483);
+
+        try (MockedStatic<Microbot> microbot = mockStatic(Microbot.class)) {
+            microbot.when(Microbot::getClient).thenReturn(client);
+
+            assertTrue(script.switchToAcidIfStarting());
+        }
+        assertEquals(State.ACID, script.state);
+    }
+
+    @Test
+    void redAcidLaunchedDuringTheFightSwitchesToTheAcidWalk() {
+        VorkathScript script = new VorkathScript(null);
+        script.state = State.FIGHT_VORKATH;
+        Client client = clientWithProjectiles(1482);
+
+        try (MockedStatic<Microbot> microbot = mockStatic(Microbot.class)) {
+            microbot.when(Microbot::getClient).thenReturn(client);
+
+            assertTrue(script.switchToAcidIfStarting());
+        }
+        assertEquals(State.ACID, script.state);
+    }
+
+    @Test
+    void firebombAloneKeepsFighting() {
+        VorkathScript script = new VorkathScript(null);
+        script.state = State.FIGHT_VORKATH;
+        Client client = clientWithProjectiles(1481);
+
+        try (MockedStatic<Microbot> microbot = mockStatic(Microbot.class)) {
+            microbot.when(Microbot::getClient).thenReturn(client);
+
+            assertFalse(script.switchToAcidIfStarting());
+        }
+        assertEquals(State.FIGHT_VORKATH, script.state);
     }
 
     @Test

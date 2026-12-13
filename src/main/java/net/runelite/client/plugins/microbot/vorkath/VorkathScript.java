@@ -323,15 +323,16 @@ public class VorkathScript extends Script {
                                 return;
                             }
                         }
-                        if (isAcidPhaseStarting()) {
-                            resetAcidWalk();
-                            state = State.ACID;
+                        if (switchToAcidIfStarting()) {
                             break;
                         }
 
                         if (!handleRedBall() && !Rs2Combat.inCombat() && vorkath.click("Attack")) {
                             sleepUntil(() -> Rs2Combat.inCombat() || doesProjectileExistById(redProjectileId), 600);
                             handleRedBall();
+                        }
+                        if (switchToAcidIfStarting()) {
+                            break;
                         }
                         if (Microbot.getClient().getLocalPlayer().getLocalLocation().getSceneY() >= 59) {
                             walkToCenter();
@@ -741,6 +742,15 @@ public class VorkathScript extends Script {
 
     private boolean isAcidPhaseStarting() {
         return doesProjectileExistById(acidProjectileId) || doesProjectileExistById(acidRedProjectileId);
+    }
+
+    boolean switchToAcidIfStarting() {
+        if (!isAcidPhaseStarting()) {
+            return false;
+        }
+        resetAcidWalk();
+        state = State.ACID;
+        return true;
     }
 
     static Projectile undodgedProjectile(Iterable<Projectile> projectiles, int id, Projectile dodged) {
