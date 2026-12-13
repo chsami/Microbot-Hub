@@ -51,7 +51,7 @@ public class AutoChompyKillerScript extends Script {
     private AutoChompyKillerConfig config;
     private final Map<WorldPoint, Long> unreachableBubbles = new ConcurrentHashMap<>();
     volatile WorldPoint lastClickedBubble;
-    private boolean waitingOnUnreachableBubbles;
+    boolean waitingOnUnreachableBubbles;
 
     private boolean isBloatedToadOnGround() {
         long toadCount = Microbot.getRs2NpcCache().query().withId(NpcID.BLOATED_TOAD).where(element -> element.getWorldLocation().equals(Rs2Player.getWorldLocation())).count();
@@ -286,6 +286,29 @@ public class AutoChompyKillerScript extends Script {
         }
     }
 
+    boolean handleStateTimeout(long now) {
+        if (state == AutoChompyKillerState.FILLING_BELLOWS && waitingOnUnreachableBubbles) {
+            stateStartTime = now;
+            return false;
+        }
+        long timeoutMs = state == AutoChompyKillerState.FILLING_BELLOWS
+                ? FILLING_BELLOWS_TIMEOUT_MS : STATE_TIMEOUT_MS;
+        if (now - stateStartTime <= timeoutMs) {
+            return false;
+        }
+        if (state == AutoChompyKillerState.FILLING_BELLOWS) {
+            // changeState() is a no-op when already in this state, so reset the timer
+            // directly. FILLING_BELLOWS legitimately spans several ticks while walking
+            // to the bubbles, so this is a stall retry rather than a real transition.
+            log.info("Stuck in FILLING_BELLOWS for over {}s - retrying", FILLING_BELLOWS_TIMEOUT_MS / 1000);
+            stateStartTime = now;
+        } else {
+            log.info("State timeout - resetting to FILLING_BELLOWS");
+            changeState(AutoChompyKillerState.FILLING_BELLOWS);
+        }
+        return true;
+    }
+
     private boolean validateConfig() {
         if (config == null) {
             log.info("Config is null");
@@ -343,19 +366,7 @@ public class AutoChompyKillerScript extends Script {
                     }
                 }
 
-                long timeoutMs = state == AutoChompyKillerState.FILLING_BELLOWS
-                        ? FILLING_BELLOWS_TIMEOUT_MS : STATE_TIMEOUT_MS;
-                if (System.currentTimeMillis() - stateStartTime > timeoutMs) {
-                    if (state == AutoChompyKillerState.FILLING_BELLOWS) {
-                        // changeState() is a no-op when already in this state, so reset the timer
-                        // directly. FILLING_BELLOWS legitimately spans several ticks while walking
-                        // to the bubbles, so this is a stall retry rather than a real transition.
-                        log.info("Stuck in FILLING_BELLOWS for over {}s - retrying", FILLING_BELLOWS_TIMEOUT_MS / 1000);
-                        stateStartTime = System.currentTimeMillis();
-                    } else {
-                        log.info("State timeout - resetting to FILLING_BELLOWS");
-                        changeState(AutoChompyKillerState.FILLING_BELLOWS);
-                    }
+                if (handleStateTimeout(System.currentTimeMillis())) {
                     return;
                 }
 
@@ -412,7 +423,7 @@ public class AutoChompyKillerScript extends Script {
                                 Microbot.status = WAITING_ON_UNREACHABLE_BUBBLES_STATUS;
                                 if (!waitingOnUnreachableBubbles) {
                                     waitingOnUnreachableBubbles = true;
-                                    log.info("All nearby swamp bubbles are unreachable from here - trying them again in {}s",
+                                    log.info("All nearby swamp bubbles are unreachable from here - trying them again in {}s (move closer to the bubbles if this keeps happening)",
                                             (retryInMs + 999) / 1000);
                                 }
                             } else {

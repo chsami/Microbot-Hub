@@ -139,6 +139,30 @@ class AutoChompyKillerScriptTest {
     }
 
     @Test
+    void waitingOnUnreachableBubblesDoesNotTripFillingBellowsStall() {
+        AutoChompyKillerScript script = new AutoChompyKillerScript();
+        long now = System.currentTimeMillis();
+
+        script.waitingOnUnreachableBubbles = true;
+        assertFalse(script.handleStateTimeout(now + 20_000));
+        assertFalse(script.handleStateTimeout(now + 40_000));
+
+        script.waitingOnUnreachableBubbles = false;
+        assertFalse(script.handleStateTimeout(now + 50_000));
+        assertTrue(script.handleStateTimeout(now + 60_000));
+    }
+
+    @Test
+    void fillingBellowsStallStillFiresWhenNotWaiting() {
+        AutoChompyKillerScript script = new AutoChompyKillerScript();
+        long now = System.currentTimeMillis();
+
+        assertFalse(script.handleStateTimeout(now + 10_000));
+        assertTrue(script.handleStateTimeout(now + 20_000));
+        assertFalse(script.handleStateTimeout(now + 30_000));
+    }
+
+    @Test
     void startupClearsSkippedBubbles() {
         AutoChompyKillerScript script = new AutoChompyKillerScript();
         WorldPoint bubble = new WorldPoint(2335, 3062, 0);
