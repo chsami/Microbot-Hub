@@ -1,5 +1,6 @@
 package net.runelite.client.plugins.microbot.aiofighter.bank;
 
+import net.runelite.client.config.ConfigManager;
 import net.runelite.client.plugins.Plugin;
 import net.runelite.client.plugins.microbot.Microbot;
 import net.runelite.client.plugins.microbot.aiofighter.AIOFighterConfig;
@@ -9,7 +10,9 @@ import net.runelite.client.plugins.microbot.inventorysetups.InventorySetupsItem;
 import net.runelite.client.plugins.microbot.inventorysetups.MInventorySetupsPlugin;
 import net.runelite.client.plugins.microbot.util.Rs2InventorySetup;
 import net.runelite.client.plugins.microbot.util.bank.Rs2Bank;
+import net.runelite.client.plugins.microbot.util.bank.enums.BankLocation;
 import net.runelite.client.plugins.microbot.util.inventory.Rs2Inventory;
+import net.runelite.client.plugins.microbot.util.prayer.Rs2Prayer;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -19,6 +22,7 @@ import org.mockito.MockedStatic;
 import java.util.Collections;
 import java.util.List;
 
+import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
@@ -80,7 +84,7 @@ public final class BankerScriptSetupLoadTest {
             when(loader.getEquipmentItems()).thenReturn(Collections.emptyList());
             when(loader.getInventoryItems()).thenReturn(Collections.emptyList());
         })) {
-            script.withdrawUpkeepItems(config);
+            assertFalse(script.withdrawUpkeepItems(config));
 
             Rs2InventorySetup loader = loaders.constructed().get(0);
             verify(loader, never()).loadEquipment();
@@ -92,16 +96,61 @@ public final class BankerScriptSetupLoadTest {
     }
 
     @Test
-    void setupThatFailsToLoadStopsInsteadOfWalkingBack() {
+    void setupThatKeepsFailingToLoadStopsInsteadOfWalkingBack() {
         try (MockedConstruction<Rs2InventorySetup> ignored = mockConstruction(Rs2InventorySetup.class, (loader, context) -> {
             when(loader.getEquipmentItems()).thenReturn(List.of(mock(InventorySetupsItem.class)));
             when(loader.loadEquipment()).thenReturn(true);
             when(loader.loadInventory()).thenReturn(false);
         })) {
-            script.withdrawUpkeepItems(config);
+            for (int attempt = 1; attempt < BankerScript.MAX_FAILED_SETUP_LOADS; attempt++) {
+                assertFalse(script.withdrawUpkeepItems(config));
+                microbot.verify(() -> Microbot.stopPlugin(any(Plugin.class)), never());
+                assertTrue(script.needBanking());
+            }
+
+            assertFalse(script.withdrawUpkeepItems(config));
 
             microbot.verify(() -> Microbot.stopPlugin(plugin));
             assertTrue(script.needBanking());
+        }
+    }
+
+    @Test
+    void successfulLoadResetsTheFailureCount() {
+        boolean[] loads = {false, false, true, false, false};
+        int[] call = {0};
+        try (MockedConstruction<Rs2InventorySetup> ignored = mockConstruction(Rs2InventorySetup.class, (loader, context) -> {
+            when(loader.getInventoryItems()).thenReturn(List.of(mock(InventorySetupsItem.class)));
+            when(loader.loadEquipment()).thenReturn(true);
+            when(loader.loadInventory()).thenAnswer(invocation -> loads[call[0]++]);
+        })) {
+            for (int i = 0; i < loads.length; i++) {
+                inventory.when(Rs2Inventory::isFull).thenReturn(true);
+                script.needBanking();
+                inventory.when(Rs2Inventory::isFull).thenReturn(false);
+                assertEquals(loads[i], script.withdrawUpkeepItems(config));
+            }
+
+            microbot.verify(() -> Microbot.stopPlugin(any(Plugin.class)), never());
+        }
+    }
+
+    @Test
+    void stoppedBankVisitSkipsThePoolAtFerox() {
+        when(config.usePoolAtFerox()).thenReturn(true);
+        microbot.when(Microbot::getConfigManager).thenReturn(mock(ConfigManager.class));
+        bank.when(Rs2Bank::walkToBankAndUseBank).thenReturn(true);
+        bank.when(Rs2Bank::getNearestBank).thenReturn(BankLocation.FEROX_ENCLAVE);
+        try (MockedStatic<Rs2Prayer> prayer = mockStatic(Rs2Prayer.class);
+             MockedConstruction<Rs2InventorySetup> ignored = mockConstruction(Rs2InventorySetup.class, (loader, context) -> {
+                 when(loader.getEquipmentItems()).thenReturn(Collections.emptyList());
+                 when(loader.getInventoryItems()).thenReturn(Collections.emptyList());
+             })) {
+            script.handleBanking();
+
+            microbot.verify(() -> Microbot.stopPlugin(plugin));
+            bank.verify(Rs2Bank::getNearestBank, never());
+            bank.verify(Rs2Bank::closeBank, never());
         }
     }
 
@@ -112,7 +161,7 @@ public final class BankerScriptSetupLoadTest {
             when(loader.loadEquipment()).thenReturn(true);
             when(loader.loadInventory()).thenReturn(true);
         })) {
-            script.withdrawUpkeepItems(config);
+            assertTrue(script.withdrawUpkeepItems(config));
 
             microbot.verify(() -> Microbot.stopPlugin(any(Plugin.class)), never());
             assertFalse(script.needBanking());

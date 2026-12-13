@@ -45,6 +45,8 @@ public class BankerScript extends Script {
     public static boolean inventorySetupChanged = false;
     private static boolean bankingTriggered = false;
     private static String missingSetupWarned = null;
+    static final int MAX_FAILED_SETUP_LOADS = 3;
+    private int failedSetupLoads = 0;
     @Inject
     private MInventorySetupsPlugin inventorySetupsPlugin;
 
@@ -52,6 +54,7 @@ public class BankerScript extends Script {
         this.config = config;
         bankingTriggered = false;
         inventorySetupChanged = false;
+        failedSetupLoads = 0;
         this.inventorySetupsPlugin = Microbot.getPluginManager().getPlugins().stream()
                 .filter(plugin -> plugin instanceof MInventorySetupsPlugin)
                 .map(plugin -> (MInventorySetupsPlugin) plugin)
@@ -447,7 +450,7 @@ public class BankerScript extends Script {
 
 
 
-    public void withdrawUpkeepItems(AIOFighterConfig config) {
+    public boolean withdrawUpkeepItems(AIOFighterConfig config) {
         // Always empty special bags when banking
         Rs2Bank.depositLootingBag();
         Rs2Bank.emptyGemBag();
@@ -465,27 +468,33 @@ public class BankerScript extends Script {
             if (setupName == null) {
                 Microbot.log("Cannot load inventory setup - null setup name");
                 depositAllAndReleaseBanking();
-                return;
+                return true;
             }
-            
+
             if (!Rs2Bank.isOpen()) {
                 Microbot.log("Bank didn't open, returning.");
-                return;
+                return true;
             }
             if (!isSetupAvailable(setupName)) {
                 depositAllAndReleaseBanking();
-                return;
+                return true;
             }
             Rs2InventorySetup inventorySetup = new Rs2InventorySetup(setupName, mainScheduledFuture);
             if (!hasSetupItems(inventorySetup)) {
-                stopAtBank("Inventory setup " + setupName + " has no equipment or inventory items. Fill it in Inventory Setups or pick another setup. Stopping AIO Fighter.");
-                return;
+                stopAtBank("Inventory setup '" + setupName + "' is empty (no gear or items). Fill it in the Inventory Setups panel or choose a different setup in the AIO Fighter config, then start again. AIO Fighter stopped so your worn gear stays on.");
+                return false;
             }
             Microbot.log("Loading equipment for: " + setupName);
             if (!inventorySetup.loadEquipment() || !inventorySetup.loadInventory()) {
-                stopAtBank("Could not load inventory setup " + setupName + " from the bank. Stopping AIO Fighter instead of walking back without it.");
-                return;
+                failedSetupLoads++;
+                if (failedSetupLoads >= MAX_FAILED_SETUP_LOADS) {
+                    stopAtBank("Could not withdraw everything in inventory setup '" + setupName + "' from the bank (the line above names the missing item). Restock your bank or edit the setup, then start AIO Fighter again.");
+                } else {
+                    Microbot.log("Could not load inventory setup '" + setupName + "' (attempt " + failedSetupLoads + " of " + MAX_FAILED_SETUP_LOADS + "), trying again.", Level.WARN);
+                }
+                return false;
             }
+            failedSetupLoads = 0;
 
             bankingTriggered = false;
 
@@ -543,7 +552,7 @@ public class BankerScript extends Script {
         } else {
             depositAllAndReleaseBanking();
         }
-
+        return true;
     }
 
     static boolean hasSetupItems(Rs2InventorySetup setup) {
@@ -569,10 +578,10 @@ public class BankerScript extends Script {
         //bankingTriggered = true;
         Rs2Prayer.disableAllPrayers();
         if (Rs2Bank.walkToBankAndUseBank()) {
-            withdrawUpkeepItems(config);
-            
+            boolean setupReady = withdrawUpkeepItems(config);
+
             // Use Pool of Restoration at Ferox if configured
-            if (config.usePoolAtFerox() && Rs2Bank.getNearestBank() == BankLocation.FEROX_ENCLAVE) {
+            if (setupReady && config.usePoolAtFerox()&& Rs2Bank.getNearestBank() == BankLocation.FEROX_ENCLAVE) {
                 usePoolIfNeeded();
             }
         }
