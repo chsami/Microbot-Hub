@@ -15,6 +15,11 @@ public final class HarlanClaim {
         saver = save;
     }
 
+    /** Drops the saver on script shutdown so a stale script cannot write into the next account's state. */
+    public static void clearSaver() {
+        saver = ms -> { };
+    }
+
     public static void claimed(long nowMs) {
         claimedAt = nowMs;
         saver.accept(nowMs);
@@ -22,6 +27,14 @@ public final class HarlanClaim {
 
     public static boolean ready(long nowMs) {
         return ready(claimedAt, nowMs);
+    }
+
+    public static long minutesLeft(long nowMs) {
+        return minutesLeft(claimedAt, nowMs);
+    }
+
+    static long minutesLeft(long lastClaimMs, long nowMs) {
+        return ready(lastClaimMs, nowMs) ? 0 : (COOLDOWN_MS - (nowMs - lastClaimMs) + 59_999) / 60_000;
     }
 
     static boolean ready(long lastClaimMs, long nowMs) {

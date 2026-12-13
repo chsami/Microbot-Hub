@@ -1,34 +1,44 @@
 package net.runelite.client.plugins.microbot.accountstarter;
 
 import java.nio.file.Path;
+import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.Collection;
 import java.util.Collections;
 import java.util.EnumMap;
+import java.util.EnumSet;
 import java.util.HashSet;
 import java.util.List;
+import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Random;
 import java.util.Set;
-import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.TimeUnit;
+import java.util.function.Predicate;
 import java.util.stream.Collectors;
 import javax.inject.Singleton;
 import lombok.Getter;
 import lombok.extern.slf4j.Slf4j;
 import net.runelite.api.Skill;
+import net.runelite.api.gameval.VarPlayerID;
 import net.runelite.api.events.GameTick;
 import net.runelite.client.RuneLite;
 import net.runelite.client.game.ItemManager;
+import net.runelite.client.plugins.Plugin;
 import net.runelite.client.plugins.microbot.Microbot;
-import net.runelite.client.plugins.microbot.Script;
+import net.runelite.client.plugins.microbot.statemachine.StateMachineScript;
+import net.runelite.client.plugins.microbot.statemachine.Transition;
 import net.runelite.client.plugins.microbot.breakhandler.BreakHandlerScript;
 import net.runelite.client.plugins.microbot.breakhandler.BreakPreparation;
 import net.runelite.client.plugins.microbot.accountstarter.logic.AccountSnapshot;
 import net.runelite.client.plugins.microbot.accountstarter.logic.Action;
 import net.runelite.client.plugins.microbot.accountstarter.logic.ApPace;
 import net.runelite.client.plugins.microbot.accountstarter.logic.Choices;
+import net.runelite.client.plugins.microbot.accountstarter.logic.Completion;
+import net.runelite.client.plugins.microbot.accountstarter.logic.ConfigCheck;
 import net.runelite.client.plugins.microbot.accountstarter.logic.Decision;
 import net.runelite.client.plugins.microbot.accountstarter.logic.FreeSource;
 import net.runelite.client.plugins.microbot.accountstarter.logic.Habits;
@@ -39,29 +49,39 @@ import net.runelite.client.plugins.microbot.accountstarter.logic.NeedResolver;
 import net.runelite.client.plugins.microbot.accountstarter.logic.Needs;
 import net.runelite.client.plugins.microbot.accountstarter.logic.PanelModel;
 import net.runelite.client.plugins.microbot.accountstarter.logic.Planner;
+import net.runelite.client.plugins.microbot.accountstarter.logic.Phase;
 import net.runelite.client.plugins.microbot.accountstarter.logic.PlannerMemory;
 import net.runelite.client.plugins.microbot.accountstarter.logic.Progress;
+import net.runelite.client.plugins.microbot.accountstarter.logic.Recovery;
 import net.runelite.client.plugins.microbot.accountstarter.logic.Resolution;
 import net.runelite.client.plugins.microbot.accountstarter.logic.SessionHistory;
 import net.runelite.client.plugins.microbot.accountstarter.logic.ResumeState;
 import net.runelite.client.plugins.microbot.accountstarter.logic.Spots;
+import net.runelite.client.plugins.microbot.accountstarter.logic.StepCheck;
 import net.runelite.client.plugins.microbot.accountstarter.logic.Surplus;
 import net.runelite.client.plugins.microbot.accountstarter.logic.XpGuard;
 import net.runelite.client.plugins.microbot.accountstarter.model.ApPath;
 import net.runelite.client.plugins.microbot.accountstarter.model.ApTask;
 import net.runelite.client.plugins.microbot.accountstarter.model.TaskState;
 import net.runelite.client.plugins.microbot.accountstarter.run.Activity;
+import net.runelite.client.plugins.microbot.accountstarter.run.Attackers;
+import net.runelite.client.plugins.microbot.accountstarter.run.BreakLock;
+import net.runelite.client.plugins.microbot.accountstarter.run.AntiBan;
 import net.runelite.client.plugins.microbot.accountstarter.run.CombatActivity;
 import net.runelite.client.plugins.microbot.accountstarter.run.FocusActivity;
 import net.runelite.client.plugins.microbot.accountstarter.run.FoodRunActivity;
+import net.runelite.client.plugins.microbot.accountstarter.run.Kit;
 import net.runelite.client.plugins.microbot.accountstarter.logic.QuestLampChoice;
 import net.runelite.client.plugins.microbot.accountstarter.run.MudfootActivity;
+import net.runelite.client.plugins.microbot.accountstarter.run.PathActionActivity;
 import net.runelite.client.plugins.microbot.accountstarter.run.GatherActivity;
 import net.runelite.client.plugins.microbot.util.dialogues.Rs2Dialogue;
 import net.runelite.client.plugins.microbot.util.shop.Rs2Shop;
 import net.runelite.client.plugins.microbot.accountstarter.run.TabHome;
 import net.runelite.client.plugins.microbot.accountstarter.run.JonActivity;
 import net.runelite.client.plugins.microbot.accountstarter.run.LampActivity;
+import net.runelite.client.plugins.microbot.accountstarter.run.LiveRecorder;
+import net.runelite.client.plugins.microbot.accountstarter.run.Events;
 import net.runelite.client.plugins.microbot.accountstarter.run.Outcome;
 import net.runelite.client.plugins.microbot.accountstarter.run.SnapshotReader;
 import net.runelite.client.plugins.microbot.accountstarter.run.SessionSetup;
@@ -74,17 +94,17 @@ import net.runelite.client.plugins.microbot.util.player.Rs2Player;
 
 @Singleton
 @Slf4j
-public class AccountStarterScript extends Script {
-    private static final long PARK_RETRY_MS = 20 * 60_000L;
-    private static final int PARK_RETRY_SPREAD_MS = 20 * 60_000;
-    private static final int QUEST_TRIES = 3;
-    /** Tries of a Jon, lamp or voucher step before a failure stops the run. */
-    private static final int STEP_TRIES = 3;
-    /** Times a parked task is brought forward when nothing else is left to do. */
-    private static final int EARLY_RETRIES = 3;
-
+public class AccountStarterScript extends StateMachineScript<Phase> {
     private static final int MAX_LOOP_ERRORS = 20;
     private static final long ERROR_LOG_GAP_MS = 60_000L;
+    /** stopPlugin is fire-and-forget on the EDT: ask again this often while the loop still runs. */
+    static final long STOP_RETRY_MS = 30_000L;
+    private static final int MAX_STOP_RETRY_LOGS = 5;
+    /** Stop requests, the first included, before the loop is cancelled here instead of asking again. */
+    static final int MAX_STOP_REQUESTS = 10;
+    static final String STOP_UNCONFIRMED = "stop not confirmed by the plugin manager";
+    /** Shared across runs: a shutdown's late restore must not undo a newer run's "off". */
+    private static final RetaliateRestore RETALIATE = new RetaliateRestore();
     private static final Path DIR = RuneLite.RUNELITE_DIR.toPath().resolve("microbot").resolve("irked-adventurepaths");
 
     private AccountStarterConfig config;
@@ -103,7 +123,8 @@ public class AccountStarterScript extends Script {
     private SnapshotReader reader;
     private PlannerMemory memory;
     private SessionSetup setup = new SessionSetup(new Random());
-    private final Map<ApTask, String> parked = Collections.synchronizedMap(new EnumMap<>(ApTask.class));
+    /** Every recovery budget and park of this account's run; replaced on a new run or account, nowhere else. */
+    private volatile Recovery recovery = new Recovery();
     private final Set<String> warnedUnbuilt = new HashSet<>();
     private volatile Activity current;
     private volatile Watchdogs watchdogs;
@@ -111,30 +132,36 @@ public class AccountStarterScript extends Script {
     private volatile Decision currentDecision;
     @Getter
     private volatile AccountSnapshot lastSnapshot;
-    private volatile boolean wantsFood;
-    private volatile boolean questGaveUp;
-    private int questParks;
-    private volatile long foodBlockedUntil;
-    private final Map<ApTask, Long> parkedUntil = new ConcurrentHashMap<>();
-    private final Map<ApTask, Integer> earlyRetries = new EnumMap<>(ApTask.class);
-    private final Map<Decision.Kind, Integer> stepFails = new EnumMap<>(Decision.Kind.class);
+    private final Map<ApTask, Integer> harlanWaits = new EnumMap<>(ApTask.class);
+    private long harlanWaitUntil;
+    private Set<ApTask> harlanWaitTasks = Collections.emptySet();
     private final AtomicReference<String> sessionSpot = new AtomicReference<>();
     @Getter
     private volatile long sessionStartMs;
     private int firstTick;
-    private Decision.Kind lastStepKind;
     private ApTask lastFocused;
-    private String lastStepFingerprint;
     @Getter
     private volatile String status = "";
     /** stopPlugin toggles on the EDT later, so the loop must not plan once this is set. */
     private volatile boolean stopping;
+    /** When stop() last asked the plugin manager to stop this plugin; 0 when it has not. */
+    private volatile long stopAskedMs;
+    private int stopRetries;
+    /** The break lock was on before this run (another script's): not ours to release. */
+    private volatile boolean lockForeign;
+    /** Auto retaliate before this run first turned it off; null while untouched. */
+    private volatile Boolean retaliateWasOn;
+    private volatile int runGeneration;
     private int loopErrors;
     private BreakPreparation.Handle breakPrep;
     private SessionHistory history;
     /** Task states when this session first read them; the history entry counts against these. */
     private Map<ApTask, TaskState> sessionBaseline;
+    @Getter
     private volatile String stopReason;
+    /** How the run ended, null while it runs; the panel and the final stop line read it. */
+    @Getter
+    private volatile Completion completion;
     @Getter
     private volatile String historyLine;
     private long lastErrorLogMs;
@@ -144,20 +171,33 @@ public class AccountStarterScript extends Script {
     private volatile boolean finished;
     @Getter
     private volatile PanelModel.XpSample xpSample;
+    /** Facts the derived Phase is computed from, besides the ones above. */
+    private volatile boolean waiting;
+    private volatile int tickNow;
+    /** Game tick the not-participating varbit was first seen on, or -1. */
+    private int stopSeenTick = -1;
+    /** Snapshot from when the running step started; the step's expected change is checked against it. */
+    private volatile AccountSnapshot stepBefore;
+    private Phase lastPhase = Phase.STARTING;
+    private volatile String lastObjective = "-";
+    private volatile String lastReason = "-";
 
     public boolean run(AccountStarterConfig config, AccountStarterPlugin plugin, ItemManager itemManager) {
         this.config = config;
         this.plugin = plugin;
         this.itemManager = itemManager;
+        // shops spend against the Spending limit; the account's state is loaded later, so read it when asked
+        Kit.useWallet(() -> state == null ? 0 : budget(read()), n -> {
+            if (state == null || n <= 0) return;
+            state.setCoinsSpent(state.getCoinsSpent() + n);
+            saveState();
+        });
         accountHash = -1;
         accountKey = null;
         store = null;
         state = null;
         reader = null;
-        parked.clear();
-        parkedUntil.clear();
-        earlyRetries.clear();
-        stepFails.clear();
+        recovery = new Recovery();
         warnedUnbuilt.clear();
         current = null;
         currentDecision = null;
@@ -165,47 +205,62 @@ public class AccountStarterScript extends Script {
         sessionStartMs = System.currentTimeMillis();
         firstTick = -1;
         setup = new SessionSetup(new Random());
-        lastStepKind = null;
-        lastStepFingerprint = null;
         lastFocused = null;
         status = "starting";
+        waiting = false;
+        stopSeenTick = -1;
+        stepBefore = null;
+        lastPhase = Phase.STARTING;
+        lastObjective = lastReason = "-";
         stopping = false;
+        stopAskedMs = 0;
+        stopRetries = 0;
+        retaliateWasOn = null;
+        runGeneration = RETALIATE.begin();
+        // the last run's restore is still owed and its thread now stands down: this run puts retaliate back instead
+        if (RETALIATE.inherit()) retaliateWasOn = true;
         loopErrors = 0;
         lastErrorLogMs = 0;
         settled = false;
         finished = false;
-        questGaveUp = false;
-        questParks = 0;
-        foodBlockedUntil = 0;
-        wantsFood = false;
+        resetWaits();
         sessionSpot.set(null);
         xpSample = null;
         history = null;
         historyLine = null;
         sessionBaseline = null;
         stopReason = null;
-        watchdogs = new Watchdogs(config, this::abortActivity, this::stop);
-        // an earlier script may have left the lock on, and then no break would ever start
-        BreakHandlerScript.setLockState(false);
+        completion = null;
+        watchdogs = new Watchdogs(config, this::abortActivity);
+        // a lock already on belongs to another script: releasing it would let a break start in the middle of its work
+        lockForeign = BreakLock.begin();
+        if (lockForeign) log.info("Account Starter: another script holds the break lock; leaving it alone");
         if (breakPrep != null) breakPrep.close();
         breakPrep = BreakPreparation.register("irked-accountstarter");
+        AntiBan.setup();
+        ConfigCheck.Result check = configCheck();
+        Events.emit("config", "blocked", check.blocked(), "errors", String.join(" | ", check.getErrors()),
+                "notes", String.join(" | ", check.getNotes()));
         log.info("Account Starter {} started", AccountStarterPlugin.version);
         mainScheduledFuture = scheduledExecutorService.scheduleWithFixedDelay(this::loop, 0, 300, TimeUnit.MILLISECONDS);
         return true;
     }
 
     public Map<ApTask, String> getParked() {
-        synchronized (parked) {
-            // EnumMap's copy constructor throws on an empty non-EnumMap source (parked is a synchronized wrapper)
-            Map<ApTask, String> copy = new EnumMap<>(ApTask.class);
-            copy.putAll(parked);
-            return copy;
-        }
+        return recovery.parked();
     }
 
     private void loop() {
         try {
-            step();
+            if (stopping) {
+                retryStop();
+                return;
+            }
+            // the framework step() checks the base guard and evaluates the phase transitions, then calls onState
+            if (!step()) {
+                watchdogs.paused();
+                answerBreakRequest();
+            }
             loopErrors = 0;
         } catch (Exception e) {
             if (!isRunning() || stopping) return;
@@ -215,24 +270,37 @@ public class AccountStarterScript extends Script {
                 lastErrorLogMs = now;
                 log.warn("Account Starter: loop error ({} in a row): {}", loopErrors, e.toString());
             }
-            if (loopErrors >= MAX_LOOP_ERRORS) stop(MAX_LOOP_ERRORS + " loop errors in a row, last: " + e);
+            if (loopErrors >= MAX_LOOP_ERRORS) stop(Completion.FAILED, MAX_LOOP_ERRORS + " loop errors in a row, last: " + e);
         }
     }
 
-    private void step() {
+    /** What the player set, checked against what the plugin can do; cheap, so the panel asks every frame. */
+    public ConfigCheck.Result configCheck() {
+        return ConfigCheck.check(choices(), config.preset(), config.questOnly(), config.doMudfoot(), config.lampSkill(),
+                config.questLampSkill(), config.buyAtVarrockShops(), config.coinBudget());
+    }
+
+    private void tick() {
         if (stopping) return;
-        if (!super.run()) {
-            watchdogs.paused();
-            answerBreakRequest();
+        ConfigCheck.Result check = configCheck();
+        if (check.blocked()) {
+            stop(Completion.BLOCKED, check.getErrors().get(0));
             return;
         }
         if (!Microbot.isLoggedIn()) {
             watchdogs.paused();
+            // a scene load or world hop is not a logout: pause, keep the settle, XP baseline and watchdogs
+            if (LoopRules.briefOutage(Microbot.getClient().getGameState())) return;
             settled = false;
             firstTick = -1;
             watchdogs.disarm();
             String why = setup.whileLoggedOut();
-            if (why != null) stop(why);
+            if (why != null) stop(Completion.STOPPED, why);
+            return;
+        }
+        // runsWhileLoggedOut() skips super.run()'s world-location check: logged in but not placed yet is not ready
+        if (Rs2Player.getWorldLocation() == null) {
+            watchdogs.paused();
             return;
         }
         if (SessionSetup.breakActive() || !ensureAccount() || setup.busy()) {
@@ -248,15 +316,19 @@ public class AccountStarterScript extends Script {
                 return;
             }
         }
-        if (setup.backFromLogout()) {
+        boolean backFromLogout = setup.backFromLogout();
+        if (backFromLogout) {
             log.info("Account Starter: back in game; re-planning from the game's state");
-            abortCurrent();
+            abortActivity();
         }
         int now = Microbot.getClientThread().invoke(() -> {
             return Microbot.getClient().getTickCount();
         });
+        tickNow = now;
         if (firstTick < 0) firstTick = now;
         AccountSnapshot s = read();
+        // the logout costs the objective nothing: its budgets carry on as they were
+        if (backFromLogout) settle(Outcome.cancelled("logged out"), s);
         if (!s.isLoggedIn() || !LoopRules.settled(now, firstTick, s)) {
             settled = false;
             return;
@@ -268,9 +340,21 @@ public class AccountStarterScript extends Script {
         Set<Skill> protectedNow = choices().getProtectedSkills();
         if (!watchdogs.armedFor(protectedNow)) {
             watchdogs.arm(s, protectedNow);
-            // one hit back gives Hitpoints XP that cannot be taken away
-            if (protectedNow.contains(Skill.HITPOINTS) && !Rs2Combat.setAutoRetaliate(false)) {
-                stop("could not turn auto retaliate off");
+            // one hit back gives combat XP that cannot be taken away
+            if (Attackers.touchesCombat(protectedNow)) {
+                // the player's own setting, put back at shutdown
+                if (retaliateWasOn == null) retaliateWasOn = retaliateOn(Microbot.getVarbitPlayerValue(VarPlayerID.OPTION_NODEF));
+                if (!Rs2Combat.setAutoRetaliate(false)) {
+                    stop(Completion.FAILED, "could not turn auto retaliate off");
+                    return;
+                }
+            }
+        } else if (Attackers.touchesCombat(protectedNow) && retaliateOn(Microbot.getVarbitPlayerValue(VarPlayerID.OPTION_NODEF))) {
+            // an earlier run's late restore, or the player, turned it back on: they want it on again at the end
+            log.info("Account Starter: auto retaliate is on while combat XP is protected; turning it off again");
+            retaliateWasOn = true;
+            if (!Rs2Combat.setAutoRetaliate(false)) {
+                stop(Completion.FAILED, "could not turn auto retaliate off");
                 return;
             }
         }
@@ -290,6 +374,82 @@ public class AccountStarterScript extends Script {
         Global.sleep(random.nextInt(300));
     }
 
+    @Override
+    protected Phase initialState() {
+        return Phase.STARTING;
+    }
+
+    /** Every pair, guarded by the derived phase: the phase is computed from the script's facts, never stored twice. */
+    @Override
+    protected List<Transition<Phase>> defineTransitions() {
+        List<Transition<Phase>> out = new ArrayList<>();
+        for (Phase from : Phase.values()) {
+            for (Phase to : Phase.values()) {
+                if (from != to) out.add(Transition.from(from).when(() -> derivePhase() == to, "phase == " + to)
+                        .because(because(to)).goTo(to));
+            }
+        }
+        return out;
+    }
+
+    private static String because(Phase to) {
+        return "derived phase is " + to;
+    }
+
+    @Override
+    protected void onState(Phase phase) {
+        tick();
+    }
+
+    /** Rethrown so loop() still counts the error towards MAX_LOOP_ERRORS. */
+    @Override
+    protected Phase onError(Phase phase, Exception e) {
+        throw e instanceof RuntimeException ? (RuntimeException) e : new IllegalStateException(e);
+    }
+
+    @Override
+    protected void onTransition(Phase from, Phase to, String reason) {
+        logPhase(from, to);
+    }
+
+    public String getRecoveryStatus() {
+        return recovery.getLastRecovery();
+    }
+
+    public String getPhase() {
+        return derivePhase().name();
+    }
+
+    private Phase derivePhase() {
+        Decision d = currentDecision;
+        Activity a = current;
+        return Phase.of(stopping, finished, settled, a == null || d == null ? null : d.getKind(),
+                a instanceof FoodRunActivity, waiting, recovery.isRecovering());
+    }
+
+    /** One line per phase change, never per tick. */
+    private synchronized void logPhase(Phase from, Phase to) {
+        lastPhase = to;
+        Recovery r = recovery;
+        String blocker = r.parked().isEmpty() ? (stopReason == null ? "-" : stopReason) : r.parkedText();
+        String line = String.format("[AS] %s -> %s objective=%s reason=%s expected=%s observed=%s recovery=%s blocker=%s",
+                from, to, lastObjective, lastReason, r.getLastExpected(), r.getLastObserved(), r.getLastRecovery(), blocker);
+        log.info("{}", line);
+        LiveRecorder.status(line);
+    }
+
+    /** stop() can end the run before the framework gets to evaluate the next transition. */
+    private void logPhaseIfChanged() {
+        Phase now = derivePhase();
+        if (now != lastPhase) logPhase(lastPhase, now);
+    }
+
+    /** Without this super.run() is false while logged out and the relogin branch in tick() never runs. */
+    @Override
+    protected boolean runsWhileLoggedOut() {
+        return true;
+    }
+
     private boolean ensureAccount() {
         long hash = Microbot.getClientThread().invoke(() -> {
             return Microbot.getClient().getAccountHash();
@@ -299,8 +459,6 @@ public class AccountStarterScript extends Script {
         abortCurrent();
         settled = false;
         firstTick = -1;
-        lastStepKind = null;
-        lastStepFingerprint = null;
         lastFocused = null;
         saveState();
         AccountPersonality p = AccountPersonality.load(DIR, hash);
@@ -308,6 +466,7 @@ public class AccountStarterScript extends Script {
         accountKey = p.key();
         store = new ResumeStore(DIR);
         state = store.load(accountKey);
+        sessionSpot.set(state.getCombatSpot());
         history = loadHistory(accountKey);
         historyLine = SessionHistory.line(history.before(sessionStartMs));
         sessionBaseline = null;
@@ -323,17 +482,19 @@ public class AccountStarterScript extends Script {
             state.setHarlanClaimMs(ms);
             saveState();
         });
-        parked.clear();
-        parkedUntil.clear();
-        earlyRetries.clear();
-        stepFails.clear();
-        questGaveUp = false;
-        questParks = 0;
-        foodBlockedUntil = 0;
+        recovery = new Recovery();
+        resetWaits();
         warnedUnbuilt.clear();
         lastSnapshot = null;
+        LiveRecorder.account(p.label());
         log.info("Account Starter: account {} loaded{}", p.label(), p.persistent() ? "" : " (session-only personality)");
         return true;
+    }
+
+    private void resetWaits() {
+        harlanWaits.clear();
+        harlanWaitUntil = 0;
+        harlanWaitTasks = Collections.emptySet();
     }
 
     private void sampleXp(AccountSnapshot s) {
@@ -362,11 +523,11 @@ public class AccountStarterScript extends Script {
     void onGameTick(GameTick e) {
         Watchdogs w = watchdogs;
         if (w != null && isRunning()) w.onGameTick(e);
+        LiveRecorder.status(status);
     }
 
     private void onWatchdog(Outcome o) {
-        if (o.getKind() == Outcome.Kind.CONTINUE) return;
-        if (o.getKind() == Outcome.Kind.NATURAL_POINT) clearCurrent();
+        if (o.getCause() == Outcome.Cause.WAITING) return;
         settle(o, read());
     }
 
@@ -378,33 +539,51 @@ public class AccountStarterScript extends Script {
 
     private boolean plan(AccountSnapshot s) {
         if (stopping) return false;
-        retryParked();
+        waiting = false;
+        Recovery r = recovery;
+        r.retryParked(System.currentTimeMillis());
         Choices base = choices();
+        // activities see the plain choices; only the planner trains an alternative path's tasks instead of the Combat path's
         Choices c = LoopRules.withoutParked(base, getParked().keySet());
+        Choices planned = LoopRules.withoutParked(base.withAlternatives(s.getProgress()), getParked().keySet());
         boolean skiller = base.getChosen().stream().noneMatch(t -> t.path() == ApPath.COMBAT);
+        String questSkip = config.questOnly() || !s.isMudfootToDo() ? null : Planner.questSkipReason(base);
+        if (questSkip != null && warnedUnbuilt.add(questSkip)) log.info("Account Starter: {}", questSkip);
         Decision d = config.questOnly()
                 ? Planner.questOnly(s, config.questLampSkill() != QuestLampChoice.AUTO)
-                : Planner.next(s, c, config.pacing(), memory, habits.tuning(), System.currentTimeMillis(), random,
+                : Planner.next(s, planned, config.pacing(), memory, habits.tuning(), System.currentTimeMillis(), random,
                         false, budget(s), this::bidPrice,
                         t -> LoopRules.tilesTo(s.getLocation(),
-                                Spots.usable(t, s.getLevels(), skiller, Needs.edible(s))));
+                                Spots.usable(t, s.getLevels(), skiller, Needs.edible(s))),
+                        config.questLampSkill() != QuestLampChoice.AUTO);
+        LiveRecorder.decision(d.getKind().name(), d.getTask() == null ? null : d.getTask().name(), d.getReason());
+        lastObjective = d.getTask() != null ? d.getTask().name() : d.getKind().name();
+        lastReason = d.getReason();
+        if (d.getKind() != Decision.Kind.STOP) stopSeenTick = -1;
         switch (d.getKind()) {
             case WAIT:
+                waiting = current == null;
                 return current != null;
             case DONE:
-                if (retrySoon()) return false;
+                if (holdOn(retrySoon() || questWaiting())) return false;
+                // a quest given up is not a full finish: no logout, and the reason says so
+                if (r.getQuestGaveUpReason() != null && !config.questOnly()) {
+                    stop(Completion.BLOCKED, LoopRules.gaveUpFinish(r.getQuestGaveUpReason()) + (r.parked().isEmpty() ? "" : "; parked: " + r.parkedText()));
+                    return false;
+                }
                 logOutIfWanted();
-                if (!parked.isEmpty()) {
-                    stop("finished what could be done; parked: " + parkedText());
+                if (!r.parked().isEmpty()) {
+                    stop(Completion.BLOCKED, "finished what could be done; parked: " + r.parkedText() + membersNote() + r.claimNote());
                 } else {
                     finished = true;
-                    stop(config.questOnly() ? d.getReason() : "all chosen Adventure Path tasks done and claimed");
+                    stop(Completion.FINISHED, (config.questOnly() ? d.getReason() : "all chosen Adventure Path tasks done and claimed") + membersNote() + r.claimNote());
                 }
                 return false;
             case STOP:
                 if (varbitStopFaded()) return false;
-                if (s.getProgress().isParticipating() && !s.getProgress().isIronman() && retrySoon()) return false;
-                stop(parked.isEmpty() ? d.getReason() : d.getReason() + "; parked: " + parkedText());
+                if (holdOn(harlanWaiting(s, planned, d) || questWaiting())) return false;
+                if (s.getProgress().isParticipating() && !s.getProgress().isIronman() && holdOn(retrySoon())) return false;
+                stop(r.parked().isEmpty() ? Completion.STOPPED : Completion.BLOCKED, (r.parked().isEmpty() ? d.getReason() : d.getReason() + "; parked: " + r.parkedText()) + r.claimNote());
                 return false;
             default:
                 break;
@@ -413,14 +592,14 @@ public class AccountStarterScript extends Script {
             if (sameAs(d)) return true;
             abortCurrent();
         }
-        Activity a = activityFor(d, s, c);
+        Activity a = activityFor(d, s, c, planned);
         if (a == null) {
-            String kind = d.getTask() != null ? (d.getTask().path() == ApPath.COMBAT ? "combat" : "gathering") : d.getKind().name();
+            String kind = d.getTask() != null ? (d.getTask().path() == ApPath.GATHERER ? "gathering" : "combat") : d.getKind().name();
             if (warnedUnbuilt.add(kind)) log.info("Account Starter: not built yet: {}", kind);
             if (d.getTask() == null) {
-                stop("not built yet: " + kind);
+                stop(Completion.FAILED, "not built yet: " + kind);
             } else {
-                parked.put(d.getTask(), "not built yet: " + kind);
+                r.parkUnbuilt(d.getTask(), "not built yet: " + kind);
             }
             return false;
         }
@@ -430,7 +609,10 @@ public class AccountStarterScript extends Script {
         }
         current = a;
         currentDecision = d;
+        stepBefore = s;
+        r.newAttempt();
         status = a.describe();
+        LiveRecorder.activity(a.describe());
         log.info("Account Starter: {} ({})", a.describe(), d.getReason());
         String task = d.getTask() != null ? d.getTask().name() : d.getKind().name();
         if (!task.equals(state.getCurrentTask())) {
@@ -440,7 +622,17 @@ public class AccountStarterScript extends Script {
         return true;
     }
 
-    Activity activityFor(Decision d, AccountSnapshot s, Choices c) {
+    private String membersNote() {
+        return recovery.isMembersBlocked() ? "; members rewards not claimed: check Jon by hand" : "";
+    }
+
+    private boolean holdOn(boolean waits) {
+        if (waits) waiting = true;
+        return waits;
+    }
+
+    /** c: the plain choices; planned: the alternative-path-aware ones the planner decided with. */
+    Activity activityFor(Decision d, AccountSnapshot s, Choices c, Choices planned) {
         switch (d.getKind()) {
             case STARTER_KIT:
             case CLAIM_AT_JON:
@@ -448,22 +640,27 @@ public class AccountStarterScript extends Script {
                         .filter(e -> e.getValue() == TaskState.DONE_UNCLAIMED).map(Map.Entry::getKey)
                         .collect(Collectors.toList());
                 return new JonActivity(d.getKind(), unclaimed, store, accountKey, state, pace, random, config, burying(c),
-                        usedLater(s, c));
+                        usedLater(s, planned), () -> StepCheck.membersClaims(read()));
             case DO_TASK: {
-                if (d.getTask() != lastFocused && !Rs2Player.isInCombat() && !Rs2Player.isMoving()) {
+                // an open bank (left by Jon's claim) is the kit's first: the focus waits for the next pause
+                if (!d.getTask().alternative() && d.getTask() != lastFocused && !Rs2Player.isInCombat() && !Rs2Player.isMoving()
+                        && !Rs2Bank.isOpen()) {
                     lastFocused = d.getTask();
                     return new FocusActivity(d.getTask(), habits.getCheckPathsChance(), pace, random);
                 }
                 Activity food = foodFirst(d.getTask(), s, c);
                 if (food != null) return food;
+                if (d.getTask().kind() != ApTask.Kind.LEVEL) {
+                    return new PathActionActivity(d.getTask(), c, this::read, pace, random);
+                }
                 return d.getTask().path() == ApPath.GATHERER
                         ? new GatherActivity(d.getTask(), c, this::read, pace, random, habits, spotSeed)
                         : new CombatActivity(d.getTask(), c, this::read, pace, random, habits, spotSeed, sessionSpot, config.pickUpArrows());
             }
             case DO_QUEST: {
-                if (!config.questOnly() && state.getMudfootStep() == MudfootActivity.Step.START.ordinal()
-                        && Needs.edible(s) < MudfootActivity.MIN_FOOD && Needs.bankedFood(s) == 0
-                        && NeedResolver.canCatchAndCook(s)) {
+                boolean fighting = Rs2Player.isInCombat() || Rs2Player.getInteracting() != null || Rs2Dialogue.isInDialogue();
+                if (!config.questOnly() && !recovery.foodBlocked(System.currentTimeMillis()) && MudfootActivity.foodRunWanted(MudfootActivity.stepOrdinal(s.getQuestStage(), state.getMudfootStep()), fighting, Rs2Bank.getBankLiveEpoch() > 0,
+                        Needs.edible(s), Needs.bankedFood(s), NeedResolver.canCatchAndCook(s))) {
                     return new FoodRunActivity(ApTask.RANGED_5, c, this::read, pace, random, spotSeed, MudfootActivity.MIN_FOOD);
                 }
                 return new MudfootActivity(c, pace, random, config.questOnly(), state.getMudfootStep(), step -> {
@@ -472,11 +669,12 @@ public class AccountStarterScript extends Script {
                 });
             }
             case USE_LAMP:
-                if (s.carried(ApTask.LAMP_ID) > 0 && Planner.lampSkill(c, s.getLevels()).isPresent()) {
-                    return new LampActivity(c, ApTask.LAMP_ID, "Lamp of the Gatherer", lv -> config.lampSkill().resolve(c, lv),
+                if (s.carried(ApTask.LAMP_ID) > 0 && !s.getSetAside().contains(ApTask.LAMP_ID)
+                        && Planner.lampSkill(planned, s.getLevels()).isPresent()) {
+                    return new LampActivity(planned, ApTask.LAMP_ID, "Lamp of the Gatherer", lv -> config.lampSkill().resolve(planned, lv),
                             pace, random);
                 }
-                return new LampActivity(c, ApTask.QUEST_LAMP_ID, "antique lamp", lv -> config.questLampSkill().resolve(c, lv),
+                return new LampActivity(planned, ApTask.QUEST_LAMP_ID, "antique lamp", lv -> config.questLampSkill().resolve(planned, lv),
                         pace, random);
             case REDEEM_VOUCHER:
                 return new VoucherActivity(d.getVoucher(), pace, random, burying(c));
@@ -497,7 +695,7 @@ public class AccountStarterScript extends Script {
     }
 
     private Activity foodFirst(ApTask task, AccountSnapshot s, Choices c) {
-        if (task.path() != ApPath.COMBAT) return null;
+        if (!task.fights()) return null;
         for (Need n : Needs.forTask(task, s)) {
             if (n.getFree() != FreeSource.CATCH_AND_COOK) continue;
             Resolution r = NeedResolver.resolve(n, s, false, 0, id -> 0, 1);
@@ -514,86 +712,102 @@ public class AccountStarterScript extends Script {
         return Surplus.budget(config.coinBudget(), state.getCoinsSpent(), s.getCoins(), config.coinReserve());
     }
 
+    /** Recovery decides; this only carries out its verdict. */
     private void settle(Outcome o, AccountSnapshot s) {
-        switch (o.getKind()) {
-            case CONTINUE:
-                return;
-            case NATURAL_POINT:
-                if (CombatActivity.OUT_OF_FOOD.equals(o.getReason())) wantsFood = true;
-                if (o.isReplan()) clearCurrent();
+        Activity a = current;
+        Decision d = currentDecision;
+        String objective = objectiveOf(d);
+        boolean expectedWait = o.getCause() == Outcome.Cause.WAITING;
+        if (!expectedWait) {
+            Events.emit("outcome", "kind", o.getKind(), "cause", o.getCause(), "objective", objective, "reason", o.getReason());
+        }
+        Map<ApTask, String> parkedBefore = expectedWait ? null : new EnumMap<>(ApTask.class);
+        if (parkedBefore != null) parkedBefore.putAll(recovery.parked());
+        String recoveryBefore = recovery.getLastRecovery();
+        Recovery.Source source = a instanceof LampActivity ? Recovery.Source.LAMP
+                : a instanceof FoodRunActivity ? Recovery.Source.FOOD_RUN : Recovery.Source.OTHER;
+        AccountSnapshot after = s;
+        if (o.getCause() == Outcome.Cause.COMPLETED) {
+            clearCurrent();
+            if (Recovery.checksStep(d, source)) {
+                // varbits can land a tick after the dialogue closes: give the expected change a moment before calling it a miss
+                AccountSnapshot before = stepBefore;
+                Global.sleepUntil(() -> StepCheck.mismatch(d, before, read()) == null, 1800);
+            }
+            after = read();
+        }
+        Recovery.Attempt attempt = new Recovery.Attempt(d, source, a instanceof LampActivity ? ((LampActivity) a).getLampId() : 0,
+                a instanceof JonActivity && ((JonActivity) a).isMembersStalled(), stepBefore, after, config.questOnly());
+        Recovery.Settled v = recovery.settle(attempt, o, System.currentTimeMillis(), random);
+        if (!expectedWait) settledEvents(o, d, objective, v, parkedBefore, recoveryBefore);
+        switch (v.getVerdict()) {
+            case PLAN:
                 plan(s);
                 return;
-            case DONE: {
-                log.info("Account Starter: done: {}", o.getReason());
-                Decision d = currentDecision;
+            case REPLAN:
                 clearCurrent();
-                if (d == null || d.getTask() != null) {
-                    lastStepKind = null;
-                    return;
-                }
-                stepFails.remove(d.getKind());
-                String fp = LoopRules.fingerprint(read());
-                if (LoopRules.repeatsWithoutProgress(lastStepKind, lastStepFingerprint, d.getKind(), fp)) {
-                    stop(d.getKind() == Decision.Kind.CLAIM_AT_JON
-                            ? "Jon gave nothing twice; the rewards left may need a members world"
-                            : d.getKind() + " finished twice without changing anything");
-                    return;
-                }
-                lastStepKind = d.getKind();
-                lastStepFingerprint = fp;
+                plan(s);
                 return;
-            }
-            default:
-                if (JonActivity.OPTED_OUT.equals(o.getReason()) || JonActivity.NOT_REJOINED.equals(o.getReason())) {
-                    stop(o.getReason());
-                    return;
-                }
-                if (current instanceof FoodRunActivity) {
-                    log.info("Account Starter: no food runs for a while: {}", o.getReason());
-                    foodBlockedUntil = System.currentTimeMillis() + PARK_RETRY_MS + random.nextInt(PARK_RETRY_SPREAD_MS);
-                    wantsFood = false;
-                    clearCurrent();
-                    return;
-                }
-                Decision d = currentDecision;
+            case CLEAR:
                 clearCurrent();
-                if (d != null && d.getTask() != null) {
-                    log.info("Account Starter: parked {}: {}", d.getTask(), o.getReason());
-                    parked.put(d.getTask(), o.getReason());
-                    parkedUntil.put(d.getTask(), System.currentTimeMillis() + PARK_RETRY_MS + random.nextInt(PARK_RETRY_SPREAD_MS));
-                } else if (d != null && d.getKind() == Decision.Kind.DO_QUEST) {
-                    if (++questParks < QUEST_TRIES) {
-                        log.info("Account Starter: Mudfoot's Big Adventure parked, trying again: {}", o.getReason());
-                    } else {
-                        log.info("Account Starter: Mudfoot's Big Adventure set aside this session: {}", o.getReason());
-                        questGaveUp = true;
-                        if (config.questOnly()) stop(o.getReason());
-                    }
-                } else if (d != null && stepFails.merge(d.getKind(), 1, Integer::sum) < STEP_TRIES) {
-                    log.info("Account Starter: {} failed, trying again: {}", d.getKind(), o.getReason());
-                } else {
-                    stop(o.getReason());
-                }
+                return;
+            case STOP:
+                stop(Completion.forCause(o.getCause()), v.getReason());
+                return;
+            default:
+        }
+    }
+
+    private static String objectiveOf(Decision d) {
+        return d == null ? "-" : d.getTask() != null ? d.getTask().name() : d.getKind().name();
+    }
+
+    /** One line each for what Recovery decided: the verdict, a new park, a finished task, a Jon claim. */
+    private void settledEvents(Outcome o, Decision d, String objective, Recovery.Settled v, Map<ApTask, String> parkedBefore,
+                               String recoveryBefore) {
+        if (v.getVerdict() != Recovery.Verdict.KEEP) {
+            Events.emit("verdict", "verdict", v.getVerdict(), "objective", objective, "reason", v.getReason());
+        }
+        recovery.parked().forEach((t, why) -> {
+            if (!why.equals(parkedBefore.get(t))) Events.emit("park", "objective", t.name(), "reason", why);
+        });
+        String lr = recovery.getLastRecovery();
+        if (d != null && d.getKind() == Decision.Kind.CLAIM_AT_JON && "claim parked".equals(lr) && !lr.equals(recoveryBefore)) {
+            Events.emit("park", "objective", objective, "reason", o.getReason());
+        }
+        if (o.getCause() == Outcome.Cause.COMPLETED && d != null && d.getTask() != null) Events.emit("task_done", "task", objective);
+        if (d != null && d.getKind() == Decision.Kind.CLAIM_AT_JON && o.getCause() != Outcome.Cause.PROGRESS) {
+            String result = o.getCause() != Outcome.Cause.COMPLETED ? o.getCause().name().toLowerCase(java.util.Locale.ENGLISH)
+                    : v.getVerdict() == Recovery.Verdict.STOP ? "failed" : recovery.isRecovering() ? "retry" : "ok";
+            Events.emit("claim", "result", result);
         }
     }
 
     private AccountSnapshot read() {
         AccountSnapshot base = reader.read(Rs2Bank.getBankLiveEpoch() > 0);
-        AccountSnapshot s = base.toBuilder()
-                .foodBlocked(System.currentTimeMillis() < foodBlockedUntil).shopsAllowed(config.buyAtVarrockShops()).optInAllowed(config.allowOptIn()).foodStock(habits.getFoodStock()).protectedSkills(choices().getProtectedSkills()).wantsFood(wantsFood)
-                .mudfootToDo(base.isMudfootToDo() && (config.doMudfoot() || config.questOnly()) && !questGaveUp).build();
-        if (wantsFood && Needs.edible(s) > 0) wantsFood = false;
+        AccountSnapshot s = recovery.overlay(base, System.currentTimeMillis(), config.doMudfoot() || config.questOnly()).toBuilder()
+                .shopsAllowed(config.buyAtVarrockShops()).optInAllowed(config.allowOptIn()).foodStock(habits.getFoodStock())
+                .protectedSkills(choices().getProtectedSkills()).build();
         lastSnapshot = s;
         return s;
     }
 
-    /** Not-participating and ironman come from varbits that can lag a login: confirm once before stopping. */
+    /**
+     * Not-participating and ironman come from varbits that can lag a login: seen once, hold off on a later tick before
+     * stopping on it. True means do not stop (yet, or it faded).
+     */
     private boolean varbitStopFaded() {
         Progress p = read().getProgress();
-        if (p.isParticipating() && !p.isIronman()) return false;
-        Global.sleep(1200);
-        p = read().getProgress();
-        return p.isParticipating() && !p.isIronman();
+        boolean good = p.isParticipating() && !p.isIronman();
+        if (good) {
+            boolean faded = stopSeenTick >= 0;
+            stopSeenTick = -1;
+            return faded;
+        }
+        if (stopSeenTick < 0) stopSeenTick = tickNow;
+        if (tickNow <= stopSeenTick) return true;
+        stopSeenTick = -1;
+        return false;
     }
 
     Choices choices() {
@@ -618,11 +832,6 @@ public class AccountStarterScript extends Script {
         return c != null && c.getKind() == d.getKind() && c.getTask() == d.getTask() && c.getVoucher() == d.getVoucher();
     }
 
-    private String parkedText() {
-        return getParked().entrySet().stream().map(e -> e.getKey().name() + ": " + e.getValue())
-                .collect(Collectors.joining("; "));
-    }
-
     private void clearCurrent() {
         current = null;
         currentDecision = null;
@@ -641,6 +850,7 @@ public class AccountStarterScript extends Script {
 
     /** stop() on the script thread and shutdown() on the EDT can both save. */
     private synchronized void saveState() {
+        if (state != null) state.setCombatSpot(sessionSpot.get());
         if (store != null && state != null) store.save(accountKey, state);
         saveHistory();
     }
@@ -680,46 +890,144 @@ public class AccountStarterScript extends Script {
         if (config.logOutWhenDone()) log.info("Account Starter: logging out: {}", Rs2Player.logoutWithoutAutoLogin());
     }
 
-    private void retryParked() {
-        long now = System.currentTimeMillis();
-        parkedUntil.entrySet().removeIf(e -> {
-            if (now < e.getValue()) return false;
-            log.info("Account Starter: trying parked {} again", e.getKey());
-            parked.remove(e.getKey());
-            return true;
-        });
+    /** Nothing else is left to do: parked work is tried again shortly instead of stopping (Recovery.retrySoon). */
+    private boolean retrySoon() {
+        boolean waits = recovery.retrySoon(System.currentTimeMillis(), random);
+        if (waits) status = "nothing else to do; trying parked tasks again shortly";
+        return waits;
+    }
+
+    /** The quest was parked a few minutes ago and is still to do: wait for its retry instead of ending the run. */
+    private boolean questWaiting() {
+        long left = recovery.questWaitMs(System.currentTimeMillis());
+        if (left <= 0) return false;
+        status = "waiting to try Mudfoot's Big Adventure again (" + (left / 60_000 + 1) + " min)";
+        return true;
     }
 
     /**
-     * Nothing else is left to do: try the parked tasks again in a minute or three instead of stopping on the first
-     * park. Each task is brought forward EARLY_RETRIES times; after that the run stops as before.
+     * The only thing in the way is Captain Harlan's 30-minute cooldown: wait it out, then plan again. Each blocked task
+     * gets LoopRules.MAX_HARLAN_WAITS waits, so this can never go on forever.
      */
-    private boolean retrySoon() {
+    private boolean harlanWaiting(AccountSnapshot s, Choices planned, Decision d) {
         long now = System.currentTimeMillis();
-        long soon = now + 60_000L + random.nextInt(120_000);
-        boolean waiting = false;
-        for (Map.Entry<ApTask, Long> e : parkedUntil.entrySet()) {
-            // this runs every loop while waiting: only an entry beyond the whole window is brought forward
-            if (e.getValue() > now + 180_000L) {
-                if (earlyRetries.merge(e.getKey(), 1, Integer::sum) > EARLY_RETRIES) continue;
-                e.setValue(soon);
-                log.info("Account Starter: nothing else to do; trying parked {} again shortly", e.getKey());
+        Set<ApTask> blocked = d.getParked().keySet();
+        if (now < harlanWaitUntil) {
+            // re-checked every loop: a wait ends as soon as what it waits for has changed
+            Progress p = s.getProgress();
+            if (LoopRules.harlanWaitValid(p.isParticipating() && !p.isIronman(), recovery.isQuestPending(), harlanWaitTasks, blocked,
+                    Planner.harlanBlocks(s, planned, config.pacing(), habits.tuning(), now, t -> 0))) {
+                status = "waiting for Captain Harlan (" + HarlanClaim.minutesLeft(now) + " min)";
+                return true;
             }
-            waiting = true;
+            log.info("Account Starter: the Captain Harlan wait no longer applies; planning again");
+            harlanWaitUntil = 0;
         }
-        if (waiting) status = "nothing else to do; trying parked tasks again shortly";
-        return waiting;
+        if (recovery.isQuestPending() || HarlanClaim.ready(now) || !LoopRules.harlanWaitAllowed(blocked, harlanWaits)
+                || !Planner.harlanBlocks(s, planned, config.pacing(), habits.tuning(), now, t -> 0)) {
+            return false;
+        }
+        blocked.forEach(t -> harlanWaits.merge(t, 1, Integer::sum));
+        harlanWaitTasks = EnumSet.copyOf(blocked);
+        harlanWaitUntil = now + HarlanClaim.minutesLeft(now) * 60_000L + 5_000L;
+        log.info("Account Starter: only Captain Harlan's cooldown is in the way; waiting {} min", HarlanClaim.minutesLeft(now));
+        status = "waiting for Captain Harlan (" + HarlanClaim.minutesLeft(now) + " min)";
+        return true;
     }
 
-    private void stop(String reason) {
+    private void stop(Completion how, String reason) {
         if (stopping) return;
         stopping = true;
         status = reason;
         stopReason = reason;
+        completion = how;
+        // before the phase line: the summariser ends a session on the first of the two
+        Events.emit("stop", "state", how, "reason", reason);
+        logPhaseIfChanged();
         log.info("Account Starter: stopping: {}", reason);
         abortCurrent();
         saveState();
+        stopAskedMs = System.currentTimeMillis();
         Microbot.stopPlugin(plugin);
+    }
+
+    /** The loop still firing after stop() means the plugin manager has not stopped the plugin: ask again. */
+    private void retryStop() {
+        long asked = stopAskedMs;
+        long now = System.currentTimeMillis();
+        if (asked == 0 || !stopRetryDue(now, asked)) return;
+        if (!mayAskAgain(stopRetries)) {
+            // the plugin manager never stopped us: end the loop here rather than ask forever
+            stopAskedMs = 0;
+            stopReason = stopReason + " (" + STOP_UNCONFIRMED + ")";
+            status = stopReason;
+            log.warn("Account Starter: {} after {} requests; cancelling the script loop", STOP_UNCONFIRMED, MAX_STOP_REQUESTS);
+            Events.emit("stop", "state", completion, "reason", STOP_UNCONFIRMED);
+            // the plugin's own cleanup, not just the loop: event handlers, overlay and recorder go too
+            plugin.cleanUp();
+            return;
+        }
+        stopAskedMs = now;
+        if (++stopRetries <= MAX_STOP_RETRY_LOGS) {
+            log.warn("Account Starter: still running {} s after stopping ({}); asking the plugin manager again",
+                    (now - asked) / 1000, stopReason);
+        }
+        Microbot.stopPlugin(plugin);
+    }
+
+    static boolean stopRetryDue(long now, long askedMs) {
+        return now - askedMs >= STOP_RETRY_MS;
+    }
+
+    /** stop() made the first request; {@code retries} more have been made since. */
+    static boolean mayAskAgain(int retries) {
+        return 1 + retries < MAX_STOP_REQUESTS;
+    }
+
+    /** OPTION_NODEF is 0 while auto retaliate is on. */
+    static boolean retaliateOn(int optionNodef) {
+        return optionNodef == 0;
+    }
+
+    /** shutdown() runs on the EDT, and the tab switch and click wait on the game: their own thread does it. */
+    private static void restoreRetaliate(int generation, Plugin self) {
+        Thread t = new Thread(() -> {
+            if (!RETALIATE.claim(generation)) {
+                log.info("Account Starter: a newer run started; it puts auto retaliate back instead");
+                return;
+            }
+            // shortcut: RETALIATE is per classloader, so after a jar hot-swap only this plugin-manager check sees the new
+            // run, and a run starting after it can still race; upgrade with a client-side owner-token API for retaliate
+            if (anotherRunLive(Microbot.getPluginManager().getPlugins(), self,
+                    p -> Microbot.getPluginManager().isPluginActive(p) || Microbot.getPluginManager().isPluginEnabled(p))) {
+                log.info("Account Starter: another Account Starter is running; it owns auto retaliate now");
+                return;
+            }
+            if (!Microbot.isLoggedIn()) {
+                log.warn("Account Starter: logged out, so auto retaliate stays off; turn it back on in the Combat tab");
+                return;
+            }
+            if (Rs2Combat.setAutoRetaliate(true)) {
+                log.info("Account Starter: auto retaliate turned back on");
+            } else {
+                log.warn("Account Starter: could not turn auto retaliate back on; turn it on in the Combat tab");
+            }
+        }, "irked-accountstarter-retaliate");
+        t.setDaemon(true);
+        t.start();
+    }
+
+    /**
+     * Another Account Starter instance, from any classloader, that is on or about to start. Matched by class name,
+     * since a hot-swapped jar's class is a different Class object.
+     */
+    static boolean anotherRunLive(Collection<Plugin> plugins, Plugin self, Predicate<Plugin> live) {
+        for (Plugin p : plugins) {
+            if (p != self && p.getClass().getSimpleName().equals(AccountStarterPlugin.class.getSimpleName()) && live.test(p)) {
+                return true;
+            }
+        }
+        return false;
     }
 
     /** Tells a waiting break handler it may go ahead; ignored when none has asked. */
@@ -730,11 +1038,26 @@ public class AccountStarterScript extends Script {
 
     @Override
     public void shutdown() {
+        if (!stopping && stopReason == null) {
+            completion = Completion.CANCELLED;
+            Events.emit("stop", "state", Completion.CANCELLED, "reason", "stopped by the player");
+        }
         stopping = true;
         if (stopReason == null) stopReason = "stopped";
         super.shutdown();
         abortCurrent();
-        BreakHandlerScript.setLockState(false);
+        // releases only a lock this run took, before returning; a lock another script held at start (lockForeign) stays on
+        BreakLock.end();
+        Boolean wasOn = retaliateWasOn;
+        retaliateWasOn = null;
+        if (Boolean.TRUE.equals(wasOn)) {
+            RETALIATE.owe();
+            restoreRetaliate(runGeneration, plugin);
+        }
+        // the antiban settings are global statics: put back what the player had, like irkedMLM
+        AntiBan.restore();
+        HarlanClaim.clearSaver();
+        Kit.clearWallet();
         if (breakPrep != null) {
             breakPrep.close();
             breakPrep = null;
@@ -742,4 +1065,31 @@ public class AccountStarterScript extends Script {
         saveState();
     }
 
+    /**
+     * Who puts auto retaliate back after a run turned it off: the shutdown's own thread, unless a newer run has started
+     * by then; that run takes the duty over, so a late restore never lands on top of its "off".
+     */
+    static final class RetaliateRestore {
+        private final AtomicInteger runs = new AtomicInteger();
+        private final AtomicBoolean owed = new AtomicBoolean();
+
+        /** A new run: its generation. */
+        int begin() {
+            return runs.incrementAndGet();
+        }
+
+        /** True once, when an earlier run's restore was still owed: the calling run now owes it. */
+        boolean inherit() {
+            return owed.getAndSet(false);
+        }
+
+        void owe() {
+            owed.set(true);
+        }
+
+        /** The restore thread's go-ahead: only while no newer run has started, and only once. */
+        boolean claim(int generation) {
+            return runs.get() == generation && owed.compareAndSet(true, false);
+        }
+    }
 }

@@ -69,10 +69,18 @@ public final class NeedResolver {
         if (free == FreeSource.CATCH_AND_COOK && !buyAllowed) {
             return new Resolution(Kind.PARK, "no food: Fishing/Cooking protected and buying off", coinsNeeded, null);
         }
+        if (!buyAllowed && snap.isShopsAllowed() && free == null && budgetLeft < Needs.shopPrice(need.getBuyItemId())) {
+            return new Resolution(Kind.PARK, spendingLimit(need.getLabel(), budgetLeft), coinsNeeded, null);
+        }
         if (!buyAllowed) {
             return new Resolution(Kind.PARK, need.getLabel() + ": buying is off", coinsNeeded, null);
         }
         return new Resolution(Kind.PARK, "need " + coinsNeeded + " coins for " + need.getLabel(), coinsNeeded, null);
+    }
+
+    /** The park reason when the spending limit leaves nothing for a shop. */
+    public static String spendingLimit(String label, int left) {
+        return label + ": spending limit " + Math.max(0, left) + " coins left";
     }
 
     private static ApTask claimable(Need need, AccountSnapshot snap) {

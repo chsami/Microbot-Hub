@@ -21,6 +21,7 @@ public class Habits {
     int foodStock;
     double restMargin;
     int voucherStart;
+    boolean gatherFirst;
 
     public static Habits draw(long seed) {
         Random r = new Random(seed);
@@ -41,10 +42,11 @@ public class Habits {
         int food = 6 + r.nextInt(5);
         double margin = 0.10 + r.nextDouble() * 0.15;
         int voucher = r.nextInt(4);
-        return new Habits(eat, bank, batch, min, max, noise, bury, glance, skip, premium, stuck, buffer, check, food, margin, voucher);
+        boolean gatherFirst = r.nextBoolean();
+        return new Habits(eat, bank, batch, min, max, noise, bury, glance, skip, premium, stuck, buffer, check, food, margin, voucher, gatherFirst);
     }
 
     public PlannerTuning tuning() {
-        return new PlannerTuning(plannerNoise, claimBatch, blockMinMs, blockMaxMs, buyBuffer, voucherStart);
+        return new PlannerTuning(plannerNoise, claimBatch, blockMinMs, blockMaxMs, buyBuffer, voucherStart, gatherFirst);
     }
 }

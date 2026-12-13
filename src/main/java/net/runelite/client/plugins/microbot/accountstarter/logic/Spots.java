@@ -55,15 +55,19 @@ public final class Spots {
 
     // only these three serve combat tasks: nothing there can kill a fresh account
     private static final List<Entry> TABLE = Arrays.asList(
-        fight("Lumbridge chickens", 3230, 3298, 6, 1, 0, "Chicken"),
-        fight("Lumbridge goblins", 3251, 3242, 10, 5, 1, "Goblin"),
-        fight("Lumbridge cows", 3254, 3278, 12, 2, 1, "Cow", "Cow calf"),
+        // the usual new-player route: chickens until the trained skill is 5, then goblins or cows
+        fight("Lumbridge chickens", 3230, 3298, 6, 1, 0, 1, 4, "Chicken"),
+        fight("Lumbridge goblins", 3251, 3242, 10, 5, 1, 5, 99, "Goblin"),
+        fight("Lumbridge cows", 3254, 3278, 12, 2, 1, 5, 99, "Cow", "Cow calf"),
         e(EnumSet.of(Skill.FISHING), "Lumbridge swamp fishing", 3244, 3153, 4, 1, 4, "Fishing spot"),
         // not Draynor: two aggressive Dark wizards spawn on that spot, deadly at level 3
         e(EnumSet.of(Skill.FISHING), "Lumbridge swamp fishing south", 3239, 3147, 4, 1, 4, "Fishing spot"),
-        // a Mugger (lvl 6, aggressive to combat 12 or less) spawns at 3181,3216
-        e(EnumSet.of(Skill.WOODCUTTING), "Lumbridge castle trees", 3192, 3223, 7, 1, 4, "Tree"),
-        e(EnumSet.of(Skill.WOODCUTTING), "Draynor road trees", 3150, 3231, 7, 1, 4, "Tree"),
+        // a Mugger (lvl 6, max hit 1, aggressive to combat 12 or less) spawns at 3181,3216: the east trees until then
+        new Entry(EnumSet.of(Skill.WOODCUTTING), new Spot("Lumbridge castle trees", new WorldPoint(3192, 3223, 0), 7,
+            Set.of("Tree"), 1, 4, false, 6, 1)),
+        // over the bridge in the goblin field (goblins never attack first); trees read live 2026-12-08:
+        // 3258,3252 3260,3252 3261,3246 3262,3249 3255,3241. Not Draynor: too far and dangerous for a new account
+        e(EnumSet.of(Skill.WOODCUTTING), "East Lumbridge trees", 3259, 3248, 7, 1, 4, "Tree"),
         e(EnumSet.of(Skill.MINING), "East swamp mine copper", 3229, 3147, 4, 1, 4, "Copper rocks", "Tin rocks"),
         // not the west swamp mine: coal, mithril and adamantite only, nothing a level-1 miner can mine
         e(EnumSet.of(Skill.MINING), "East swamp mine tin", 3224, 3147, 4, 1, 4, "Tin rocks", "Copper rocks"));
@@ -77,7 +81,7 @@ public final class Spots {
         new int[]{3222, 3218, 3244, 3153},
         new int[]{3222, 3218, 3239, 3147},
         new int[]{3222, 3218, 3192, 3223},
-        new int[]{3222, 3218, 3150, 3231},
+        new int[]{3222, 3218, 3259, 3248},
         new int[]{3222, 3218, 3229, 3147},
         new int[]{3222, 3218, 3224, 3147});
 
@@ -85,8 +89,8 @@ public final class Spots {
         return new Entry(skills, new Spot(name, new WorldPoint(x, y, 0), radius, Set.of(targets), min, max, false, 0, 0));
     }
 
-    private static Entry fight(String name, int x, int y, int radius, int npcLevel, int npcMaxHit, String... targets) {
-        return new Entry(ALL_COMBAT, new Spot(name, new WorldPoint(x, y, 0), radius, Set.of(targets), 1, 99, false, npcLevel, npcMaxHit));
+    private static Entry fight(String name, int x, int y, int radius, int npcLevel, int npcMaxHit, int min, int max, String... targets) {
+        return new Entry(ALL_COMBAT, new Spot(name, new WorldPoint(x, y, 0), radius, Set.of(targets), min, max, false, npcLevel, npcMaxHit));
     }
 
     public static List<Spot> forTask(ApTask task) {
@@ -102,9 +106,15 @@ public final class Spots {
     }
 
     public static List<Spot> usable(ApTask task, Map<Skill, Integer> levels, boolean skiller, int food) {
+        return usable(task, levels, skiller, food, true);
+    }
+
+    /** inBand false: every spot of the skill, for when the level's own spots are all busy (the one chicken pen). */
+    public static List<Spot> usable(ApTask task, Map<Skill, Integer> levels, boolean skiller, int food, boolean band) {
         int level = levels.getOrDefault(task.skill(), 1);
-        List<Spot> all = forTask(task);
-        List<Spot> inBand = all.stream().filter(s -> s.getMinLevel() <= level && level <= s.getMaxLevel()).collect(Collectors.toList());
+        List<Spot> all = band ? forTask(task) : TABLE.stream().filter(en -> en.skills.contains(task.skill()))
+                .map(en -> en.spot).collect(Collectors.toList());
+        List<Spot> inBand = !band ? all : all.stream().filter(s -> s.getMinLevel() <= level && level <= s.getMaxLevel()).collect(Collectors.toList());
         int combat = combatLevel(levels);
         int hp = levels.getOrDefault(Skill.HITPOINTS, 10);
         int attack = levels.getOrDefault(Skill.ATTACK, 1);
@@ -121,6 +131,8 @@ public final class Spots {
 
     public static boolean safe(Spot spot, Skill trained, int combatLevel, int hitpoints, int attack, int food) {
         if (spot.getNpcLevel() <= 0) return true;
+        // a gathering spot's npc is an aggressive passer-by: it attacks anyone up to twice its level
+        if (!ALL_COMBAT.contains(trained)) return combatLevel > 2 * spot.getNpcLevel();
         if (spot.getNpcLevel() > combatLevel + LEVEL_MARGIN) return false;
         if (spot.getNpcMaxHit() * (food > 0 ? HITS_WITH_FOOD : HITS_NO_FOOD) > hitpoints) return false;
         return !MELEE.contains(trained) || spot.getNpcLevel() <= 2 * attack + 3;

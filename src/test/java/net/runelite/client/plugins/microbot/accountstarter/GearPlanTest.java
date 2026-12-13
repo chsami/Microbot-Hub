@@ -54,7 +54,7 @@ class GearPlanTest {
                 .bank(Map.of(1381, 1, 1385, 1, 556, 400, 558, 400)).build();
         assertEquals(Rs2CombatSpells.EARTH_STRIKE, GearPlan.bestStrike(10, GearPlan.ownedMap(s)));
         assertEquals(1385, GearPlan.bestWeapon(Skill.MAGIC, s).getAsInt());
-        assertEquals(Map.of(556, 225, 558, 225), runeNeeds(s));
+        assertEquals(Map.of(556, 350, 558, 350), runeNeeds(s));
     }
 
     @Test
@@ -63,7 +63,7 @@ class GearPlanTest {
                 .bank(Map.of(1381, 1, 1385, 1, 557, 700, 558, 400)).build();
         assertEquals(Rs2CombatSpells.EARTH_STRIKE, GearPlan.bestStrike(10, GearPlan.ownedMap(s)));
         assertEquals(1381, GearPlan.bestWeapon(Skill.MAGIC, s).getAsInt());
-        assertEquals(Map.of(557, 450, 558, 225), runeNeeds(s));
+        assertEquals(Map.of(557, 700, 558, 350), runeNeeds(s));
     }
 
     @Test
@@ -72,7 +72,7 @@ class GearPlanTest {
                 .bank(Map.of(1381, 1, 1385, 1, 558, 250)).build();
         assertEquals(Rs2CombatSpells.WIND_STRIKE, GearPlan.bestStrike(10, GearPlan.ownedMap(s)));
         assertEquals(1381, GearPlan.bestWeapon(Skill.MAGIC, s).getAsInt());
-        assertEquals(Map.of(558, 308), runeNeeds(s));
+        assertEquals(Map.of(558, 603), runeNeeds(s));
     }
 
     @Test
@@ -80,7 +80,10 @@ class GearPlanTest {
         AccountSnapshot s = AccountSnapshot.builder().levels(Map.of(Skill.MAGIC, 1)).build();
         Map<Integer, Integer> out = new HashMap<>();
         for (Need n : Needs.forTask(ApTask.MAGIC_5, s)) if (n.getLabel().equals("runes")) out.put(n.getBuyItemId(), n.getQuantity());
-        assertEquals(Map.of(556, 57, 558, 57), out);
+        assertEquals(Map.of(556, 71, 558, 71), out); // worst case: every cast splashes
+        assertEquals(71, GearPlan.castsLeft(Rs2CombatSpells.WIND_STRIKE, 388));
+        assertEquals(0, GearPlan.castsLeft(Rs2CombatSpells.WIND_STRIKE, 0));
+        assertEquals(1, GearPlan.castsLeft(Rs2CombatSpells.WIND_STRIKE, 5));
         assertEquals(57, GearPlan.casts(Rs2CombatSpells.WIND_STRIKE, 1, 388));
         assertEquals(71, GearPlan.casts(Rs2CombatSpells.WIND_STRIKE, 388));
         assertEquals(GearPlan.MIN_CASTS, GearPlan.casts(Rs2CombatSpells.FIRE_STRIKE, 20));
@@ -147,8 +150,20 @@ class GearPlanTest {
             assertTrue(GearPlan.bestArmour(s, k).stream().noneMatch(GearPlan.METAL_ARMOUR::contains), k.name());
             assertTrue(GearPlan.takeOff(k).containsAll(Arrays.asList(1137, 1141, 1101, 1105, 1109, 1067)), k.name());
         }
-        assertTrue(GearPlan.takeOff(Skill.DEFENCE).isEmpty());
+        assertEquals(GearPlan.ARROWS, GearPlan.takeOff(Skill.DEFENCE));
+        assertTrue(GearPlan.takeOff(Skill.MAGIC).containsAll(GearPlan.ARROWS));
+        assertTrue(GearPlan.takeOff(Skill.RANGED).stream().noneMatch(GearPlan.ARROWS::contains));
         AccountSnapshot cowlOnly = AccountSnapshot.builder().levels(Map.of(Skill.DEFENCE, 10)).bank(Map.of(1167, 1)).build();
         assertEquals(Arrays.asList(1167), GearPlan.bestArmour(cowlOnly, Skill.ATTACK));
+    }
+
+    @Test
+    void defenceAndTutorialIslandGearAreEquipped() {
+        AccountSnapshot tut = AccountSnapshot.builder().levels(Map.of(Skill.ATTACK, 1, Skill.DEFENCE, 1))
+                .inventory(Map.of(1205, 1, 1277, 1, 1171, 1)).build();
+        assertEquals(1277, GearPlan.bestWeapon(Skill.DEFENCE, tut).getAsInt(), "Defence equips Bronze sword over dagger");
+        assertEquals(Arrays.asList(1171), GearPlan.bestArmour(tut, Skill.DEFENCE), "Melee equips Wooden shield");
+        assertTrue(GearPlan.takeOff(Skill.MAGIC).contains(1171), "Magic takes off Wooden shield");
+        assertTrue(GearPlan.takeOff(Skill.RANGED).contains(1171), "Ranged takes off Wooden shield");
     }
 }

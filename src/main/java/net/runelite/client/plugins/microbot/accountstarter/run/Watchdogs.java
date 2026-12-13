@@ -10,7 +10,6 @@ import java.util.Optional;
 import java.util.Set;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.atomic.AtomicBoolean;
-import java.util.function.Consumer;
 import lombok.extern.slf4j.Slf4j;
 import net.runelite.api.Client;
 import net.runelite.api.Skill;
@@ -18,7 +17,6 @@ import net.runelite.api.coords.WorldPoint;
 import net.runelite.api.events.GameTick;
 import net.runelite.api.gameval.InterfaceID;
 import net.runelite.client.plugins.microbot.Microbot;
-import net.runelite.client.plugins.microbot.breakhandler.BreakHandlerScript;
 import net.runelite.client.plugins.microbot.accountstarter.AccountStarterConfig;
 import net.runelite.client.plugins.microbot.accountstarter.logic.AccountSnapshot;
 import net.runelite.client.plugins.microbot.accountstarter.logic.Spots;
@@ -46,7 +44,6 @@ public final class Watchdogs {
 
     private final AccountStarterConfig config;
     private final Runnable abortActivity;
-    private final Consumer<String> stop;
     private final StuckTracker stuck = new StuckTracker();
     private final AtomicBoolean cancelling = new AtomicBoolean();
 
@@ -62,10 +59,10 @@ public final class Watchdogs {
     private int deaths;
     private boolean stopped;
 
-    public Watchdogs(AccountStarterConfig config, Runnable abortActivity, Consumer<String> stop) {
+    /** Unsafe states come back as {@link Outcome.Cause#UNSAFE}; the script stops the run on them. */
+    public Watchdogs(AccountStarterConfig config, Runnable abortActivity) {
         this.config = config;
         this.abortActivity = abortActivity;
-        this.stop = stop;
     }
 
     public void reset(long stuckAfterMs) {
@@ -169,8 +166,13 @@ public final class Watchdogs {
         if (Rs2Death.hasDeathToHandle()) return Optional.of(recoverDeath());
         Optional<Outcome> st = checkStuck(s, activity);
         if (st.isPresent()) return st;
-        if (!config.questOnly() && membersWorld()) return Optional.of(stopWith("F2P worlds only (world " + Microbot.getClient().getWorld() + ", " + Microbot.getClient().getWorldType() + ")"));
+        if (!membersWorldAllowed(config.questOnly(), membersWorld(), s.isMembers())) return Optional.of(stopWith("members world " + Microbot.getClient().getWorld() + " needs a members account; log in to a free world"));
         return Optional.empty();
+    }
+
+    /** A members world is fine for a members account, or for Quest only (which never touches Adventure Paths rewards). */
+    static boolean membersWorldAllowed(boolean questOnly, boolean membersWorld, boolean member) {
+        return !membersWorld || questOnly || member;
     }
 
     private static boolean tradeVisible() {
@@ -199,20 +201,19 @@ public final class Watchdogs {
         abortActivity.run();
         log.info("Account Starter: died; recovering items");
         boolean ok;
-        boolean wasLocked = BreakHandlerScript.isLockState();
-        BreakHandlerScript.setLockState(true);
+        BreakLock.lock();
         try {
             ok = Rs2Death.recoverItems(config.deathBudget(), config.useDeathsOffice());
         } finally {
-            BreakHandlerScript.setLockState(wasLocked);
+            BreakLock.unlock();
         }
         if (ok) {
             deathFailures = 0;
             if (++deaths >= MAX_DEATHS) return stopWith("died " + MAX_DEATHS + " times this session");
-            return Outcome.natural("recovered after death");
+            return Outcome.recovery("recovered after death");
         }
         if (++deathFailures >= DEATH_TRIES) return stopWith("could not recover items after death");
-        return Outcome.natural("item recovery failed; trying again");
+        return Outcome.recovery("item recovery failed; trying again");
     }
 
     private Optional<Outcome> checkStuck(AccountSnapshot s, String activity) {
@@ -221,15 +222,20 @@ public final class Watchdogs {
         stuck.observe(now, s.getLocation(), xp, activity);
         if (!stuck.stuck(now, stuckAfterMs)) return Optional.empty();
         int strikes = stuck.strikes(activity);
-        if (!config.recoverWhenStuck()) {
-            log.info("Account Starter: {} looks stuck (strike {}); recovery is off", activity, strikes);
-            return Optional.empty();
-        }
-        log.info("Account Starter: {} looks stuck (strike {})", activity, strikes);
+        Outcome o = stuckOutcome(config.recoverWhenStuck(), strikes);
+        log.info("Account Starter: {} looks stuck (strike {}){}", activity, strikes, o == null ? "; recovery is off" : "");
+        if (o == null) return Optional.empty();
         abortActivity.run();
-        return Optional.of(strikes >= STUCK_STRIKES
-                ? Outcome.parked("stuck " + STUCK_STRIKES + " times")
-                : Outcome.natural("stuck; choosing again"));
+        return Optional.of(o);
+    }
+
+    /** Null: only log. With recovery off the strikes still end in a park, so a stuck activity cannot run forever (U2). */
+    static Outcome stuckOutcome(boolean recover, int strikes) {
+        if (strikes >= STUCK_STRIKES) {
+            return Outcome.parked("stuck " + STUCK_STRIKES + " times with no XP and no movement"
+                    + (recover ? "" : " (Recover when stuck is off, so it was not retried in between)") + "; tried again later");
+        }
+        return recover ? Outcome.recovery("stuck; choosing again") : null;
     }
 
     private boolean membersWorld() {
@@ -239,8 +245,7 @@ public final class Watchdogs {
 
     private Outcome stopWith(String reason) {
         stopped = true;
-        stop.accept(reason);
-        return Outcome.cont();
+        return Outcome.unsafe(reason);
     }
 
     private static Map<Skill, Integer> xpNow(Client client) {

@@ -13,12 +13,12 @@ import java.util.function.Supplier;
 import java.util.stream.Collectors;
 import lombok.extern.slf4j.Slf4j;
 import net.runelite.api.Actor;
+import net.runelite.api.NPC;
 import net.runelite.api.Player;
 import net.runelite.api.Skill;
 import net.runelite.api.coords.WorldPoint;
 import net.runelite.api.gameval.ItemID;
 import net.runelite.client.plugins.microbot.Microbot;
-import net.runelite.client.plugins.microbot.breakhandler.BreakHandlerScript;
 import net.runelite.client.plugins.microbot.api.npc.models.Rs2NpcModel;
 import net.runelite.client.plugins.microbot.api.tileitem.models.Rs2TileItemModel;
 import net.runelite.client.plugins.microbot.accountstarter.logic.AccountSnapshot;
@@ -35,11 +35,11 @@ import net.runelite.client.plugins.microbot.accountstarter.logic.Needs;
 import net.runelite.client.plugins.microbot.accountstarter.logic.Spot;
 import net.runelite.client.plugins.microbot.accountstarter.logic.Spots;
 import net.runelite.client.plugins.microbot.accountstarter.logic.XpGuard;
-import net.runelite.client.plugins.microbot.accountstarter.model.ApPath;
 import net.runelite.client.plugins.microbot.accountstarter.model.ApTask;
 import net.runelite.client.plugins.microbot.accountstarter.model.TaskState;
 import net.runelite.client.plugins.microbot.util.Global;
 import net.runelite.client.plugins.microbot.util.bank.Rs2Bank;
+import net.runelite.client.plugins.microbot.util.bank.enums.BankLocation;
 import net.runelite.client.plugins.microbot.util.dialogues.Rs2Dialogue;
 import net.runelite.client.plugins.microbot.util.inventory.Rs2Inventory;
 import net.runelite.client.plugins.microbot.util.inventory.Rs2ItemModel;
@@ -71,7 +71,13 @@ public final class CombatActivity extends WalkingActivity {
     private static final String OUT_OF_ARROWS = "out of arrows";
     /** Own arrows land under the target where each one hit: looted this far from the kill tile. */
     private static final int ARROW_REACH = 8;
-    private static final int BUSY_GAP_MS = 1800;
+    private static final int BUSY_GAP_MIN_MS = 450;
+    private static final int BUSY_GAP_SPAN_MS = 350;
+    /** Per-activity chance to right-click bones buried under a multi-item pile; usually left-click top-of-pile only. */
+    private static final double BONE_RC_MIN = 0.10;
+    private static final double BONE_RC_SPAN = 0.12;
+    private static final int BONE_BATCH_MIN = 3;
+    private static final int BONE_BATCH_SPAN = 4;
     private static final int TICK_MS = 600;
     private static final int PICK_AMONG = 3;
     private static final int FIGHT_CASTS = 10;
@@ -89,11 +95,15 @@ public final class CombatActivity extends WalkingActivity {
     private final Random random;
     private final Habits habits;
     private double eatPoint;
-    private int buryAt = 2;
+    private int buryAt;
+    private boolean buryingBatch;
+    private final double boneRightClickChance;
     private final long spotSeed;
     private final AtomicReference<String> sessionSpot;
 
     private Kit kit;
+    /** One kit for the whole activity: what it learned at one bank visit (a short top-up) must reach the next. */
+    private final Kit supplyKit;
     private boolean styleSet;
     private int bankVisits;
     private boolean fled;
@@ -128,7 +138,7 @@ public final class CombatActivity extends WalkingActivity {
     public CombatActivity(ApTask task, Choices choices, Supplier<AccountSnapshot> snapshots, ApPace pace, Random random,
                           Habits habits, long spotSeed, AtomicReference<String> sessionSpot, boolean pickUpArrows) {
         this.pickUpArrows = pickUpArrows;
-        if (task.path() != ApPath.COMBAT) {
+        if (!task.fights()) {
             throw new IllegalArgumentException("CombatActivity cannot run " + task);
         }
         this.task = task;
@@ -140,7 +150,10 @@ public final class CombatActivity extends WalkingActivity {
         this.habits = habits;
         this.spotSeed = spotSeed;
         this.sessionSpot = sessionSpot;
-        this.kit = newKit();
+        this.supplyKit = newKit();
+        this.kit = supplyKit;
+        this.buryAt = BONE_BATCH_MIN + random.nextInt(BONE_BATCH_SPAN);
+        this.boneRightClickChance = BONE_RC_MIN + random.nextDouble() * BONE_RC_SPAN;
     }
 
     @Override
@@ -175,7 +188,7 @@ public final class CombatActivity extends WalkingActivity {
             styleChosen = true;
         }
         if (style == null || choices.getProtectedSkills().contains(skill)) {
-            return Outcome.parked("no combat style trains " + skill.getName() + " without a protected skill");
+            return Outcome.unavailable("no combat style trains " + skill.getName() + " without a protected skill");
         }
         if (kit != null) {
             Outcome o = whileWalking(null, () -> kit.prepare(Needs.forTask(task, s), keep(s)));
@@ -244,7 +257,8 @@ public final class CombatActivity extends WalkingActivity {
         if (aborted) lock = false;
         if (lock == breaksLocked) return;
         breaksLocked = lock;
-        BreakHandlerScript.setLockState(lock);
+        if (lock) BreakLock.lock();
+        else BreakLock.unlock();
     }
 
     private Outcome fighting(AccountSnapshot s, long now) {
@@ -258,10 +272,12 @@ public final class CombatActivity extends WalkingActivity {
             }
             return Outcome.parked("the combat style left " + style + " mid-fight; stopped attacking");
         }
-        if (skill == Skill.RANGED && ammoFor(s).stream().noneMatch(id -> s.carried(id) > 0)) {
+        if (skill == Skill.RANGED && quiverEmpty(s.getEquipment())) {
+            // arrows in the bag do not fire: the attack stops until they are in the quiver
+            if (wieldArrows(s)) return Outcome.cont();
             target = null;
             stopAttacking();
-            return Outcome.replan(OUT_OF_ARROWS);
+            return Outcome.missing(OUT_OF_ARROWS);
         }
         WorldPoint at = target.getWorldLocation();
         if (at != null) {
@@ -270,17 +286,18 @@ public final class CombatActivity extends WalkingActivity {
         }
         // a killed NPC often despawns before it ever reports dead
         int idx = target.getIndex();
-        boolean gone = Microbot.getRs2NpcCache().query().where(n -> n.getIndex() == idx).firstOnClientThread() == null;
+        boolean gone = Microbot.getRs2NpcCache().query().fromWorldView().where(n -> n.getIndex() == idx).firstOnClientThread() == null;
         if (gone || target.isDead() || target.getHealthRatio() == 0) {
             killTile = lastTargetTile;
             lootTiles.clear();
             lootTiles.addAll(fightTiles);
-            lootUntil = now + LOOT_MS;
+            lootUntil = expectsLoot(choices, skill, pickUpArrows, spot) ? now + LOOT_MS : 0;
             lootPicks = 0;
             target = null;
             failures = 0;
             repicks = 0;
             triedSpots.clear();
+            AntiBan.afterAction();
             return Outcome.cont();
         }
         if (now - fightSince > MAX_FIGHT_MS) {
@@ -297,6 +314,11 @@ public final class CombatActivity extends WalkingActivity {
         }
         if (busy() || target.isInteractingWithPlayer()) {
             lastBusyAt = now;
+            // only a fight that is really on: both sides on each other, nobody else on us, not looting, not low
+            if (!lowHp() && other == null && lootUntil <= now && target.isInteractingWithPlayer()
+                    && Attackers.engaged(target)) {
+                AntiBan.fighting();
+            }
             return Outcome.cont();
         }
         if (now - lastBusyAt > LOST_MS) {
@@ -312,7 +334,15 @@ public final class CombatActivity extends WalkingActivity {
             spotChoices = Spots.usable(task, s.getLevels(), false, Needs.edible(s));
             String stay = sessionSpot.get();
             spot = spotChoices.stream().filter(sp -> sp.getName().equals(stay) && !triedSpots.contains(stay)).findFirst()
-                    .orElseGet(() -> GatherActivity.pickSpot(spotChoices, spotSeed, random, triedSpots));
+                    .orElseGet(() -> {
+                        Spot here = GatherActivity.standingIn(spotChoices, s.getLocation(), triedSpots);
+                        return here != null ? here : GatherActivity.pickSpot(spotChoices, spotSeed, random, triedSpots);
+                    });
+            if (spot == null) {
+                // the level's spots are busy: any safe spot of the skill beats parking
+                spotChoices = Spots.usable(task, s.getLevels(), false, Needs.edible(s), false);
+                spot = GatherActivity.pickSpot(spotChoices, spotSeed, random, triedSpots);
+            }
             if (spot != null && stay == null) sessionSpot.set(spot.getName());
             refused.clear();
             searchStart = 0;
@@ -339,9 +369,13 @@ public final class CombatActivity extends WalkingActivity {
                 return Outcome.parked("the combat style no longer matches " + style + "; not attacking");
             }
             Global.sleep((int) pace.reactionMs(random));
+            // another player can take it during the reaction delay
+            if (!stillAvailable(npc)) {
+                return Outcome.cont();
+            }
             int dist = s.getLocation().distanceTo2D(npc.getWorldLocation());
             lastAttackAt = System.currentTimeMillis();
-            boolean ok = npc.click("Attack") && Global.sleepUntil(
+            boolean ok = HumanClick.npc(npc, "Attack") && Global.sleepUntil(
                     () -> picked.isInteractingWithPlayer() || Rs2Player.getInteracting() != null,
                     Math.min(8000, 1800 + 600 * dist));
             searchStart = 0;
@@ -350,6 +384,9 @@ public final class CombatActivity extends WalkingActivity {
                 fightTiles.clear();
                 lastBusyAt = System.currentTimeMillis();
                 fightSince = lastBusyAt;
+                return Outcome.cont();
+            }
+            if (!stillAvailable(npc)) {
                 return Outcome.cont();
             }
             refused.add(npc.getIndex());
@@ -373,17 +410,51 @@ public final class CombatActivity extends WalkingActivity {
         return Outcome.cont();
     }
 
+    private static boolean stillAvailable(Rs2NpcModel npc) {
+        return Microbot.getClientThread().runOnClientThreadOptional(
+                () -> stillAvailable(npc.getNpc(), Microbot.getClient().getLocalPlayer())).orElse(false);
+    }
+
+    /** The same live NPC in our world view, not dead, and not taken by another player or actor. */
+    static boolean stillAvailable(NPC npc, Player me) {
+        if (npc == null || me == null || me.getWorldView() == null || npc.getWorldView() != me.getWorldView()
+                || me.getWorldView().npcs().byIndex(npc.getIndex()) != npc) {
+            return false;
+        }
+        if (npc.isDead() || npc.getHealthRatio() == 0) {
+            return false;
+        }
+        // our own interaction is not checked: a stuck "can't reach" fight leaves it on the old NPC, and the click retargets
+        Actor theirs = npc.getInteracting();
+        if (theirs != null && theirs != me) {
+            return false;
+        }
+        for (Player p : me.getWorldView().players()) {
+            if (p != me && p.getInteracting() == npc) {
+                return false;
+            }
+        }
+        return me.getInteracting() == npc || theirs == me || npc.getHealthRatio() == -1;
+    }
+
     private List<Rs2NpcModel> freeTargets(int within, Set<WorldPoint> reach) {
         WorldPoint me = Rs2Player.getWorldLocation();
         if (me == null) return List.of();
         Set<Actor> others = othersTargets();
         WorldPoint centre = me.distanceTo(spot.getCenter()) <= spot.getRadius() + 8 ? me : spot.getCenter();
-        return Microbot.getRs2NpcCache().query()
+        return Microbot.getRs2NpcCache().query().fromWorldView()
                 .withNames(spot.getTargets().toArray(new String[0]))
                 .within(centre, Math.max(within, 10))
                 .where(n -> !refused.contains(n.getIndex()) && notTaken(n, others) && reach.contains(n.getWorldLocation()))
                 .toListOnClientThread().stream()
-                .sorted(Comparator.comparingInt(n -> n.getWorldLocation().distanceTo(me)))
+                // a live position read per comparison moves mid-sort and breaks TimSort's contract (live 2026-12-08):
+                // read each distance once, then sort
+                .map(n -> {
+                    WorldPoint at = n.getWorldLocation();
+                    return new java.util.AbstractMap.SimpleImmutableEntry<>(n, at == null ? Integer.MAX_VALUE : at.distanceTo(me));
+                })
+                .sorted(Map.Entry.comparingByValue())
+                .map(Map.Entry::getKey)
                 .collect(Collectors.toList());
     }
 
@@ -417,8 +488,7 @@ public final class CombatActivity extends WalkingActivity {
         Actor with = n.getInteracting();
         Player me = Microbot.getClientThread().runOnClientThreadOptional(() -> Microbot.getClient().getLocalPlayer()).orElse(null);
         if (with == null || me == null) return with == null && n.getHealthRatio() == -1;
-        if (with == me) return true;
-        return with == null && n.getHealthRatio() == -1;
+        return with == me;
     }
 
     private static Set<Actor> othersTargets() {
@@ -440,7 +510,8 @@ public final class CombatActivity extends WalkingActivity {
     }
 
     private boolean busy() {
-        return Rs2Player.isAnimating(BUSY_GAP_MS) || Rs2Player.isMoving() || Rs2Player.getInteracting() != null;
+        return Rs2Player.isAnimating(BUSY_GAP_MIN_MS + random.nextInt(BUSY_GAP_SPAN_MS))
+                || Rs2Player.isMoving() || Rs2Player.getInteracting() != null;
     }
 
     private boolean lowHp() {
@@ -466,14 +537,15 @@ public final class CombatActivity extends WalkingActivity {
             boolean banked = Needs.FOOD.stream().anyMatch(id -> s.getBank().getOrDefault(id, 0) > 0
                     || s.getNotedInventory().getOrDefault(id, 0) > 0);
             switch (outOfFood(s.isBankKnown(), banked, NeedResolver.canCatchAndCook(s))) {
-                case BANK:
-                    flee(OUT_OF_FOOD);
-                    return Outcome.natural(OUT_OF_FOOD);
+                case BANK: {
+                    Outcome parked = flee(OUT_OF_FOOD);
+                    return parked != null ? parked : Outcome.outOfFood(OUT_OF_FOOD, false);
+                }
                 case FOOD_RUN:
                     log.info("Account Starter: out of food; catching and cooking more");
                     target = null;
                     stopAttacking();
-                    return Outcome.replan(OUT_OF_FOOD);
+                    return Outcome.outOfFood(OUT_OF_FOOD, true);
                 default:
                     log.info("Account Starter: no food and none can be made; resting");
                     startRest(now);
@@ -482,10 +554,11 @@ public final class CombatActivity extends WalkingActivity {
         }
         // the server drops an inventory click made in the same tick as an attack
         if (now - lastAttackAt < TICK_MS) return Outcome.cont();
-        int before = Rs2Player.getBoostedSkillLevel(Skill.HITPOINTS);
+        // HP can hide the heal when a hit lands the same tick; the food leaving the bag cannot
+        int before = Rs2Inventory.itemQuantity(food);
         Global.sleep((int) pace.reactionMs(random));
         if (!Rs2Inventory.interact(food, "Eat")
-                || !Global.sleepUntil(() -> Rs2Player.getBoostedSkillLevel(Skill.HITPOINTS) > before, 2400)) {
+                || !Global.sleepUntil(() -> eaten(before, Rs2Inventory.itemQuantity(food)), 2400)) {
             log.info("Account Starter: combat: could not eat");
             if (++eatFails < MAX_FAILURES) return Outcome.cont();
             flee("could not eat");
@@ -495,12 +568,36 @@ public final class CombatActivity extends WalkingActivity {
         return Outcome.cont();
     }
 
-    private void flee(String why) {
+    /** Null once at the bank with the kit rearmed; a park once the bank-visit budget is spent (still walked to safety). */
+    private Outcome flee(String why) {
         log.info("Account Starter: {}; leaving the fight", why);
         target = null;
         fled = true;
-        whileWalking("the bank", Rs2Bank::walkToBank);
-        kit = newKit();
+        whileWalking("the bank", () -> {
+            BankLocation bank = Kit.bankFor(Rs2Player.getWorldLocation());
+            return bank != null ? Rs2Bank.walkToBank(bank) : Rs2Bank.walkToBank();
+        });
+        // a flee is a bank visit too: without the cap here, fight -> flee -> rearm looped forever
+        String spent = bankVisitsSpent(++bankVisits, task, why);
+        if (spent != null) return Outcome.parked(spent);
+        kit = rearmedKit();
+        return null;
+    }
+
+    static String bankVisitsSpent(int visits, ApTask task, String why) {
+        if (visits <= MAX_BANK_VISITS) return null;
+        return "left the fight for the bank " + MAX_BANK_VISITS + " times without finishing " + task.name() + " (last: " + why
+                + "); bank more food or lower the target";
+    }
+
+    /** Only a drop in the food's count proves the eat; HP misses it when a hit lands the same tick. */
+    static boolean eaten(int foodBefore, int foodNow) {
+        return foodNow < foodBefore;
+    }
+
+    /** Nothing the bow fires is worn, whatever the bag holds. */
+    static boolean quiverEmpty(Map<Integer, Integer> equipment) {
+        return ownArrows(equipment).stream().noneMatch(equipment::containsKey);
     }
 
     private void startRest(long now) {
@@ -573,17 +670,27 @@ public final class CombatActivity extends WalkingActivity {
         WorldPoint kill = killTile;
         Set<WorldPoint> reach = Reach.tiles();
         // own kills and arrows read OWNERSHIP_SELF; public piles do not
-        List<Rs2TileItemModel> here = Microbot.getRs2TileItemCache().query()
+        List<Rs2TileItemModel> here = Microbot.getRs2TileItemCache().query().fromWorldView()
                 .where(i -> i.isOwned() && i.getWorldLocation() != null && reach.contains(i.getWorldLocation())
                         && lootTile(i.getId(), i.getWorldLocation(), kill, own, fought))
                 .toListOnClientThread();
         if (here.isEmpty()) return true;
         Rs2TileItemModel item = null;
+        boolean moreWanted = false;
         for (Rs2TileItemModel i : here) {
-            if (!lootSeen.add(lootKey(i.getId(), i.getWorldLocation()))) continue;
-            if (fits(i, s) && LootRules.take(i.getId(), i.getQuantity(), choices,
-                    own.contains(i.getId())) && !i.isMembers()) {
+            long key = lootKey(i.getId(), i.getWorldLocation());
+            if (lootSeen.contains(key)) continue;
+            if (!fits(i, s) || !LootRules.take(i.getId(), i.getQuantity(), choices,
+                    own.contains(i.getId())) || i.isMembers()) {
+                lootSeen.add(key);
+                continue;
+            }
+            if (item == null) {
+                lootSeen.add(key);
+                if (LootRules.BONES.contains(i.getId()) && random.nextDouble() < habits.getLootSkip()) continue;
                 item = i;
+            } else {
+                moreWanted = true;
                 break;
             }
         }
@@ -594,10 +701,42 @@ public final class CombatActivity extends WalkingActivity {
         }
         lootPicks++;
         int id = item.getId();
+        boolean isBone = LootRules.BONES.contains(id);
+        boolean allowRightClick = !isBone || random.nextDouble() < boneRightClickChance;
+        // Skip hovering multi-item piles (e.g. Raw chicken + Feather + Bones) when we only want a clean left-click
+        if (isBone && !allowRightClick && item.getWorldLocation() != null && pileCount(item.getWorldLocation()) > 1) {
+            if (!moreWanted) {
+                lootUntil = 0;
+                return false;
+            }
+            return true;
+        }
         int before = Rs2Inventory.itemQuantity(id);
         Global.sleep((int) pace.reactionMs(random));
-        if (item.pickup()) Global.sleepUntil(() -> Rs2Inventory.itemQuantity(id) > before, 3000);
+        if (HumanClick.groundItem(item, "Take", allowRightClick)) {
+            Global.sleepUntil(() -> Rs2Inventory.itemQuantity(id) > before, 3000);
+        }
+        if (!moreWanted && !own.contains(id)) {
+            lootUntil = 0;
+            return false;
+        }
         return true;
+    }
+
+    private static int pileCount(WorldPoint tile) {
+        return Microbot.getRs2TileItemCache().query().fromWorldView()
+                .where(i -> tile.equals(i.getWorldLocation()))
+                .toListOnClientThread().size();
+    }
+
+    /** True when the current kill could drop something we actually want to wait for. */
+    static boolean expectsLoot(Choices c, Skill skill, boolean pickUpArrows, Spot spot) {
+        if (c.isBury() && XpGuard.allowed(Action.BURY, c.getProtectedSkills())) return true;
+        if (skill == Skill.RANGED && pickUpArrows) return true;
+        if (spot == null) return false;
+        // Chickens and cows never drop coins or runes; other targets (e.g. goblins) can
+        return spot.getTargets().stream().anyMatch(t -> !t.equalsIgnoreCase("Chicken")
+                && !t.equalsIgnoreCase("Cow") && !t.equalsIgnoreCase("Cow calf"));
     }
 
     /** getHash() is the scene node's, shared by a whole pile, so it cannot key one item. */
@@ -617,8 +756,15 @@ public final class CombatActivity extends WalkingActivity {
     private boolean buryNow(AccountSnapshot s) {
         if (!choices.isBury() || !XpGuard.allowed(Action.BURY, choices.getProtectedSkills())) return false;
         int bones = s.getInventory().entrySet().stream().filter(e -> LootRules.BONES.contains(e.getKey())).mapToInt(Map.Entry::getValue).sum();
-        if (bones == 0) return false;
-        return !habits.isBuryInBatches() || bones >= buryAt || s.getFreeSlots() < 3;
+        if (bones == 0) {
+            buryingBatch = false;
+            return false;
+        }
+        if (buryingBatch || bones >= buryAt || s.getFreeSlots() < 3) {
+            buryingBatch = true;
+            return true;
+        }
+        return false;
     }
 
     private Outcome bury(AccountSnapshot s) {
@@ -628,8 +774,11 @@ public final class CombatActivity extends WalkingActivity {
         if (!Rs2Inventory.interact(id, "Bury") || !Global.sleepUntil(() -> Rs2Inventory.itemQuantity(id) < before, 2400)) {
             return fail("could not bury the bones");
         }
-        if (before <= 1) buryAt = 2 + random.nextInt(3);
-        else buryAt = 1;
+        int totalLeft = LootRules.BONES.stream().mapToInt(Rs2Inventory::itemQuantity).sum();
+        if (totalLeft <= 0) {
+            buryingBatch = false;
+            buryAt = BONE_BATCH_MIN + random.nextInt(BONE_BATCH_SPAN);
+        }
         return Outcome.cont();
     }
 
@@ -677,14 +826,19 @@ public final class CombatActivity extends WalkingActivity {
         if (skill != Skill.MAGIC) return null;
         int carried = casts(s, s.getInventory());
         // not Rs2Magic.canCast: it opens the Magic tab on every call
-        if (carried >= FIGHT_CASTS) return null;
+        if (stocked(carried, GearPlan.castsLeft(spell(s), GearPlan.xpNeeded(s, task.target())))) return null;
         if (!s.isBankKnown() || casts(s, GearPlan.ownedMap(s)) > carried) return bank(s);
         return carried > 0 ? null : replan("out of runes");
     }
 
+    /** Enough runes in hand: a full fight's worth, or all the casts the task still needs. */
+    static boolean stocked(int carried, int castsLeft) {
+        return carried >= Math.min(FIGHT_CASTS, castsLeft);
+    }
+
     private Outcome replan(String why) {
         target = null;
-        return Outcome.replan(why);
+        return Outcome.missing(why);
     }
 
     private int casts(AccountSnapshot s, Map<Integer, Integer> runes) {
@@ -715,7 +869,7 @@ public final class CombatActivity extends WalkingActivity {
             return Outcome.parked("banked " + MAX_BANK_VISITS + " times without finishing " + task.name());
         }
         target = null;
-        kit = newKit();
+        kit = rearmedKit();
         return Outcome.cont();
     }
 
@@ -724,8 +878,13 @@ public final class CombatActivity extends WalkingActivity {
             if (Detour.walkTo(to, distance)) return Outcome.cont();
             // spot centres can be water or a busy tile: stopping inside the spot's area is arriving
             WorldPoint at = Rs2Player.getWorldLocation();
-            return at != null && at.getPlane() == to.getPlane() && at.distanceTo(to) <= arriveWithin ? Outcome.cont() : fail("could not reach " + place);
+            return at != null && at.getPlane() == to.getPlane() && at.distanceTo(to) <= arriveWithin ? Outcome.cont() : fail("could not reach " + place, true);
         });
+    }
+
+    private Kit rearmedKit() {
+        supplyKit.restart();
+        return supplyKit;
     }
 
     private Kit newKit() {
@@ -733,14 +892,18 @@ public final class CombatActivity extends WalkingActivity {
     }
 
     private Set<Integer> keep(AccountSnapshot s) {
-        Set<Integer> keep = new HashSet<>(ARROWS);
-        keep.addAll(Needs.FOOD);
+        Set<Integer> keep = new HashSet<>(Needs.FOOD);
+        if (skill == Skill.RANGED) keep.addAll(ARROWS);
         for (Need n : Needs.forTask(task, s)) keep.addAll(n.getAnyOf());
         return keep;
     }
 
     private Outcome fail(String reason) {
+        return fail(reason, false);
+    }
+
+    private Outcome fail(String reason, boolean walk) {
         log.info("Account Starter: combat: {}", reason);
-        return ++failures >= MAX_FAILURES ? Outcome.parked(reason) : Outcome.cont();
+        return ++failures >= MAX_FAILURES ? Outcome.parked(reason) : walk ? Outcome.navigationFailed(reason) : Outcome.interactionFailed(reason);
     }
 }

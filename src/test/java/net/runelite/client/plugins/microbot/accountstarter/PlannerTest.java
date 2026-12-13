@@ -20,6 +20,7 @@ import net.runelite.client.plugins.microbot.accountstarter.model.VoucherReward;
 import org.junit.jupiter.api.Test;
 
 import java.util.Collections;
+import java.util.EnumSet;
 import java.util.EnumMap;
 import java.util.HashMap;
 import java.util.Map;
@@ -36,7 +37,7 @@ class PlannerTest {
     private static final PlannerTuning TUNING = new PlannerTuning(0, 3, 1000, 2000, 1.25, 0);
 
     private static Progress progress(Map<ApTask, TaskState> tasks) {
-        return new Progress(tasks, Collections.emptyMap(), Collections.emptySet(), true, false, false);
+        return new Progress(tasks, Collections.emptyMap(), Collections.emptySet(), true, Collections.emptySet(), false);
     }
 
     private static AccountSnapshot.AccountSnapshotBuilder snap(Map<ApTask, TaskState> tasks) {
@@ -91,12 +92,32 @@ class PlannerTest {
     void questAfterMeleeBeforeRangedAndMagic() {
         Map<Skill, Integer> lv = Map.of(Skill.ATTACK, 20, Skill.STRENGTH, 20, Skill.DEFENCE, 20);
         Choices c = only(Skill.ATTACK, Skill.STRENGTH, Skill.DEFENCE, Skill.RANGED);
-        assertEquals(Kind.DO_QUEST, next(snap(meleeDone()).levels(lv).mudfootToDo(true).build(), c, PacingMode.SMART).getKind());
+        // the mage fight needs Ranged XP and the warrior fight Magic XP: neither may be protected
+        Choices both = only(Skill.ATTACK, Skill.STRENGTH, Skill.DEFENCE, Skill.RANGED, Skill.MAGIC);
+        assertEquals(Kind.DO_QUEST, next(snap(meleeDone()).levels(lv).mudfootToDo(true).build(), both, PacingMode.SMART).getKind());
+        assertNotEquals(Kind.DO_QUEST, next(snap(meleeDone()).levels(lv).mudfootToDo(true).build(), c, PacingMode.SMART).getKind());
         assertEquals(ApTask.RANGED_5, next(snap(meleeDone()).levels(lv).bank(BOW).build(), c, PacingMode.SMART).getTask());
         Map<Skill, Integer> low = Map.of(Skill.ATTACK, 20, Skill.STRENGTH, 20, Skill.DEFENCE, 9);
         assertEquals(ApTask.RANGED_5, next(snap(meleeDone()).levels(low).bank(BOW).mudfootToDo(true).build(), c, PacingMode.SMART).getTask());
         Choices melee = only(Skill.ATTACK, Skill.STRENGTH, Skill.DEFENCE);
         assertNotEquals(Kind.DO_QUEST, next(snap(meleeDone()).levels(lv).mudfootToDo(true).build(), melee, PacingMode.SMART).getKind());
+    }
+
+    @Test
+    void questDueFromMeleeFive() {
+        Map<Skill, Integer> targets = new EnumMap<>(Skill.class);
+        for (Skill s : new Skill[] {Skill.ATTACK, Skill.STRENGTH, Skill.DEFENCE}) targets.put(s, 5);
+        targets.put(Skill.RANGED, 20);
+        targets.put(Skill.MAGIC, 20);
+        Choices c = Choices.from(Preset.CUSTOM, targets, true, true, true);
+        Map<ApTask, TaskState> done = new EnumMap<>(ApTask.class);
+        done.put(ApTask.ATTACK_5, TaskState.CLAIMED);
+        done.put(ApTask.STRENGTH_5, TaskState.CLAIMED);
+        done.put(ApTask.DEFENCE_5, TaskState.CLAIMED);
+        Map<Skill, Integer> five = Map.of(Skill.ATTACK, 5, Skill.STRENGTH, 5, Skill.DEFENCE, 5);
+        Map<Skill, Integer> four = Map.of(Skill.ATTACK, 5, Skill.STRENGTH, 5, Skill.DEFENCE, 4);
+        assertEquals(Kind.DO_QUEST, next(snap(done).levels(five).mudfootToDo(true).build(), c, PacingMode.SMART).getKind());
+        assertNotEquals(Kind.DO_QUEST, next(snap(done).levels(four).bank(BOW).mudfootToDo(true).build(), c, PacingMode.SMART).getKind());
     }
 
     @Test
@@ -107,7 +128,7 @@ class PlannerTest {
 
     @Test
     void notParticipatingStops() {
-        Progress p = new Progress(Collections.emptyMap(), Collections.emptyMap(), Collections.emptySet(), false, false, false);
+        Progress p = new Progress(Collections.emptyMap(), Collections.emptyMap(), Collections.emptySet(), false, Collections.emptySet(), false);
         Decision d = next(snap().progress(p).build(), everything(), PacingMode.SMART);
         assertEquals(Kind.STOP, d.getKind());
         assertEquals(Planner.OPTED_OUT, d.getReason());
@@ -115,20 +136,20 @@ class PlannerTest {
 
     @Test
     void optedOutWithRejoinOnGoesToJon() {
-        Progress p = new Progress(Collections.emptyMap(), Collections.emptyMap(), Collections.emptySet(), false, false, false);
+        Progress p = new Progress(Collections.emptyMap(), Collections.emptyMap(), Collections.emptySet(), false, Collections.emptySet(), false);
         for (Choices c : new Choices[]{everything(), skiller()}) {
             // the rejoin comes before the starter kit or anything else
             Decision d = next(snap().starterKitClaimed(false).progress(p).optInAllowed(true).build(), c, PacingMode.SMART);
             assertEquals(Kind.CLAIM_AT_JON, d.getKind());
             assertEquals(Planner.REJOIN, d.getReason());
         }
-        Progress back = new Progress(Collections.emptyMap(), Collections.emptyMap(), Collections.emptySet(), true, false, false);
+        Progress back = new Progress(Collections.emptyMap(), Collections.emptyMap(), Collections.emptySet(), true, Collections.emptySet(), false);
         assertNotEquals(Planner.REJOIN, next(snap().progress(back).optInAllowed(true).build(), skiller(), PacingMode.SMART).getReason());
     }
 
     @Test
     void ironmanStopsEvenWithRejoinOn() {
-        Progress p = new Progress(Collections.emptyMap(), Collections.emptyMap(), Collections.emptySet(), false, false, true);
+        Progress p = new Progress(Collections.emptyMap(), Collections.emptyMap(), Collections.emptySet(), false, Collections.emptySet(), true);
         Decision d = next(snap().progress(p).optInAllowed(true).build(), everything(), PacingMode.SMART);
         assertEquals(Kind.STOP, d.getKind());
         assertEquals("ironmen cannot do Adventure Paths", d.getReason());
@@ -136,7 +157,7 @@ class PlannerTest {
 
     @Test
     void ironmanStops() {
-        Progress p = new Progress(Collections.emptyMap(), Collections.emptyMap(), Collections.emptySet(), true, false, true);
+        Progress p = new Progress(Collections.emptyMap(), Collections.emptyMap(), Collections.emptySet(), true, Collections.emptySet(), true);
         Decision d = next(snap().progress(p).build(), everything(), PacingMode.SMART);
         assertEquals("ironmen cannot do Adventure Paths", d.getReason());
     }
@@ -254,7 +275,7 @@ class PlannerTest {
         Map<ApTask, TaskState> done = new EnumMap<>(ApTask.class);
         for (ApTask t : ApTask.values()) done.put(t, TaskState.CLAIMED);
         Progress p = new Progress(done, Map.of(ApPath.COMBAT, TaskState.CLAIMED, ApPath.GATHERER, TaskState.CLAIMED),
-                Set.of(VoucherReward.values()), true, false, false);
+                Set.of(VoucherReward.values()), true, Collections.emptySet(), false);
         assertEquals(Kind.DONE, next(snap().progress(p).build(), everything(), PacingMode.SMART).getKind());
     }
 
@@ -268,12 +289,13 @@ class PlannerTest {
     }
 
     @Test
-    void altPathsRunGathererOnly() {
-        Progress p = new Progress(Collections.emptyMap(), Collections.emptyMap(), Collections.emptySet(), true, true, false);
+    void altPathsNeverPlanCombatPathTasks() {
+        Progress p = new Progress(Collections.emptyMap(), Collections.emptyMap(), Collections.emptySet(), true, EnumSet.of(ApPath.WARRIOR), false);
+        Choices c = everything().withAlternatives(p);
         for (long seed = 0; seed < 20; seed++) {
-            Decision d = next(snap().progress(p).build(), everything(), PacingMode.SMART, new PlannerMemory(), 0, seed);
-            assertEquals(ApPath.GATHERER, d.getTask().path());
-            assertEquals("Warrior/Wizard/Ranger paths are not supported yet", d.getParked().get(ApTask.ATTACK_5));
+            Decision d = next(snap().progress(p).build(), c, PacingMode.SMART, new PlannerMemory(), 0, seed);
+            assertNotEquals(ApPath.COMBAT, d.getTask().path());
+            assertFalse(d.getParked().containsKey(ApTask.ATTACK_5));
         }
     }
 
@@ -303,5 +325,22 @@ class PlannerTest {
         assertEquals(Optional.of(Skill.MAGIC), QuestLampChoice.DEFENCE.resolve(c, lv));
         AccountSnapshot s = snap(meleeDone()).levels(lv).bank(BOW).inventory(Map.of(ApTask.QUEST_LAMP_ID, 4)).build();
         assertEquals(Kind.USE_LAMP, next(s, c, PacingMode.SMART).getKind());
+    }
+
+    @Test
+    void freshAccountNearJonClaimsStarterKitBeforeBankIsKnown() {
+        AccountSnapshot s = snap().bankKnown(false).starterKitClaimed(false)
+                .location(new net.runelite.api.coords.WorldPoint(3222, 3218, 0)).build();
+        assertEquals(Kind.STARTER_KIT, next(s, everything(), PacingMode.SMART).getKind());
+    }
+
+    @Test
+    void smartOrderGatherFirstStartsWithGathererDespiteDefaultCombatFocus() {
+        AccountSnapshot s = snap().gameFocus(ApTask.ATTACK_5).build();
+        PlannerTuning gatherFirst = new PlannerTuning(0.3, 2, 1000, 2000, 1.25, 0, true);
+        Decision d = Planner.next(s, everything(), PacingMode.SMART, new PlannerMemory(), gatherFirst, 0,
+                new Random(1), false, 0, id -> 100, t -> 0);
+        assertEquals(Kind.DO_TASK, d.getKind());
+        assertEquals(ApPath.GATHERER, d.getTask().path());
     }
 }

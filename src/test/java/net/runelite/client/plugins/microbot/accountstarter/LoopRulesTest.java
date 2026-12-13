@@ -26,6 +26,14 @@ import org.junit.jupiter.api.Test;
 
 class LoopRulesTest {
     @Test
+    void briefOutageOnlyForLoadingHoppingAndLostConnection() {
+        assertTrue(LoopRules.briefOutage(net.runelite.api.GameState.LOADING));
+        assertTrue(LoopRules.briefOutage(net.runelite.api.GameState.HOPPING));
+        assertTrue(LoopRules.briefOutage(net.runelite.api.GameState.CONNECTION_LOST));
+        assertFalse(LoopRules.briefOutage(net.runelite.api.GameState.LOGIN_SCREEN));
+    }
+
+    @Test
     void choicesFromConfigValues() {
         Map<Skill, Integer> t = LoopRules.targets(Target.LEVEL_10, Target.OFF, Target.OFF, Target.OFF, Target.OFF,
                 GatherTarget.LEVEL_5, GatherTarget.OFF, GatherTarget.OFF);
@@ -98,5 +106,13 @@ class LoopRulesTest {
         assertFalse(LoopRules.repeatsWithoutProgress(Decision.Kind.CLAIM_AT_JON, fa, Decision.Kind.CLAIM_AT_JON,
                 LoopRules.fingerprint(b)));
         assertFalse(LoopRules.repeatsWithoutProgress(Decision.Kind.STARTER_KIT, fa, Decision.Kind.CLAIM_AT_JON, fa));
+    }
+
+    @Test
+    void unavailableIsNeverRetried() {
+        java.util.Random r = new java.util.Random(1);
+        assertFalse(LoopRules.retryAtMs(net.runelite.client.plugins.microbot.accountstarter.run.Outcome.unavailable("x"), 1000, r).isPresent());
+        long at = LoopRules.retryAtMs(net.runelite.client.plugins.microbot.accountstarter.run.Outcome.parked("x"), 1000, r).getAsLong();
+        assertTrue(at >= 1000 + LoopRules.PARK_RETRY_MS && at < 1000 + LoopRules.PARK_RETRY_MS + LoopRules.PARK_RETRY_SPREAD_MS);
     }
 }

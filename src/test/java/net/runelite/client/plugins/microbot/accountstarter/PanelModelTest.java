@@ -41,7 +41,7 @@ class PanelModelTest {
         Map<ApTask, TaskState> tasks = new EnumMap<>(ApTask.class);
         tasks.put(ApTask.FISHING_5, TaskState.CLAIMED);
         tasks.put(ApTask.WOODCUTTING_5, TaskState.DONE_UNCLAIMED);
-        Progress p = new Progress(tasks, Collections.emptyMap(), Collections.emptySet(), true, false, false);
+        Progress p = new Progress(tasks, Collections.emptyMap(), Collections.emptySet(), true, Collections.emptySet(), false);
         return AccountSnapshot.builder().loggedIn(true).progress(p);
     }
 
@@ -314,7 +314,7 @@ class PanelModelTest {
     }
 
     private static Progress progress(Map<ApTask, TaskState> tasks) {
-        return new Progress(tasks, Collections.emptyMap(), Collections.emptySet(), true, false, false);
+        return new Progress(tasks, Collections.emptyMap(), Collections.emptySet(), true, Collections.emptySet(), false);
     }
 
     private static void render(String name, PanelModel.View v, boolean compact) throws Exception {
@@ -330,5 +330,71 @@ class PanelModelTest {
         if (!compact) assertEquals(AccountStarterOverlay.FULL_WIDTH, d.width);
         ImageIO.write(img.getSubimage(0, 0, Math.min(310, d.width + 20), Math.min(260, d.height + 20)), "png",
                 new File("build/accountstarter-panel-" + name + ".png"));
+    }
+
+    @Test
+    void altAccountCountsItsOwnTasks() {
+        Map<ApTask, TaskState> tasks = new EnumMap<>(ApTask.class);
+        tasks.put(ApTask.WIZARD_MAGIC_5, TaskState.CLAIMED);
+        Progress p = new Progress(tasks, Collections.emptyMap(), Collections.emptySet(), true,
+                java.util.EnumSet.of(net.runelite.client.plugins.microbot.accountstarter.model.ApPath.WIZARD), false);
+        PanelModel.View v = view(AccountSnapshot.builder().loggedIn(true).progress(p).build(), EVERYTHING, null,
+                Collections.emptyMap());
+        assertTrue(v.getCounts().endsWith(" of 6"), v.getCounts());
+    }
+
+    @Test
+    void footerSplitsAchievedAndClaimed() {
+        PanelModel.View v = view(snap().build(), custom(Skill.FISHING, 5), null, Collections.emptyMap());
+        assertEquals("1 achieved \u00b7 1 claimed of 1", v.getCounts());
+        Choices both = Choices.from(Preset.SKILLER, Collections.emptyMap(), true, true, true);
+        assertEquals("2 achieved \u00b7 1 claimed of 3", view(snap().build(), both, null, Collections.emptyMap()).getCounts());
+    }
+
+    @Test
+    void variantNamesActivePaths() {
+        assertEquals("Combat + Gatherer", view(snap().build(), EVERYTHING, null, Collections.emptyMap()).getVariant());
+        Progress p = new Progress(Collections.emptyMap(), Collections.emptyMap(), Collections.emptySet(), true,
+                java.util.EnumSet.of(net.runelite.client.plugins.microbot.accountstarter.model.ApPath.WIZARD), false);
+        assertEquals("Wizard + Gatherer", view(AccountSnapshot.builder().loggedIn(true).progress(p).build(), EVERYTHING, null,
+                Collections.emptyMap()).getVariant());
+    }
+
+    @Test
+    void diagnosticRowsFromTheModelOnly() {
+        Map<Skill, Integer> lv = new EnumMap<>(Skill.class);
+        lv.put(Skill.FISHING, 3);
+        PanelModel.View v = PanelModel.from(snap().levels(lv).build(), Choices.from(Preset.SKILLER, Collections.emptyMap(), true, true, true),
+                task(ApTask.MINING_5, Collections.emptyMap()), Collections.emptyMap(),
+                live("Mining").recovery("retry 1/3").build());
+        assertEquals("Mining 5", v.getObjective());
+        assertTrue(v.getGoals().contains("Fishing 3/5"), v.getGoals());
+        assertEquals("1 claimed · 2 outstanding", v.getRewards());
+        assertEquals("retry 1/3", v.getRecovery());
+        assertNull(v.getEnding());
+    }
+
+    @Test
+    void nothingToRetryAndNoEndingWhileRunning() {
+        PanelModel.View v = PanelModel.from(snap().build(), FISHING, null, Collections.emptyMap(), live("x").recovery("-").build());
+        assertNull(v.getRecovery());
+        assertNull(v.getEnding());
+        assertNull(v.getObjective());
+    }
+
+    @Test
+    void endingNamesHowTheRunEnded() {
+        PanelModel.Live done = live("done").completion(net.runelite.client.plugins.microbot.accountstarter.logic.Completion.BLOCKED)
+                .stopReason("parked: Mining 5").stopped(true).build();
+        assertEquals("Blocked: parked: Mining 5", PanelModel.from(snap().build(), FISHING, null, Collections.emptyMap(), done).getEnding());
+    }
+
+    @Test
+    void upNextSkipsTheCurrentAndDoneTasks() {
+        Choices both = Choices.from(Preset.SKILLER, Collections.emptyMap(), true, true, true);
+        PanelModel.View v = PanelModel.from(snap().build(), both, task(ApTask.MINING_5, Collections.emptyMap()),
+                Collections.emptyMap(), live("x").build());
+        assertEquals("Mining 5", v.getObjective());
+        assertNull(v.getUpNext());
     }
 }

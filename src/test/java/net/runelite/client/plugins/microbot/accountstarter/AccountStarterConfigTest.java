@@ -19,6 +19,20 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class AccountStarterConfigTest {
     @Test
+    void debugRecordingOffByDefault() {
+        assertFalse(proxy().liveTestRecording());
+    }
+
+    @Test
+    void spendingLimitDefaultsToZero() {
+        assertEquals(0, proxy().coinBudget());
+    }
+
+    private static AccountStarterConfig proxy() {
+        return new AccountStarterConfig() { };
+    }
+
+    @Test
     void theConfigPanelReadsTheWayItWasDesigned() throws Exception {
         ConfigInformation info = AccountStarterConfig.class.getAnnotation(ConfigInformation.class);
         assertNotNull(info);
@@ -39,7 +53,7 @@ class AccountStarterConfigTest {
                         "attackTarget", "strengthTarget", "defenceTarget", "rangedTarget", "magicTarget",
                         "fishingTarget", "woodcuttingTarget", "miningTarget",
                         "buyAtVarrockShops", "pickUpArrows", "coinBudget", "coinReserve",
-                        "deathBudget", "useDeathsOffice", "showPanel", "compactPanel"),
+                        "deathBudget", "useDeathsOffice", "liveTestRecording", "showPanel", "compactPanel"),
                 items.stream().map(ConfigItem::keyName).collect(Collectors.toSet()));
         String setup = (String) sections.get(0).get(null);
         ConfigItem lastSetup = items.stream().filter(i -> i.section().equals(setup))

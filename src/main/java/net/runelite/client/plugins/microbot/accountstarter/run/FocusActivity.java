@@ -10,13 +10,13 @@ import net.runelite.api.gameval.InterfaceID;
 import net.runelite.api.gameval.VarbitID;
 import net.runelite.api.widgets.Widget;
 import net.runelite.client.plugins.microbot.Microbot;
-import net.runelite.client.plugins.microbot.breakhandler.BreakHandlerScript;
 import net.runelite.client.plugins.microbot.globval.enums.InterfaceTab;
 import net.runelite.client.plugins.microbot.accountstarter.logic.AccountSnapshot;
 import net.runelite.client.plugins.microbot.accountstarter.logic.ApPace;
 import net.runelite.client.plugins.microbot.accountstarter.logic.FocusPlan;
 import net.runelite.client.plugins.microbot.accountstarter.model.ApTask;
 import net.runelite.client.plugins.microbot.util.Global;
+import net.runelite.client.plugins.microbot.util.bank.Rs2Bank;
 import net.runelite.client.plugins.microbot.util.keyboard.Rs2Keyboard;
 import net.runelite.client.plugins.microbot.util.tabs.Rs2Tab;
 import net.runelite.client.plugins.microbot.util.widget.Rs2Widget;
@@ -49,25 +49,26 @@ public final class FocusActivity implements Activity {
 
     @Override
     public Outcome tick(AccountSnapshot s) {
-        if (!cleared) {
-            Dialogs.close();
-            cleared = true;
-        }
         if (!needed()) {
-            if (random.nextDouble() >= glanceChance) return Outcome.done("focus already on " + task);
-            BreakHandlerScript.setLockState(true);
+            // Jon's claim leaves the bank open for the next kit: do not shut it when focus is already right
+            if (Rs2Bank.isOpen() || random.nextDouble() >= glanceChance) {
+                return Outcome.done("focus already on " + task);
+            }
+            clearUi();
+            BreakLock.lock();
             try {
                 String why = attempt();
                 if (why == null) Global.sleep((int) pace.readMs(taskName(), random));
             } finally {
                 close();
-                BreakHandlerScript.setLockState(false);
+                BreakLock.unlock();
             }
             return Outcome.done("looked at " + task + " in Adventure Paths");
         }
+        clearUi();
         long deadline = System.currentTimeMillis() + BUDGET_MS;
         String why = "out of time";
-        BreakHandlerScript.setLockState(true);
+        BreakLock.lock();
         try {
             for (int i = 0; i < MAX_ATTEMPTS && System.currentTimeMillis() < deadline; i++) {
                 why = attempt();
@@ -78,15 +79,24 @@ public final class FocusActivity implements Activity {
             }
         } finally {
             close();
-            BreakHandlerScript.setLockState(false);
+            BreakLock.unlock();
         }
         log.info("Account Starter: focus not set: {}", why);
         return Outcome.done("focus not set: " + why);
     }
 
+    private void clearUi() {
+        if (!cleared) {
+            Dialogs.close();
+            // the Adventure Paths panel cannot open over an open bank
+            if (Rs2Bank.isOpen()) Rs2Bank.closeBank();
+            cleared = true;
+        }
+    }
+
     @Override
     public void abort() {
-        BreakHandlerScript.setLockState(false);
+        BreakLock.unlock();
     }
 
     private String attempt() {

@@ -72,4 +72,14 @@ class HarlanClaimTest {
     void betweenClaimsTheNeedsAreBoughtAsBefore() {
         assertNull(rangedNeeds(false).get(0).getFree());
     }
+
+    @org.junit.jupiter.api.Test
+    void minutesLeftRoundsUpAndIsZeroOnceReady() {
+        long t = 10_000_000L;
+        org.junit.jupiter.api.Assertions.assertEquals(0, HarlanClaim.minutesLeft(0, t));
+        org.junit.jupiter.api.Assertions.assertEquals(30, HarlanClaim.minutesLeft(t, t));
+        org.junit.jupiter.api.Assertions.assertEquals(2, HarlanClaim.minutesLeft(t - 28 * 60_000L, t));
+        org.junit.jupiter.api.Assertions.assertEquals(3, HarlanClaim.minutesLeft(t - 28 * 60_000L + 1, t));
+        org.junit.jupiter.api.Assertions.assertEquals(0, HarlanClaim.minutesLeft(t - 31 * 60_000L, t));
+    }
 }
