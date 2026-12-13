@@ -395,13 +395,17 @@ public class BlastoiseFurnaceScript extends Script {
                 .first() != null;
     }
 
-    private void retrievePrimary() {
+    void retrievePrimary() {
         int ore = config.getBars().getPrimaryOre();
         if (!Rs2Inventory.hasItem(ore)) {
             Rs2Bank.withdrawAll(ore);
             return;
         }
-        doOreRun(false, false);
+        Rs2Bank.closeBank();
+        sleepUntil(() -> !Rs2Bank.isOpen());
+        if (depositOre()) {
+            doOreRun(false, false);
+        }
     }
 
     private void retrieveDoubleCoal() {
@@ -432,8 +436,13 @@ public class BlastoiseFurnaceScript extends Script {
         }
     }
 
-    private void retrieveCoalAndGold() {
+    void retrieveCoalAndGold() {
         if (!Rs2Inventory.hasItem(GOLD_ORE)) {
+            if (!Rs2Bank.hasItem(GOLD_ORE)) {
+                log.info("No gold ore left, loading coal into the furnace instead");
+                retrieveDoubleCoal();
+                return;
+            }
             Rs2Bank.withdrawAll(GOLD_ORE);
             return;
         }
