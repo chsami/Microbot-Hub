@@ -52,6 +52,7 @@ public class RoguesDenScript extends Script {
     private WorldPoint walkPlayerLocation;
     private int walkAttempts;
     private int walkStuckReports;
+    private Obstacles.Obstacle missingGrillObstacle;
     boolean hasStaminaPotionInBank = true;
     boolean hasEnergyPotionInBank = true;
 
@@ -63,6 +64,7 @@ public class RoguesDenScript extends Script {
         walkPlayerLocation = null;
         walkAttempts = 0;
         walkStuckReports = 0;
+        missingGrillObstacle = null;
         Obstacles.Obstacle[] originalObstacles = new Obstacles.Obstacle[]{
                 new Obstacles.Obstacle(3048, 4997, 7251),
                 new Obstacles.Obstacle(3039, 4999, "Stand"),
@@ -467,10 +469,7 @@ public class RoguesDenScript extends Script {
             if (obstacle.getObjectId() == TRAPPED_WALL_ID) {
                 Microbot.getRs2TileObjectCache().query().interact(obstacle.getObjectId(), "search"); // Handles wall searching
             } else if (obstacle.getObjectId() == GRILL_ID) {
-                Microbot.getRs2TileObjectCache().query()
-                        .withId(GRILL_ID)
-                        .where(grill -> obstacle.getTile().equals(grill.getWorldLocation()))
-                        .interact();
+                openGrill(obstacle);
             } else {
                 Microbot.getRs2TileObjectCache().query().interact(obstacle.getObjectId());
             }
@@ -507,19 +506,19 @@ public class RoguesDenScript extends Script {
         if (walkAttempts <= STUCK_WALK_ATTEMPTS) return false;
 
         WorldPoint target = obstacle.getTile();
+        String marked = "the maze tile marked '" + overlayStep(obstacle) + "'";
         if (walkStuckReports >= STUCK_WALK_REPORTS) {
-            stopWithReason("Rogues' Den stopped: can't reach the maze tile " + target.getX() + ", " + target.getY()
-                    + " from " + playerLocation.getX() + ", " + playerLocation.getY()
-                    + ". Walk to that tile yourself, then start the script again.");
+            stopWithReason("Rogues' Den stopped: your character couldn't reach " + marked
+                    + " on the overlay (" + tileText(target) + "). Walk onto that marked tile yourself,"
+                    + " opening any grill or door in the way, then start the script again.");
             return true;
         }
         if (walkStuckReports == 0) {
-            Microbot.log("Can't reach the maze tile " + target.getX() + ", " + target.getY()
-                    + " from " + playerLocation.getX() + ", " + playerLocation.getY()
-                    + ". Turning the camera and trying again.");
+            Microbot.log("Can't reach " + marked + " on the overlay (" + tileText(target)
+                    + "). Turning the camera and trying again.");
         } else {
-            Microbot.log("Still can't reach the maze tile " + target.getX() + ", " + target.getY()
-                    + ". Click that tile yourself or the script stops.");
+            Microbot.log("Still can't reach " + marked + " (" + tileText(target)
+                    + "). Click that tile yourself within a few seconds, or the script will stop.");
         }
         walkStuckReports++;
         Rs2Camera.angleToTile(target);
@@ -527,10 +526,36 @@ public class RoguesDenScript extends Script {
         return false;
     }
 
+    private void openGrill(Obstacles.Obstacle obstacle) {
+        boolean clicked = Microbot.getRs2TileObjectCache().query()
+                .withId(GRILL_ID)
+                .where(grill -> obstacle.getTile().equals(grill.getWorldLocation()))
+                .interact();
+        if (clicked) {
+            missingGrillObstacle = null;
+            return;
+        }
+        if (obstacle == missingGrillObstacle) return;
+        missingGrillObstacle = obstacle;
+        Microbot.log("Can't find the grill at " + tileText(obstacle.getTile()) + " (overlay step '"
+                + overlayStep(obstacle) + "'). Open it yourself if the script doesn't continue.");
+    }
+
+    static String overlayStep(Obstacles.Obstacle obstacle) {
+        for (int i = 0; i < OBSTACLES.length; i++) {
+            if (OBSTACLES[i] == obstacle) return i + ": " + obstacle.getHint();
+        }
+        return obstacle.getHint();
+    }
+
+    private static String tileText(WorldPoint tile) {
+        return tile.getX() + ", " + tile.getY();
+    }
+
     void stopWithReason(String reason) {
         Microbot.log(reason);
-        Microbot.showMessage(reason);
         shutdown();
+        Microbot.showMessage(reason);
     }
 
     // Helper method to check if an obstacle is for above 80 thieving

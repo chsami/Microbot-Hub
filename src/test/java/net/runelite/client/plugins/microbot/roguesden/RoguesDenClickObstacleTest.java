@@ -279,9 +279,16 @@ class RoguesDenClickObstacleTest {
 
             clickObstacle(script);
 
+            microbot.verify(() -> Microbot.log(
+                    "Can't reach the maze tile marked '1: Stand' on the overlay (2992, 5088)."
+                            + " Turning the camera and trying again."));
+            microbot.verify(() -> Microbot.log(
+                    "Still can't reach the maze tile marked '1: Stand' (2992, 5088)."
+                            + " Click that tile yourself within a few seconds, or the script will stop."));
             microbot.verify(() -> Microbot.showMessage(
-                    "Rogues' Den stopped: can't reach the maze tile 2992, 5088 from 2988, 5087."
-                            + " Walk to that tile yourself, then start the script again."));
+                    "Rogues' Den stopped: your character couldn't reach the maze tile marked '1: Stand'"
+                            + " on the overlay (2992, 5088). Walk onto that marked tile yourself,"
+                            + " opening any grill or door in the way, then start the script again."));
             walker.verify(() -> Rs2Walker.walkFastCanvas(WALL_STAND.getTile()), times(ticks - 1));
             camera.verify(() -> Rs2Camera.angleToTile(WALL_STAND.getTile()), times(RoguesDenScript.STUCK_WALK_REPORTS));
         }
@@ -343,9 +350,11 @@ class RoguesDenClickObstacleTest {
             microbot.when(Microbot::getRs2TileObjectCache).thenReturn(cache);
             player.when(Rs2Player::getWorldLocation).thenReturn(GRILL_MAZE[2].getTile());
             random.when(() -> Rs2Random.between(1, 10)).thenReturn(1);
+            when(query.interact()).thenReturn(true);
 
             assertFalse(clickObstacle(script));
 
+            microbot.verify(() -> Microbot.log(anyString()), never());
             @SuppressWarnings("unchecked")
             ArgumentCaptor<Predicate<Rs2TileObjectModel>> filter = ArgumentCaptor.forClass(Predicate.class);
             verify(query).withId(7255);
@@ -355,6 +364,38 @@ class RoguesDenClickObstacleTest {
             assertTrue(filter.getValue().test(grillAt(new WorldPoint(3038, 5068, 1))));
             assertFalse(filter.getValue().test(grillAt(new WorldPoint(3037, 5070, 1))));
             assertFalse(filter.getValue().test(grillAt(new WorldPoint(3039, 5070, 1))));
+            walker.verifyNoInteractions();
+        }
+    }
+
+    @Test
+    void logsOnceWhenGrillAtObstacleTileIsNotFound() throws Exception {
+        Obstacles.OBSTACLES = GRILL_MAZE;
+        RoguesDenScript script = new RoguesDenScript();
+        script.currentObstacleIndex = 1;
+        Rs2TileObjectQueryable query = mock(Rs2TileObjectQueryable.class, RETURNS_SELF);
+        Rs2TileObjectCache cache = mock(Rs2TileObjectCache.class);
+        when(cache.query()).thenReturn(query);
+
+        try (MockedStatic<Microbot> microbot = mockStatic(Microbot.class);
+             MockedStatic<Rs2Player> player = mockStatic(Rs2Player.class);
+             MockedStatic<Rs2Random> random = mockStatic(Rs2Random.class);
+             MockedStatic<Rs2Walker> walker = mockStatic(Rs2Walker.class);
+             MockedStatic<Global> global = mockStatic(Global.class)) {
+            microbot.when(Microbot::getRs2TileObjectCache).thenReturn(cache);
+            player.when(Rs2Player::getWorldLocation).thenReturn(GRILL_MAZE[2].getTile());
+            random.when(() -> Rs2Random.between(1, 10)).thenReturn(1);
+            when(query.interact()).thenReturn(false);
+
+            for (int i = 0; i < 3; i++) {
+                clickObstacle(script);
+            }
+
+            microbot.verify(() -> Microbot.log(anyString()), times(1));
+            microbot.verify(() -> Microbot.log(
+                    "Can't find the grill at 3038, 5068 (overlay step '3: Open')."
+                            + " Open it yourself if the script doesn't continue."));
+            verify(query, times(3)).interact();
             walker.verifyNoInteractions();
         }
     }
