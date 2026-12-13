@@ -15,6 +15,7 @@ import net.runelite.client.plugins.microbot.accountstarter.logic.AccountSnapshot
 import net.runelite.client.plugins.microbot.accountstarter.logic.ApPace;
 import net.runelite.client.plugins.microbot.accountstarter.logic.Choices;
 import net.runelite.client.plugins.microbot.util.Global;
+import net.runelite.client.plugins.microbot.util.bank.Rs2Bank;
 import net.runelite.client.plugins.microbot.util.dialogues.Rs2Dialogue;
 import net.runelite.client.plugins.microbot.util.inventory.Rs2Inventory;
 import net.runelite.client.plugins.microbot.util.widget.Rs2Widget;
@@ -60,8 +61,17 @@ public final class LampActivity implements Activity {
     @Override
     public Outcome tick(AccountSnapshot s) {
         if (!cleared) {
+            if (Rs2Bank.isOpen()) {
+                Rs2Bank.closeBank();
+                Global.sleepUntil(() -> !Rs2Bank.isOpen(), 2000);
+            }
             Dialogs.close();
             cleared = true;
+        }
+        if (Rs2Bank.isOpen()) {
+            Rs2Bank.closeBank();
+            Global.sleepUntil(() -> !Rs2Bank.isOpen(), 2000);
+            return Outcome.cont();
         }
         if (!Rs2Inventory.hasItem(lampId)) {
             return Outcome.done(lampName + " used");
