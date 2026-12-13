@@ -12,6 +12,7 @@ import net.runelite.client.plugins.microbot.util.Rs2InventorySetup;
 import net.runelite.client.plugins.microbot.util.bank.Rs2Bank;
 import net.runelite.client.plugins.microbot.util.bank.enums.BankLocation;
 import net.runelite.client.plugins.microbot.util.inventory.Rs2Inventory;
+import net.runelite.client.plugins.microbot.util.inventory.Rs2ItemModel;
 import net.runelite.client.plugins.microbot.util.prayer.Rs2Prayer;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
@@ -76,6 +77,40 @@ public final class BankerScriptSetupLoadTest {
         bank.close();
         microbot.close();
         BankerScript.inventorySetupChanged = false;
+        Microbot.pauseAllScripts.set(false);
+    }
+
+    @Test
+    void missingSupplyPauseStopsOnTheFirstFailedLoad() {
+        try (MockedConstruction<Rs2InventorySetup> ignored = mockConstruction(Rs2InventorySetup.class, (loader, context) -> {
+            when(loader.getInventoryItems()).thenReturn(List.of(mock(InventorySetupsItem.class)));
+            when(loader.loadEquipment()).thenReturn(true);
+            when(loader.loadInventory()).thenAnswer(invocation -> {
+                Microbot.pauseAllScripts.set(true);
+                return false;
+            });
+        })) {
+            assertFalse(script.withdrawUpkeepItems(config));
+
+            microbot.verify(() -> Microbot.stopPlugin(plugin));
+            assertTrue(script.needBanking());
+        }
+    }
+
+    @Test
+    void pendingRetryIsNotSkippedByEatForSpace() {
+        when(config.eatFoodForSpace()).thenReturn(true);
+        when(config.minFreeSlots()).thenReturn(20);
+        inventory.when(Rs2Inventory::getInventoryFood).thenReturn(List.of(mock(Rs2ItemModel.class)));
+        try (MockedConstruction<Rs2InventorySetup> ignored = mockConstruction(Rs2InventorySetup.class, (loader, context) -> {
+            when(loader.getInventoryItems()).thenReturn(List.of(mock(InventorySetupsItem.class)));
+            when(loader.loadEquipment()).thenReturn(true);
+            when(loader.loadInventory()).thenReturn(false);
+        })) {
+            assertFalse(script.withdrawUpkeepItems(config));
+
+            assertTrue(script.needBanking());
+        }
     }
 
     @Test

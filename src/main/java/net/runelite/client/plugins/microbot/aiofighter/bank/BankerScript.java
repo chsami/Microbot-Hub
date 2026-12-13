@@ -128,16 +128,16 @@ public class BankerScript extends Script {
             return false;
         }
 
+        if(bankingTriggered) {
+            return true;
+        }
+
         // Don't bank if we can eat food for space instead
-        if (config.eatFoodForSpace() && 
-            Rs2Inventory.emptySlotCount() <= config.minFreeSlots() && 
+        if (config.eatFoodForSpace() &&
+            Rs2Inventory.emptySlotCount() <= config.minFreeSlots() &&
             !Rs2Inventory.getInventoryFood().isEmpty()) {
             // Food available to make space - let EatForSpaceScript handle it
             return false;
-        }
-
-        if(bankingTriggered) {
-            return true;
         }
 
         // (1) If inventory is full, we need to bank
@@ -486,9 +486,13 @@ public class BankerScript extends Script {
             }
             Microbot.log("Loading equipment for: " + setupName);
             if (!inventorySetup.loadEquipment() || !inventorySetup.loadInventory()) {
+                if (Microbot.pauseAllScripts.get()) {
+                    stopAtBank("Your bank is missing an item from inventory setup '" + setupName + "' (the 'bank short' or 'missing gear' line above names it), so AIO Fighter stopped at the bank. Restock that item or remove it from the setup, then start AIO Fighter again. Some of your gear may be in the bank.");
+                    return false;
+                }
                 failedSetupLoads++;
                 if (failedSetupLoads >= MAX_FAILED_SETUP_LOADS) {
-                    stopAtBank("Could not withdraw everything in inventory setup '" + setupName + "' from the bank (the line above names the missing item). Restock your bank or edit the setup, then start AIO Fighter again.");
+                    stopAtBank("Could not load inventory setup '" + setupName + "' after " + MAX_FAILED_SETUP_LOADS + " tries, so AIO Fighter stopped at the bank. Check the log lines above: if one says 'bank short' or 'missing gear', restock that item or remove it from the setup. Otherwise open the bank once yourself and start AIO Fighter again. Some of your gear may be in the bank.");
                 } else {
                     Microbot.log("Could not load inventory setup '" + setupName + "' (attempt " + failedSetupLoads + " of " + MAX_FAILED_SETUP_LOADS + "), trying again.", Level.WARN);
                 }
