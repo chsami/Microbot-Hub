@@ -29,6 +29,7 @@ import net.runelite.client.plugins.microbot.util.player.Rs2Player;
 import net.runelite.client.plugins.microbot.util.prayer.Rs2Prayer;
 import net.runelite.client.plugins.microbot.util.skills.slayer.Rs2Slayer;
 import net.runelite.client.plugins.microbot.util.walker.Rs2Walker;
+import org.slf4j.event.Level;
 
 import javax.inject.Inject;
 import java.util.*;
@@ -476,13 +477,15 @@ public class BankerScript extends Script {
                 return;
             }
             Rs2InventorySetup inventorySetup = new Rs2InventorySetup(setupName, mainScheduledFuture);
-            if (config.currentInventorySetup() != null) {
-                Microbot.log("Loading equipment for: " + config.currentInventorySetup().getName());
-            } else {
-                Microbot.log("Loading equipment for unknown setup (null)");
+            if (!hasSetupItems(inventorySetup)) {
+                stopAtBank("Inventory setup " + setupName + " has no equipment or inventory items. Fill it in Inventory Setups or pick another setup. Stopping AIO Fighter.");
+                return;
             }
-            inventorySetup.loadEquipment();
-            inventorySetup.loadInventory();
+            Microbot.log("Loading equipment for: " + setupName);
+            if (!inventorySetup.loadEquipment() || !inventorySetup.loadInventory()) {
+                stopAtBank("Could not load inventory setup " + setupName + " from the bank. Stopping AIO Fighter instead of walking back without it.");
+                return;
+            }
 
             bankingTriggered = false;
 
@@ -541,6 +544,15 @@ public class BankerScript extends Script {
             depositAllAndReleaseBanking();
         }
 
+    }
+
+    static boolean hasSetupItems(Rs2InventorySetup setup) {
+        return !setup.getEquipmentItems().isEmpty() || !setup.getInventoryItems().isEmpty();
+    }
+
+    private void stopAtBank(String reason) {
+        Microbot.log(reason, Level.WARN);
+        Microbot.stopPlugin(Microbot.getPlugin(AIOFighterPlugin.class.getName()));
     }
 
     private void depositAllAndReleaseBanking() {
