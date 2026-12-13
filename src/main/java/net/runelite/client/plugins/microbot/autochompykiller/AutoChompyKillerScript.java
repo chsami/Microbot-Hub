@@ -16,6 +16,8 @@ import net.runelite.client.plugins.microbot.util.player.Rs2Player;
 import net.runelite.client.plugins.microbot.util.walker.Rs2Walker;
 import net.runelite.client.plugins.microbot.util.walker.WalkerState;
 
+import java.util.Map;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.TimeUnit;
 
 @Slf4j
@@ -37,11 +39,15 @@ public class AutoChompyKillerScript extends Script {
      */
     private static final int ACTION_START_TIMEOUT_MS = 1_500;
 
+    private static final long UNREACHABLE_BUBBLE_SKIP_MS = 60_000;
+
     public static int chompyKills = 0;
     public static long startTime = 0;
     public AutoChompyKillerState state = AutoChompyKillerState.FILLING_BELLOWS;
     private long stateStartTime = System.currentTimeMillis();
     private AutoChompyKillerConfig config;
+    private final Map<WorldPoint, Long> unreachableBubbles = new ConcurrentHashMap<>();
+    volatile WorldPoint lastClickedBubble;
 
     private boolean isBloatedToadOnGround() {
         long toadCount = Microbot.getRs2NpcCache().query().withId(NpcID.BLOATED_TOAD).where(element -> element.getWorldLocation().equals(Rs2Player.getWorldLocation())).count();
@@ -91,6 +97,7 @@ public class AutoChompyKillerScript extends Script {
     private Rs2TileObjectModel findSwampBubbles() {
         Rs2TileObjectModel bubble = Microbot.getRs2TileObjectCache().query()
                 .withIds(ObjectID.SWAMPBUBBLES, ObjectID.SWAMPBUBBLES_SWAMP)
+                .where(b -> !isBubbleSkipped(b.getWorldLocation()))
                 .nearestReachable();
         if (bubble != null) {
             return bubble;
@@ -100,6 +107,7 @@ public class AutoChompyKillerScript extends Script {
         // (straight-line distance) and let the walker get us close enough to click it.
         bubble = Microbot.getRs2TileObjectCache().query()
                 .withIds(ObjectID.SWAMPBUBBLES, ObjectID.SWAMPBUBBLES_SWAMP)
+                .where(b -> !isBubbleSkipped(b.getWorldLocation()))
                 .nearest();
         if (bubble != null) {
             return bubble;
@@ -107,7 +115,23 @@ public class AutoChompyKillerScript extends Script {
 
         return Microbot.getRs2TileObjectCache().query()
                 .withName("Swamp bubbles")
+                .where(b -> !isBubbleSkipped(b.getWorldLocation()))
                 .nearest();
+    }
+
+    boolean isBubbleSkipped(WorldPoint location) {
+        if (location == null) {
+            return false;
+        }
+        Long skipUntil = unreachableBubbles.get(location);
+        if (skipUntil == null) {
+            return false;
+        }
+        if (System.currentTimeMillis() >= skipUntil) {
+            unreachableBubbles.remove(location, skipUntil);
+            return false;
+        }
+        return true;
     }
 
     private Rs2NpcModel getNearestReachableNpc(int npcId) {
@@ -385,6 +409,7 @@ public class AutoChompyKillerScript extends Script {
                         log.info("Sucking swamp bubbles (id {}) at {} - {}/{} ogre bellows unfilled",
                                 bubble.getId(), bubbleLocation, unfilledBefore, countBellows());
                         // One 'Suck' fills every ogre bellows in the inventory; confirm via the count.
+                        lastClickedBubble = bubbleLocation;
                         if (bubble.click("Suck")) {
                             sleepUntil(() -> countUnfilledBellows() < unfilledBefore, ACTION_START_TIMEOUT_MS);
                         }
@@ -532,6 +557,8 @@ public class AutoChompyKillerScript extends Script {
     public void startup() {
         chompyKills = 0;
         startTime = System.currentTimeMillis();
+        unreachableBubbles.clear();
+        lastClickedBubble = null;
     }
 
     public void incrementChompyKills() {
@@ -569,10 +596,13 @@ public class AutoChompyKillerScript extends Script {
         if (state != AutoChompyKillerState.FILLING_BELLOWS) {
             return;
         }
-        // Reset the fill attempt so the loop retries (a fresh walk/scan), rather than blind-clicking
-        // a random bubble or bouncing to INFLATING.
-        log.info("Received 'can't reach that' - retrying bellows fill");
-        stateStartTime = System.currentTimeMillis();
+        WorldPoint bubble = lastClickedBubble;
+        if (bubble == null) {
+            return;
+        }
+        lastClickedBubble = null;
+        unreachableBubbles.put(bubble, System.currentTimeMillis() + UNREACHABLE_BUBBLE_SKIP_MS);
+        log.info("Can't reach swamp bubbles at {} - skipping them for {}s", bubble, UNREACHABLE_BUBBLE_SKIP_MS / 1000);
     }
 
     @Override
