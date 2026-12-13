@@ -150,8 +150,20 @@ class GearPlanTest {
             assertTrue(GearPlan.bestArmour(s, k).stream().noneMatch(GearPlan.METAL_ARMOUR::contains), k.name());
             assertTrue(GearPlan.takeOff(k).containsAll(Arrays.asList(1137, 1141, 1101, 1105, 1109, 1067)), k.name());
         }
-        assertTrue(GearPlan.takeOff(Skill.DEFENCE).isEmpty());
+        assertEquals(GearPlan.ARROWS, GearPlan.takeOff(Skill.DEFENCE));
+        assertTrue(GearPlan.takeOff(Skill.MAGIC).containsAll(GearPlan.ARROWS));
+        assertTrue(GearPlan.takeOff(Skill.RANGED).stream().noneMatch(GearPlan.ARROWS::contains));
         AccountSnapshot cowlOnly = AccountSnapshot.builder().levels(Map.of(Skill.DEFENCE, 10)).bank(Map.of(1167, 1)).build();
         assertEquals(Arrays.asList(1167), GearPlan.bestArmour(cowlOnly, Skill.ATTACK));
+    }
+
+    @Test
+    void defenceAndTutorialIslandGearAreEquipped() {
+        AccountSnapshot tut = AccountSnapshot.builder().levels(Map.of(Skill.ATTACK, 1, Skill.DEFENCE, 1))
+                .inventory(Map.of(1205, 1, 1277, 1, 1171, 1)).build();
+        assertEquals(1277, GearPlan.bestWeapon(Skill.DEFENCE, tut).getAsInt(), "Defence equips Bronze sword over dagger");
+        assertEquals(Arrays.asList(1171), GearPlan.bestArmour(tut, Skill.DEFENCE), "Melee equips Wooden shield");
+        assertTrue(GearPlan.takeOff(Skill.MAGIC).contains(1171), "Magic takes off Wooden shield");
+        assertTrue(GearPlan.takeOff(Skill.RANGED).contains(1171), "Ranged takes off Wooden shield");
     }
 }

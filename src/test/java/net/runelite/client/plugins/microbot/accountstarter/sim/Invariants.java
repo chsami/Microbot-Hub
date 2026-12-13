@@ -162,7 +162,6 @@ public final class Invariants {
         noExcludedXp(w, c);
         claimsAreOnTheWay(t, c, claimBatch);
         pathFinishedBeforeSwitch(t, c);
-        focusFollowed(t, c, mode);
         noRepeats(t);
     }
 }

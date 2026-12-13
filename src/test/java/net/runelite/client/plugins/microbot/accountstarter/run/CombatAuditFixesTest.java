@@ -6,8 +6,13 @@ import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.util.Map;
+import java.util.Set;
+import net.runelite.api.Skill;
+import net.runelite.api.coords.WorldPoint;
 import net.runelite.api.gameval.ItemID;
+import net.runelite.client.plugins.microbot.accountstarter.logic.Choices;
 import net.runelite.client.plugins.microbot.accountstarter.logic.GearPlan;
+import net.runelite.client.plugins.microbot.accountstarter.logic.Spot;
 import net.runelite.client.plugins.microbot.accountstarter.model.ApTask;
 import org.junit.jupiter.api.Test;
 
@@ -35,5 +40,15 @@ class CombatAuditFixesTest {
         assertTrue(CombatActivity.quiverEmpty(Map.of(GearPlan.TRAINING_BOW, 1, ItemID.BRONZE_ARROW, 40)),
                 "the training bow cannot fire bronze arrows");
         assertFalse(CombatActivity.quiverEmpty(Map.of(ItemID.SHORTBOW, 1, ItemID.BRONZE_ARROW, 40)));
+    }
+
+    @Test
+    void expectsLootSkipsWaitOnChickensAndCowsWhenNotBuryingOrPickingArrows() {
+        Choices noBury = Choices.questOnly(); // bury = false
+        Spot chickens = new Spot("Chickens", new WorldPoint(3230, 3295, 0), 8, Set.of("Chicken"), 1, 99, false, 1, 1);
+        Spot goblins = new Spot("Goblins", new WorldPoint(3250, 3235, 0), 8, Set.of("Goblin"), 1, 99, false, 2, 1);
+        assertFalse(CombatActivity.expectsLoot(noBury, Skill.ATTACK, false, chickens));
+        assertTrue(CombatActivity.expectsLoot(noBury, Skill.RANGED, true, chickens));
+        assertTrue(CombatActivity.expectsLoot(noBury, Skill.ATTACK, false, goblins));
     }
 }

@@ -7,6 +7,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import net.runelite.api.Skill;
 import net.runelite.client.plugins.microbot.accountstarter.model.ApTask;
 import org.junit.jupiter.api.Test;
 
@@ -86,6 +87,16 @@ class BankPlanTest {
         Loadout l = Loadout.forTask(ApTask.ATTACK_5, s, Choices.questOnly(), List.of(), List.of(), Set.of());
         assertTrue(BankPlan.diff(l, List.of(), s, true, true, Set.of()).isWearAtOpenBank());
         assertFalse(BankPlan.diff(l, List.of(), s, false, true, Set.of()).isWearAtOpenBank());
+    }
+
+    @Test
+    void withdrawalsOrderGearThenExtrasThenStackablesThenFood() {
+        Need food = new Need("food", Set.of(315), 5, null, 315, "shrimps", 1, 0);
+        AccountSnapshot s = snap().levels(Map.of(Skill.ATTACK, 1))
+                .bank(Map.of(1291, 1, 590, 1, 882, 50, 315, 5)).build();
+        Loadout l = Loadout.forTask(ApTask.ATTACK_5, s, Choices.questOnly(), List.of(food, ARROWS), List.of(590), Set.of());
+        List<BankPlan.Withdrawal> w = BankPlan.diff(l, List.of(food, ARROWS), s, true, true, Set.of()).getWithdraw();
+        assertEquals(List.of(1291, 590, 882, 315), w.stream().map(BankPlan.Withdrawal::getId).collect(java.util.stream.Collectors.toList()));
     }
 
     @Test

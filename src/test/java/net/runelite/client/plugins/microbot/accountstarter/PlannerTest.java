@@ -326,4 +326,21 @@ class PlannerTest {
         AccountSnapshot s = snap(meleeDone()).levels(lv).bank(BOW).inventory(Map.of(ApTask.QUEST_LAMP_ID, 4)).build();
         assertEquals(Kind.USE_LAMP, next(s, c, PacingMode.SMART).getKind());
     }
+
+    @Test
+    void freshAccountNearJonClaimsStarterKitBeforeBankIsKnown() {
+        AccountSnapshot s = snap().bankKnown(false).starterKitClaimed(false)
+                .location(new net.runelite.api.coords.WorldPoint(3222, 3218, 0)).build();
+        assertEquals(Kind.STARTER_KIT, next(s, everything(), PacingMode.SMART).getKind());
+    }
+
+    @Test
+    void smartOrderGatherFirstStartsWithGathererDespiteDefaultCombatFocus() {
+        AccountSnapshot s = snap().gameFocus(ApTask.ATTACK_5).build();
+        PlannerTuning gatherFirst = new PlannerTuning(0.3, 2, 1000, 2000, 1.25, 0, true);
+        Decision d = Planner.next(s, everything(), PacingMode.SMART, new PlannerMemory(), gatherFirst, 0,
+                new Random(1), false, 0, id -> 100, t -> 0);
+        assertEquals(Kind.DO_TASK, d.getKind());
+        assertEquals(ApPath.GATHERER, d.getTask().path());
+    }
 }

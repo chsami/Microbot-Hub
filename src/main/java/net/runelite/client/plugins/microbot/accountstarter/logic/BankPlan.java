@@ -68,21 +68,30 @@ public class BankPlan {
 
     private static List<Withdrawal> withdrawals(Loadout l, List<Need> fromBank, AccountSnapshot s) {
         List<Withdrawal> out = new ArrayList<>();
-        for (Need n : fromBank) {
-            int missing = n.getQuantity() - carried(n, s);
-            if (missing <= 0) continue;
-            n.getAnyOf().stream().filter(id -> s.getBank().getOrDefault(id, 0) > 0).findFirst()
-                    .ifPresent(id -> out.add(new Withdrawal(id, Math.min(missing, s.getBank().get(id)), false)));
-        }
+        // 1. Gear picks first: worn at the bank and replaced gear banked before supplies come out (no holes in the bag)
         for (int id : l.getPicks()) {
             if (!s.getInventory().containsKey(id) && !s.getEquipment().containsKey(id) && s.getBank().getOrDefault(id, 0) > 0) {
                 out.add(new Withdrawal(id, 1, false));
             }
         }
+        // 2. Tools and extras at the top of the bag
         extrasMissing(l.getExtras(), s.getInventory()).forEach((id, missing) -> {
             int banked = s.getBank().getOrDefault(id, 0);
             if (banked > 0) out.add(new Withdrawal(id, Math.min(missing, banked), WHOLE_STACK.contains(id)));
         });
+        // 3. Non-food needs (tools, runes, arrows) before food so stackables stay grouped above food
+        List<Withdrawal> food = new ArrayList<>();
+        for (Need n : fromBank) {
+            int missing = n.getQuantity() - carried(n, s);
+            if (missing <= 0) continue;
+            n.getAnyOf().stream().filter(id -> s.getBank().getOrDefault(id, 0) > 0).findFirst().ifPresent(id -> {
+                Withdrawal w = new Withdrawal(id, Math.min(missing, s.getBank().get(id)), false);
+                if (Needs.FOOD.contains(id)) food.add(w);
+                else out.add(w);
+            });
+        }
+        // 4. Food last so it fills contiguous slots cleanly
+        out.addAll(food);
         return out;
     }
 

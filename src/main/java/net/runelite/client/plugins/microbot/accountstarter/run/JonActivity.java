@@ -133,11 +133,17 @@ public final class JonActivity implements Activity {
             }
             return o;
         }
-        if (!Rs2Walker.walkTo(ApTask.JON_TILE, 4)) {
+        Rs2NpcModel jon = Microbot.getRs2NpcCache().query().fromWorldView().withId(ApTask.JON_NPC_ID).nearestOnClientThread();
+        boolean close = jon != null && s.getLocation() != null && jon.getWorldLocation() != null
+                && s.getLocation().getPlane() == jon.getWorldLocation().getPlane()
+                && s.getLocation().distanceTo2D(jon.getWorldLocation()) <= 8;
+        if (!close && !Rs2Walker.walkTo(ApTask.JON_TILE, 4)) {
             Events.emit("walk", "target", "Adventurer Jon", "result", "failed");
             return fail("could not reach Adventurer Jon", true);
         }
-        Rs2NpcModel jon = Microbot.getRs2NpcCache().query().fromWorldView().withId(ApTask.JON_NPC_ID).nearestOnClientThread();
+        if (jon == null) {
+            jon = Microbot.getRs2NpcCache().query().fromWorldView().withId(ApTask.JON_NPC_ID).nearestOnClientThread();
+        }
         if (jon == null) {
             return fail("Adventurer Jon not found");
         }

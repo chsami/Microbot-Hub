@@ -49,14 +49,12 @@ public final class FocusActivity implements Activity {
 
     @Override
     public Outcome tick(AccountSnapshot s) {
-        if (!cleared) {
-            Dialogs.close();
-            // Jon's claim leaves the bank open for the next kit; the quest panel needs it shut
-            if (Rs2Bank.isOpen()) Rs2Bank.closeBank();
-            cleared = true;
-        }
         if (!needed()) {
-            if (random.nextDouble() >= glanceChance) return Outcome.done("focus already on " + task);
+            // Jon's claim leaves the bank open for the next kit: do not shut it when focus is already right
+            if (Rs2Bank.isOpen() || random.nextDouble() >= glanceChance) {
+                return Outcome.done("focus already on " + task);
+            }
+            clearUi();
             BreakLock.lock();
             try {
                 String why = attempt();
@@ -67,6 +65,7 @@ public final class FocusActivity implements Activity {
             }
             return Outcome.done("looked at " + task + " in Adventure Paths");
         }
+        clearUi();
         long deadline = System.currentTimeMillis() + BUDGET_MS;
         String why = "out of time";
         BreakLock.lock();
@@ -84,6 +83,15 @@ public final class FocusActivity implements Activity {
         }
         log.info("Account Starter: focus not set: {}", why);
         return Outcome.done("focus not set: " + why);
+    }
+
+    private void clearUi() {
+        if (!cleared) {
+            Dialogs.close();
+            // the Adventure Paths panel cannot open over an open bank
+            if (Rs2Bank.isOpen()) Rs2Bank.closeBank();
+            cleared = true;
+        }
     }
 
     @Override

@@ -31,7 +31,8 @@ import net.runelite.client.plugins.microbot.util.misc.Rs2UiHelper;
  */
 @Slf4j
 final class HumanClick {
-    private static final int ATTEMPTS = 3;
+    private static final int ATTEMPTS = 2;
+    private static final int MAX_LEAD_PX = 16;
     /** Running scrolls the scene at roughly 0.1-0.2 px/ms; above this it is not a slide. */
     private static final double MAX_SCROLL_PX_PER_MS = 1.0;
     private static final long PRESS_LEAD_MS = 60;
@@ -39,7 +40,8 @@ final class HumanClick {
     private static final long MOVE_SAMPLE_MAX_MS = 600;
     /** A zero-length move (already there) is not mouse speed. */
     private static final long MOVE_SAMPLE_MIN_MS = 40;
-    private static final long HUMAN_DWELL_MS = 120;
+    private static final int HUMAN_DWELL_MIN_MS = 90;
+    private static final int HUMAN_DWELL_MAX_MS = 150;
     private static volatile long travelMs = 250;
 
     private HumanClick() {}
@@ -72,10 +74,15 @@ final class HumanClick {
 
     /** A ground item has no outline of its own: its tile's polygon is where the game hit-tests it. */
     static boolean groundItem(Rs2TileItemModel item, String action) {
+        return groundItem(item, action, true);
+    }
+
+    /** When {@code allowRightClick} is false, only left-clicks if the item is already on top of its pile. */
+    static boolean groundItem(Rs2TileItemModel item, String action, boolean allowRightClick) {
         LocalPoint lp = item.getLocalLocation();
         int x = lp == null ? -1 : lp.getSceneX(), y = lp == null ? -1 : lp.getSceneY();
         return click(Kind.ITEM, () -> Rs2Camera.getCanvasTilePoly(item.getLocalLocation()).orElse(null), () -> false, action,
-                item.getId(), x, y, item::getWorldLocation, () -> item.click(action));
+                item.getId(), x, y, item::getWorldLocation, () -> item.click(action), allowRightClick);
     }
 
     /** A multi-tile object's menu params are its south-west scene tile, not its centre. */
@@ -104,19 +111,30 @@ final class HumanClick {
 
     private static boolean click(Kind kind, Supplier<? extends Shape> shape, BooleanSupplier moving, String action, int id,
                                  int wantX, int wantY, Supplier<WorldPoint> at, BooleanSupplier fallback) {
+        return click(kind, shape, moving, action, id, wantX, wantY, at, fallback, true);
+    }
+
+    private static boolean click(Kind kind, Supplier<? extends Shape> shape, BooleanSupplier moving, String action, int id,
+                                 int wantX, int wantY, Supplier<WorldPoint> at, BooleanSupplier fallback, boolean allowRightClick) {
         closeMenu();
         // Already resting on it: press (or open its menu) where it is. Aiming again was a visible shuffle before every such click.
         NewMenuEntry resting = topMenuEntry();
         if (does(resting, action, id, wantX, wantY)) return press(resting);
-        if (underCursor(kind, id, wantX, wantY) && chooseFromMenu(action, id, wantX, wantY)) return true;
+        if (underCursor(kind, id, wantX, wantY)) {
+            if (!allowRightClick) return false;
+            if (chooseFromMenu(action, id, wantX, wantY)) return true;
+        }
         boolean turned = false;
-        for (int attempt = 0; attempt < ATTEMPTS; attempt++) {
-            java.awt.Point aim = aim(shape, moving.getAsBoolean());
+        int maxAttempts = allowRightClick ? ATTEMPTS : 1;
+        for (int attempt = 0; attempt < maxAttempts; attempt++) {
+            // Only lead on the first trip; a correction aims straight at where the target actually is now.
+            boolean leadNow = attempt == 0 && moving.getAsBoolean();
+            java.awt.Point aim = aim(shape, leadNow);
             if (aim == null && !turned) {
                 // Off screen or covered: one eased turn, not the client's fast one.
                 turned = true;
                 faceGently(at.get());
-                aim = aim(shape, moving.getAsBoolean());
+                aim = aim(shape, leadNow);
             }
             if (aim == null) {
                 log.debug("{}: no clear point on it", action);
@@ -127,21 +145,26 @@ final class HumanClick {
             Microbot.getNaturalMouse().moveTo(aim.x, aim.y);
             long took = System.currentTimeMillis() - start;
             if (took >= MOVE_SAMPLE_MIN_MS && took <= MOVE_SAMPLE_MAX_MS) travelMs = (travelMs * 3 + took) / 4;
-            Global.sleep(Rs2Random.between(70, 110));
+            Global.sleep(Rs2Random.between(50, 85));
             long begin = System.currentTimeMillis();
-            long until = begin + Rs2Random.between(380, 520);
+            long dwellMs = Rs2Random.between(HUMAN_DWELL_MIN_MS, HUMAN_DWELL_MAX_MS);
+            long until = begin + Rs2Random.between(300, 440);
             NewMenuEntry top = topMenuEntry();
             boolean below = false;   // the target is under the cursor but not the top entry (Attack under Walk here)
             while (!does(top, action, id, wantX, wantY) && !below && System.currentTimeMillis() < until) {
                 Global.sleep(Rs2Random.between(10, 16));   // under a client frame
                 top = topMenuEntry();
-                below = System.currentTimeMillis() - begin >= HUMAN_DWELL_MS && underCursor(kind, id, wantX, wantY);
+                below = System.currentTimeMillis() - begin >= dwellMs && underCursor(kind, id, wantX, wantY);
             }
             if (does(top, action, id, wantX, wantY)) return press(top);
             // On the target but the option is not the left click (Bait, Claim, Light, a pile's other item, a lower Attack): the right-click menu
-            if ((below || underCursor(kind, id, wantX, wantY)) && chooseFromMenu(action, id, wantX, wantY)) return true;
+            if (below || underCursor(kind, id, wantX, wantY)) {
+                if (!allowRightClick) return false;
+                if (chooseFromMenu(action, id, wantX, wantY)) return true;
+            }
             log.debug("{}: the cursor was not on it ({}), aiming again", action, top == null ? "nothing" : top.getOption());
         }
+        if (!allowRightClick) return false;
         log.debug("{}: could not get it under the cursor, using the client's click", action);
         return fallback.getAsBoolean();
     }
@@ -169,7 +192,15 @@ final class HumanClick {
         long dt = System.currentTimeMillis() - t0;
         java.awt.Point in = pointInside(now);
         if (in == null) return null;
-        java.awt.Point led = lead(in, centre(before), centre(now.getBounds()), dt, travelMs + PRESS_LEAD_MS);
+        Rectangle after = now.getBounds();
+        java.awt.Point led = lead(in, centre(before), centre(after), dt, travelMs + PRESS_LEAD_MS);
+        int maxLead = Math.min(MAX_LEAD_PX, Math.max(4, Math.min(after.width, after.height) / 2));
+        int dx = led.x - in.x, dy = led.y - in.y;
+        double dist = Math.hypot(dx, dy);
+        if (dist > maxLead) {
+            double scale = maxLead / dist;
+            led = new java.awt.Point(in.x + (int) Math.round(dx * scale), in.y + (int) Math.round(dy * scale));
+        }
         return clear.contains(led) ? led : in;
     }
 
@@ -325,8 +356,8 @@ final class HumanClick {
         Rectangle r = outline.getBounds();
         ThreadLocalRandom rnd = ThreadLocalRandom.current();
         for (int i = 0; i < 40; i++) {
-            int x = (int) Math.round(r.getCenterX() + rnd.nextGaussian() * r.width / 6.0);
-            int y = (int) Math.round(r.getCenterY() + rnd.nextGaussian() * r.height / 6.0);
+            int x = (int) Math.round(r.getCenterX() + rnd.nextGaussian() * r.width / 8.0);
+            int y = (int) Math.round(r.getCenterY() + rnd.nextGaussian() * r.height / 8.0);
             if (outline.contains(x, y)) return new java.awt.Point(x, y);
         }
         return null;

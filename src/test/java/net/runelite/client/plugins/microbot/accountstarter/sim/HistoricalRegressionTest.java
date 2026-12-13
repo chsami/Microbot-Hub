@@ -73,15 +73,15 @@ class HistoricalRegressionTest {
 
     @Test
     void claimAtJonMidTaskOverOneMissingTrout_1_1_11() {
-        // Defence 10 is under way, the bag is one trout short of the food stock and the bank has plenty, Defence 5 waits at Jon
+        // Defence 10 is under way, the bag is one trout short of the food stock and the bank has plenty, a batch waits at Jon
         SimWorld w = Snapshots.fresh();
         w.kit = true;
         Snapshots.level(w, Skill.DEFENCE, 5);
-        Snapshots.state(w, TaskState.DONE_UNCLAIMED, ApTask.DEFENCE_5);
+        Snapshots.state(w, TaskState.DONE_UNCLAIMED, ApTask.DEFENCE_5, ApTask.ATTACK_5, ApTask.STRENGTH_5);
         w.inventory.put(TROUT, 4);
         w.bank.put(TROUT, 20);
         w.wantsFood = true;
-        Choices c = Snapshots.custom(Skill.DEFENCE, 10);
+        Choices c = Snapshots.preset(Preset.COMBAT_ONLY);
         // the scenario bites: a fresh pick would bank for the trout and take Jon on the way
         assertEquals(Kind.CLAIM_AT_JON, next(w, c, PacingMode.SMART, 1, null).getKind());
         for (long seed = 0; seed < 20; seed++) {

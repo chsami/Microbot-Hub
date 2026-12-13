@@ -208,6 +208,12 @@ public final class Kit {
         }
         Loadout l = Loadout.forTask(task, s, choices, needs, extras(s), keep);
         boolean open = hands.bank().isOpen();
+        // take off unwanted gear (metal for ranged/magic, arrows off-ranged) before opening the bank when the bag has room for all of it
+        long toRemove = l.getTakeOff().stream().filter(s.getEquipment()::containsKey).count();
+        if (!open && toRemove > 0 && s.getFreeSlots() >= toRemove) {
+            Outcome took = takeOff(l, s);
+            if (took != null) return took;
+        }
         BankPlan plan = BankPlan.diff(l, candidates, s, open, open || hands.bank().nearBank(BANK_NEAR), settled);
         if (plan.needed()) return bank(l, candidates);
         // Jon's claim may have left the bank open: nothing to do there, so shut it before wearing anything
@@ -216,17 +222,8 @@ public final class Kit {
             hands.waits().until(() -> !hands.bank().isOpen(), 2000);
             return Outcome.cont();
         }
-        // metal lowers ranged and magic accuracy
-        boolean tookOff = false;
-        for (int id : l.getTakeOff()) {
-            if (!s.getEquipment().containsKey(id)) continue;
-            hands.waits().pause((int) pace.reactionMs(random));
-            if (!hands.bag().unequip(id) || !hands.waits().until(() -> !hands.bag().wearing(id), 2000)) {
-                return fail("could not take off item " + id);
-            }
-            tookOff = true;
-        }
-        if (tookOff) return Outcome.cont();
+        Outcome took = takeOff(l, s);
+        if (took != null) return took;
         boolean wore = false;
         for (int id : l.getPicks()) {
             // a spare of what is already worn is not a reason to wear it again, or the kit never ends
@@ -268,12 +265,13 @@ public final class Kit {
             hands.bank().close();
             return fail("could not switch the bank to withdraw items, not notes");
         }
+        // 1. Withdraw and equip gear first, then bank what it replaced so supplies come out into contiguous slots
+        Set<Integer> pickIds = new HashSet<>(l.getPicks());
         for (BankPlan.Withdrawal w : plan.getWithdraw()) {
+            if (!pickIds.contains(w.getId())) continue;
             if (!hands.bank().isOpen()) return finish(l, before);
             withdraw(w.getId(), w.getQuantity(), w.isAll());
         }
-        // put the gear on from the bank screen and bank what it replaced, so the bank shuts once with the kit matching;
-        // anything not worn here is worn from the bag after the close
         for (int id : l.getPicks()) {
             if (!hands.bank().isOpen()) return finish(l, before);
             if (hands.bag().quantity(id) == 0 || hands.bag().wearing(id)) continue;
@@ -283,8 +281,55 @@ public final class Kit {
                 log.info("Account Starter: kit: could not wear {} at the bank", id);
             }
         }
+        if (hands.bank().isOpen() && !depositUnwanted(l)) return finish(l, before);
+        // 2. If kept items are scattered with empty holes before them (e.g. Tutorial Island food), compact them neatly
+        if (hands.bank().isOpen() && hands.bag().hasGaps()) compactBag(l);
+        // 3. Withdraw tools/extras, then stackables, then food in clean order
+        for (BankPlan.Withdrawal w : plan.getWithdraw()) {
+            if (pickIds.contains(w.getId())) continue;
+            if (!hands.bank().isOpen()) return finish(l, before);
+            withdraw(w.getId(), w.getQuantity(), w.isAll());
+        }
         if (hands.bank().isOpen()) depositUnwanted(l);
         return finish(l, before);
+    }
+
+    /** Deposits scattered bankable items and withdraws them back in clean order (non-food first, food last). */
+    private void compactBag(Loadout l) {
+        Map<Integer, Integer> carried = hands.bag().bankableCarried(l.isBurying());
+        if (carried.isEmpty() || !itemMode()) return;
+        List<Map.Entry<Integer, Integer>> nonFood = new ArrayList<>();
+        List<Map.Entry<Integer, Integer>> food = new ArrayList<>();
+        for (Map.Entry<Integer, Integer> e : carried.entrySet()) {
+            if (!hands.bank().isOpen()) return;
+            int id = e.getKey();
+            hands.waits().pause((int) pace.reactionMs(random));
+            hands.bank().depositItem(id);
+            if (!hands.waits().until(() -> hands.bag().quantity(id) == 0, 2000)) continue;
+            if (Needs.FOOD.contains(id)) food.add(e);
+            else nonFood.add(e);
+        }
+        for (Map.Entry<Integer, Integer> e : nonFood) {
+            if (!hands.bank().isOpen()) return;
+            withdraw(e.getKey(), e.getValue(), false);
+        }
+        for (Map.Entry<Integer, Integer> e : food) {
+            if (!hands.bank().isOpen()) return;
+            withdraw(e.getKey(), e.getValue(), false);
+        }
+    }
+
+    private Outcome takeOff(Loadout l, AccountSnapshot s) {
+        boolean tookOff = false;
+        for (int id : l.getTakeOff()) {
+            if (!s.getEquipment().containsKey(id)) continue;
+            hands.waits().pause((int) pace.reactionMs(random));
+            if (!hands.bag().unequip(id) || !hands.waits().until(() -> !hands.bag().wearing(id), 2000)) {
+                return fail("could not take off item " + id);
+            }
+            tookOff = true;
+        }
+        return tookOff ? Outcome.cont() : null;
     }
 
     /** Deposits the unwanted and checks the bag really emptied of them; false when the bank was not there to take them. */

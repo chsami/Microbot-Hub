@@ -20,7 +20,7 @@ I wrote this to set up a fresh account for me, free or members. It works through
 ## What it does
 - Gets the Combat path starter kit from Adventurer Jon and opens it.
 - Trains Attack, Strength, Defence, Ranged, Magic, Fishing, Woodcutting and Mining to the task levels (5, 10 and 20 for combat, 5 for gathering) at spots around Lumbridge: chickens until the skill is 5, then goblins or cows, and the trees east of Lumbridge while the Mugger can still attack you.
-- Picks up free tools from the Lumbridge tutors (Finlay, Wilfred and Monlum), sorts the kit at the bank, and, with **Bury bones** on, buries the bones it loots (off by default: the bones and Prayer stay untouched).
+- Picks up free tools from the Lumbridge tutors (Finlay, Wilfred and Monlum), equips gear and sorts supplies neatly at the bank (unequipping and banking arrows off-Ranged), and, with **Bury bones** on, loots and batch-buries bones (off by default: the bones and Prayer stay untouched).
 - Does Mudfoot's Big Adventure after the chosen melee tasks, once Attack, Strength and Defence are 5 or more, and before Ranged and Magic (Warrior, Wizard and Ranger path accounts too). The quest gives a bow, arrows, a staff, runes, 500 coins and four combat lamps. Its fights need a stab melee style, Ranged and Magic, so it is skipped (and logged) when Ranged or Magic is protected or no melee style can train an allowed skill.
 - Claims finished task rewards from Jon (members rewards too, on a members world with a members account), uses the Lamp of the Gatherer on the skill you pick in **Lamp of the Gatherer** (or your lowest chosen gathering skill), claims the Combat path voucher rewards from the Varrock NPCs and banks them. It can log out when it's finished (**Log out when finished**).
 - Sets the task it's working on as the in-game focus, like you would.
@@ -59,7 +59,7 @@ When it starts, it checks what you set and logs one `[AS] event=config` line. No
 A parked task, and a failed claim at Jon, are tried again after 20 to 40 minutes. Where it got to is saved in `.runelite/microbot/irked-adventurepaths`, so it carries on from there.
 
 ## Task order
-- **Smart order**: picks the cheapest next step, for example a task whose reward another task needs.
+- **Smart order**: picks the cheapest next step, rolls whether each account starts with Combat or Gatherer, and naturally weaves paths together instead of staying locked in one path.
 - **Whole set**: finishes one skill before starting the next.
 - **Path by path**: gathering first, then combat.
 - **Mix it up**: switches skills in timed blocks.

@@ -125,7 +125,10 @@ public final class Planner {
         }
 
         boolean kitToOpen = ApTask.STARTER_KIT_IDS.stream().anyMatch(id -> s.carried(id) > 0);
-        if ((kitToOpen || !s.isStarterKitClaimed() && s.isBankKnown()) && c.getChosen().stream().anyMatch(x -> x.path() != ApPath.GATHERER)) {
+        boolean nearJon = s.getLocation() != null && s.getLocation().getPlane() == ApTask.JON_TILE.getPlane()
+                && s.getLocation().distanceTo2D(ApTask.JON_TILE) <= 35;
+        if ((kitToOpen || !s.isStarterKitClaimed() && (s.isBankKnown() || nearJon))
+                && c.getChosen().stream().anyMatch(x -> x.path() != ApPath.GATHERER)) {
             return d(Kind.STARTER_KIT, null, null, "claim the starter kit", Collections.emptyMap());
         }
 
@@ -241,11 +244,14 @@ public final class Planner {
         // a path down to its last task is finished first: its reward (the Gatherer lamp) is a step away, and a player
         // would not leave one 5-minute task hanging for hours (live 2026-12-08: Fishing 5 left behind after Mining 5)
         ApTask closer = keep ? null : candidates.stream().filter(x -> lastOfPath(x, c, p)).findFirst().orElse(null);
-        ApTask pick = keep ? current : closer != null ? closer : pick(m, candidates, score, mem, t, nowMs, r, s.getGameFocus());
+        boolean nothingDone = c.getChosen().stream().allMatch(x -> p.of(x) == TaskState.NOT_DONE);
+        ApTask pick = keep ? current : closer != null ? closer : pick(m, candidates, score, mem, t, nowMs, r, s.getGameFocus(), nothingDone);
         mem.setLastSkill(pick.skill());
         mem.setCurrentTask(pick);
         // a task already under way is never broken off for Jon; only a new pick that must bank takes him on the way
-        if (unclaimed > 0 && !keep && !s.isClaimParked() && bankTrip(pick, needs.get(pick), s, c)) {
+        // once enough rewards have built up (at least 2, or claimBatch), avoiding a Jon detour after every single task
+        int onTheWayBatch = Math.max(2, t.getClaimBatch());
+        if (unclaimed >= onTheWayBatch && !keep && !s.isClaimParked() && bankTrip(pick, needs.get(pick), s, c)) {
             return d(Kind.CLAIM_AT_JON, null, null, "claim from Jon on the way to the bank for " + pick.name(), parked);
         }
         return d(Kind.DO_TASK, pick, null, "next: " + pick.name(), parked);
@@ -283,8 +289,11 @@ public final class Planner {
         return parts.isEmpty() ? "waiting for rewards" : String.join("; ", parts);
     }
 
+    /** Chance in SMART mode to weave across paths after finishing a task instead of staying locked to OSRS's Combat focus. */
+    private static final double SMART_MIX_CHANCE = 0.30;
+
     private static ApTask pick(PacingMode m, List<ApTask> cands, Map<ApTask, Double> score, PlannerMemory mem, PlannerTuning t,
-                               long now, Random r, ApTask gameFocus) {
+                               long now, Random r, ApTask gameFocus, boolean nothingDone) {
         // the game moves the focus to the path's next task: a player carries on with it instead of reopening the panel.
         // Right after a task finishes the focus can still name it for a tick, so its path's next task stands in
         if (gameFocus != null && !cands.contains(gameFocus)) gameFocus = nextInPath(gameFocus, cands);
@@ -308,8 +317,18 @@ public final class Planner {
                 mem.setBlockEndsAtMs(now + t.getBlockMinMs() + (long) (r.nextDouble() * span));
                 return from.get(r.nextInt(from.size()));
             }
-            default:
+            default: {
+                // Fresh accounts default to Combat focus in OSRS; let each account's personality roll Gatherer vs Combat first
+                if (nothingDone && mem.getLastSkill() == null && t.isGatherFirst()) {
+                    List<ApTask> g = cands.stream().filter(x -> x.path() == ApPath.GATHERER).collect(Collectors.toList());
+                    if (!g.isEmpty()) return smart(g, score, r);
+                }
+                // After finishing a task, occasionally weave across paths instead of doing all 15 Combat tasks straight
+                if (follow && mem.getLastSkill() != null && r.nextDouble() < SMART_MIX_CHANCE) {
+                    return smart(cands, score, r);
+                }
                 return follow ? gameFocus : smart(cands, score, r);
+            }
         }
     }
 

@@ -178,4 +178,55 @@ class KitPrepTest {
         assertEquals(Outcome.Kind.DONE, restarted.prepare(List.of(arrows()), Set.of()).getKind());
         assertEquals(opens, game.opens);
     }
+
+    @Test
+    void wornArrowsAreTakenOffAndBankedOnNonRangedTask() {
+        game.worn.put(ARROWS, 40);
+        game.bank.put(SWORD, 1);
+        Kit melee = kitFor(ApTask.ATTACK_5, 0);
+        Need none = new Need("food", Set.of(FOOD), 0, null, 0, "food", 0, 0);
+        // Step 1: unequips arrows into bag before opening bank
+        assertEquals(Outcome.Kind.CONTINUE, melee.prepare(List.of(none), Set.of()).getKind());
+        assertTrue(!game.worn.containsKey(ARROWS) && game.inv.containsKey(ARROWS));
+        // Step 2: opens bank once, deposits arrows, withdraws & wears sword
+        assertEquals(Outcome.Kind.CONTINUE, melee.prepare(List.of(none), Set.of()).getKind());
+        assertEquals(40, game.bank.get(ARROWS));
+        assertTrue(!game.inv.containsKey(ARROWS) && game.worn.containsKey(SWORD));
+        assertEquals(Outcome.Kind.DONE, melee.prepare(List.of(none), Set.of()).getKind());
+        assertEquals(1, game.opens);
+    }
+
+    @Test
+    void scatteredKeptFoodIsCompactedAtOpenBank() {
+        game.inv.put(FOOD, 1);
+        game.inv.put(2309, 1); // bread
+        game.inv.put(1351, 1); // unwanted bronze axe triggers bank visit
+        game.near = true;
+        game.gaps = true;
+        Kit melee = kitFor(ApTask.DEFENCE_5, 0);
+        Need none = new Need("food", Set.of(FOOD), 0, null, 0, "food", 0, 0);
+        assertEquals(Outcome.Kind.CONTINUE, melee.prepare(List.of(none), Set.of(FOOD, 2309)).getKind());
+        assertTrue(!game.gaps, "gaps compacted in the same bank session");
+        assertEquals(1, game.inv.get(FOOD));
+        assertEquals(1, game.inv.get(2309));
+        assertEquals(1, game.opens);
+    }
+
+    @Test
+    void preBankTakeOffWaitsForBankWhenFreeSlotsCannotFitAllWornItems() {
+        // 2 worn metal items to take off for Magic, but only 1 free slot (27 junk items in bag)
+        game.worn.put(1137, 1); // iron med helm
+        game.worn.put(1101, 1); // iron chainbody
+        for (int i = 0; i < 27; i++) game.inv.put(6000 + i, 1);
+        game.near = true;
+        Kit magic = kitFor(ApTask.MAGIC_5, 0);
+        Need none = new Need("food", Set.of(FOOD), 0, null, 0, "food", 0, 0);
+        // Step 1: banks junk first instead of failing pre-bank takeOff
+        assertEquals(Outcome.Kind.CONTINUE, magic.prepare(List.of(none), Set.of()).getKind());
+        assertEquals(1, game.opens);
+        assertTrue(game.inv.isEmpty(), "junk banked first");
+        // Step 2: now unequips both metal items cleanly
+        assertEquals(Outcome.Kind.CONTINUE, magic.prepare(List.of(none), Set.of()).getKind());
+        assertTrue(game.worn.isEmpty());
+    }
 }

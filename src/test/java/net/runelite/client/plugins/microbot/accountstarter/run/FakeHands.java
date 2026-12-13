@@ -24,6 +24,7 @@ final class FakeHands {
     boolean near;
     boolean canSwitchMode = true;
     boolean openFails;
+    boolean gaps;
     final Set<Integer> ignoreWithdraw = new HashSet<>();
     final Map<Integer, Integer> withdrawCap = new HashMap<>();
     final Set<Integer> wearFails = new HashSet<>();
@@ -57,6 +58,11 @@ final class FakeHands {
                 notedInv.forEach((id, n) -> bank.merge(id, n, Integer::sum));
                 notedInv.clear();
             }
+            public void depositItem(int id) {
+                if (!open || !inv.containsKey(id)) return;
+                bank.merge(id, inv.remove(id), Integer::sum);
+                gaps = false;
+            }
             public void withdraw(int id, int quantity, boolean all) {
                 if (!open || ignoreWithdraw.contains(id)) return;
                 withdrawals++;
@@ -80,6 +86,14 @@ final class FakeHands {
             public int quantity(int id) { return inv.getOrDefault(id, 0); }
             public boolean hasUnwanted(Set<Integer> keep, boolean burying) {
                 return inv.keySet().stream().anyMatch(id -> Kit.deposits(id, false, keep, burying)) || !notedInv.isEmpty();
+            }
+            public boolean hasGaps() { return gaps; }
+            public Map<Integer, Integer> bankableCarried(boolean burying) {
+                Map<Integer, Integer> out = new java.util.LinkedHashMap<>();
+                inv.forEach((id, qty) -> {
+                    if (Kit.deposits(id, false, Set.of(), burying)) out.put(id, qty);
+                });
+                return out;
             }
             public boolean wield(int id) {
                 if (!inv.containsKey(id)) return false;

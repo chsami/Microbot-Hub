@@ -1,14 +1,21 @@
 package net.runelite.client.plugins.microbot.accountstarter.run;
 
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
 import java.util.Set;
 import java.util.function.BooleanSupplier;
+import java.util.stream.Collectors;
 import lombok.Value;
 import lombok.experimental.Accessors;
 import net.runelite.client.plugins.microbot.accountstarter.logic.BankView;
+import net.runelite.client.plugins.microbot.accountstarter.logic.Loadout;
+import net.runelite.client.plugins.microbot.accountstarter.logic.LootRules;
 import net.runelite.client.plugins.microbot.util.Global;
 import net.runelite.client.plugins.microbot.util.bank.Rs2Bank;
 import net.runelite.client.plugins.microbot.util.equipment.Rs2Equipment;
 import net.runelite.client.plugins.microbot.util.inventory.Rs2Inventory;
+import net.runelite.client.plugins.microbot.util.inventory.Rs2ItemModel;
 
 /**
  * The hands of the kit: one-line delegates over the Rs2 statics it uses, so a test can stand in for the game.
@@ -27,6 +34,7 @@ public class Hands {
         void itemMode();
         /** Deposits every inventory item {@link Kit#deposits} allows. */
         void depositUnwanted(Set<Integer> keep, boolean burying);
+        default void depositItem(int id) { }
         void withdraw(int id, int quantity, boolean all);
         boolean wear(int id);
     }
@@ -35,6 +43,8 @@ public class Hands {
         /** By stack quantity, never by slot count (Rs2Inventory.count counts slots). */
         int quantity(int id);
         boolean hasUnwanted(Set<Integer> keep, boolean burying);
+        default boolean hasGaps() { return false; }
+        default Map<Integer, Integer> bankableCarried(boolean burying) { return Map.of(); }
         boolean wield(int id);
         boolean unequip(int id);
         boolean wearing(int id);
@@ -80,6 +90,7 @@ public class Hands {
             public boolean noteMode() { return Rs2Bank.hasWithdrawAsNote(); }
             public void itemMode() { Rs2Bank.setWithdrawAsItem(); }
             public void depositUnwanted(Set<Integer> keep, boolean burying) { Rs2Bank.depositAll(Kit.depositable(keep, burying)); }
+            public void depositItem(int id) { Rs2Bank.depositAll(id); }
             public void withdraw(int id, int quantity, boolean all) {
                 if (all) Rs2Bank.withdrawAll(id);
                 else if (quantity <= 1) Rs2Bank.withdrawOne(id);
@@ -93,6 +104,21 @@ public class Hands {
         }, new BagOps() {
             public int quantity(int id) { return Rs2Inventory.itemQuantity(id); }
             public boolean hasUnwanted(Set<Integer> keep, boolean burying) { return Rs2Inventory.items().anyMatch(Kit.depositable(keep, burying)); }
+            public boolean hasGaps() {
+                List<Rs2ItemModel> items = Rs2Inventory.items().collect(Collectors.toList());
+                int count = items.size();
+                return items.stream().anyMatch(i -> i.getSlot() >= count);
+            }
+            public Map<Integer, Integer> bankableCarried(boolean burying) {
+                Map<Integer, Integer> out = new LinkedHashMap<>();
+                Rs2Inventory.items().filter(i -> !i.isNoted()).forEach(i -> {
+                    int id = i.getId();
+                    if (Loadout.NEVER_DEPOSIT.contains(id)) return;
+                    if (burying && LootRules.BONES.contains(id)) return;
+                    out.merge(id, i.getQuantity(), Integer::sum);
+                });
+                return out;
+            }
             public boolean wield(int id) {
                 boolean ok = Rs2Inventory.wield(id);
                 Events.emit("equip", "item", id, "via", "inventory", "ok", ok);

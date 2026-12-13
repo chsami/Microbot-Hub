@@ -40,12 +40,12 @@ public interface AccountStarterConfig extends Config {
     default Preset preset() { return Preset.EVERYTHING; }
 
     @ConfigItem(keyName = "pacing", name = "Task order",
-            description = "Smart order picks the cheapest next step; the others finish one skill, one path, or rotate skills in timed blocks.",
+            description = "Smart order picks the cheapest next step and weaves Combat and Gatherer naturally per account; the others finish one skill, one path, or rotate skills in timed blocks.",
             section = SETUP_SECTION, position = 1)
     default PacingMode pacing() { return PacingMode.SMART; }
 
     @ConfigItem(keyName = "buryBones", name = "Bury bones",
-            description = "Pick up and bury bones from fights for Prayer. Off by default: it leaves the bones and Prayer untouched.",
+            description = "Pick up and batch-bury bones from fights for Prayer (prefers clean left-clicks over right-clicking buried piles). Off by default: it leaves the bones and Prayer untouched.",
             section = SETUP_SECTION, position = 2)
     default boolean buryBones() { return false; }
 

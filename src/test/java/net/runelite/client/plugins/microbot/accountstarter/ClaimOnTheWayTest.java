@@ -56,8 +56,18 @@ class ClaimOnTheWayTest {
     }
 
     @Test
-    void aBankTripForTheKitTakesJonOnTheWay() {
-        Decision d = next(3, woodcuttingUnclaimed(), Map.of(), Map.of(PICKAXE, 1));
+    void aSingleUnclaimedRewardSkipsJonOnABankTrip() {
+        Decision d = next(2, woodcuttingUnclaimed(), Map.of(), Map.of(PICKAXE, 1));
+        assertEquals(Kind.DO_TASK, d.getKind());
+        assertEquals(ApTask.MINING_5, d.getTask());
+    }
+
+    @Test
+    void aBatchedBankTripForTheKitTakesJonOnTheWay() {
+        Map<ApTask, TaskState> two = new EnumMap<>(ApTask.class);
+        two.put(ApTask.WOODCUTTING_5, TaskState.DONE_UNCLAIMED);
+        two.put(ApTask.FISHING_5, TaskState.DONE_UNCLAIMED);
+        Decision d = next(2, two, Map.of(), Map.of(PICKAXE, 1));
         assertEquals(Kind.CLAIM_AT_JON, d.getKind());
     }
 

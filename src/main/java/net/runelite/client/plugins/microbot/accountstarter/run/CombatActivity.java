@@ -71,7 +71,13 @@ public final class CombatActivity extends WalkingActivity {
     private static final String OUT_OF_ARROWS = "out of arrows";
     /** Own arrows land under the target where each one hit: looted this far from the kill tile. */
     private static final int ARROW_REACH = 8;
-    private static final int BUSY_GAP_MS = 1800;
+    private static final int BUSY_GAP_MIN_MS = 450;
+    private static final int BUSY_GAP_SPAN_MS = 350;
+    /** Per-activity chance to right-click bones buried under a multi-item pile; usually left-click top-of-pile only. */
+    private static final double BONE_RC_MIN = 0.10;
+    private static final double BONE_RC_SPAN = 0.12;
+    private static final int BONE_BATCH_MIN = 3;
+    private static final int BONE_BATCH_SPAN = 4;
     private static final int TICK_MS = 600;
     private static final int PICK_AMONG = 3;
     private static final int FIGHT_CASTS = 10;
@@ -89,7 +95,9 @@ public final class CombatActivity extends WalkingActivity {
     private final Random random;
     private final Habits habits;
     private double eatPoint;
-    private int buryAt = 2;
+    private int buryAt;
+    private boolean buryingBatch;
+    private final double boneRightClickChance;
     private final long spotSeed;
     private final AtomicReference<String> sessionSpot;
 
@@ -144,6 +152,8 @@ public final class CombatActivity extends WalkingActivity {
         this.sessionSpot = sessionSpot;
         this.supplyKit = newKit();
         this.kit = supplyKit;
+        this.buryAt = BONE_BATCH_MIN + random.nextInt(BONE_BATCH_SPAN);
+        this.boneRightClickChance = BONE_RC_MIN + random.nextDouble() * BONE_RC_SPAN;
     }
 
     @Override
@@ -281,7 +291,7 @@ public final class CombatActivity extends WalkingActivity {
             killTile = lastTargetTile;
             lootTiles.clear();
             lootTiles.addAll(fightTiles);
-            lootUntil = now + LOOT_MS;
+            lootUntil = expectsLoot(choices, skill, pickUpArrows, spot) ? now + LOOT_MS : 0;
             lootPicks = 0;
             target = null;
             failures = 0;
@@ -500,7 +510,8 @@ public final class CombatActivity extends WalkingActivity {
     }
 
     private boolean busy() {
-        return Rs2Player.isAnimating(BUSY_GAP_MS) || Rs2Player.isMoving() || Rs2Player.getInteracting() != null;
+        return Rs2Player.isAnimating(BUSY_GAP_MIN_MS + random.nextInt(BUSY_GAP_SPAN_MS))
+                || Rs2Player.isMoving() || Rs2Player.getInteracting() != null;
     }
 
     private boolean lowHp() {
@@ -665,11 +676,21 @@ public final class CombatActivity extends WalkingActivity {
                 .toListOnClientThread();
         if (here.isEmpty()) return true;
         Rs2TileItemModel item = null;
+        boolean moreWanted = false;
         for (Rs2TileItemModel i : here) {
-            if (!lootSeen.add(lootKey(i.getId(), i.getWorldLocation()))) continue;
-            if (fits(i, s) && LootRules.take(i.getId(), i.getQuantity(), choices,
-                    own.contains(i.getId())) && !i.isMembers()) {
+            long key = lootKey(i.getId(), i.getWorldLocation());
+            if (lootSeen.contains(key)) continue;
+            if (!fits(i, s) || !LootRules.take(i.getId(), i.getQuantity(), choices,
+                    own.contains(i.getId())) || i.isMembers()) {
+                lootSeen.add(key);
+                continue;
+            }
+            if (item == null) {
+                lootSeen.add(key);
+                if (LootRules.BONES.contains(i.getId()) && random.nextDouble() < habits.getLootSkip()) continue;
                 item = i;
+            } else {
+                moreWanted = true;
                 break;
             }
         }
@@ -680,10 +701,42 @@ public final class CombatActivity extends WalkingActivity {
         }
         lootPicks++;
         int id = item.getId();
+        boolean isBone = LootRules.BONES.contains(id);
+        boolean allowRightClick = !isBone || random.nextDouble() < boneRightClickChance;
+        // Skip hovering multi-item piles (e.g. Raw chicken + Feather + Bones) when we only want a clean left-click
+        if (isBone && !allowRightClick && item.getWorldLocation() != null && pileCount(item.getWorldLocation()) > 1) {
+            if (!moreWanted) {
+                lootUntil = 0;
+                return false;
+            }
+            return true;
+        }
         int before = Rs2Inventory.itemQuantity(id);
         Global.sleep((int) pace.reactionMs(random));
-        if (HumanClick.groundItem(item, "Take")) Global.sleepUntil(() -> Rs2Inventory.itemQuantity(id) > before, 3000);
+        if (HumanClick.groundItem(item, "Take", allowRightClick)) {
+            Global.sleepUntil(() -> Rs2Inventory.itemQuantity(id) > before, 3000);
+        }
+        if (!moreWanted && !own.contains(id)) {
+            lootUntil = 0;
+            return false;
+        }
         return true;
+    }
+
+    private static int pileCount(WorldPoint tile) {
+        return Microbot.getRs2TileItemCache().query().fromWorldView()
+                .where(i -> tile.equals(i.getWorldLocation()))
+                .toListOnClientThread().size();
+    }
+
+    /** True when the current kill could drop something we actually want to wait for. */
+    static boolean expectsLoot(Choices c, Skill skill, boolean pickUpArrows, Spot spot) {
+        if (c.isBury() && XpGuard.allowed(Action.BURY, c.getProtectedSkills())) return true;
+        if (skill == Skill.RANGED && pickUpArrows) return true;
+        if (spot == null) return false;
+        // Chickens and cows never drop coins or runes; other targets (e.g. goblins) can
+        return spot.getTargets().stream().anyMatch(t -> !t.equalsIgnoreCase("Chicken")
+                && !t.equalsIgnoreCase("Cow") && !t.equalsIgnoreCase("Cow calf"));
     }
 
     /** getHash() is the scene node's, shared by a whole pile, so it cannot key one item. */
@@ -703,8 +756,15 @@ public final class CombatActivity extends WalkingActivity {
     private boolean buryNow(AccountSnapshot s) {
         if (!choices.isBury() || !XpGuard.allowed(Action.BURY, choices.getProtectedSkills())) return false;
         int bones = s.getInventory().entrySet().stream().filter(e -> LootRules.BONES.contains(e.getKey())).mapToInt(Map.Entry::getValue).sum();
-        if (bones == 0) return false;
-        return !habits.isBuryInBatches() || bones >= buryAt || s.getFreeSlots() < 3;
+        if (bones == 0) {
+            buryingBatch = false;
+            return false;
+        }
+        if (buryingBatch || bones >= buryAt || s.getFreeSlots() < 3) {
+            buryingBatch = true;
+            return true;
+        }
+        return false;
     }
 
     private Outcome bury(AccountSnapshot s) {
@@ -714,8 +774,11 @@ public final class CombatActivity extends WalkingActivity {
         if (!Rs2Inventory.interact(id, "Bury") || !Global.sleepUntil(() -> Rs2Inventory.itemQuantity(id) < before, 2400)) {
             return fail("could not bury the bones");
         }
-        if (before <= 1) buryAt = 2 + random.nextInt(3);
-        else buryAt = 1;
+        int totalLeft = LootRules.BONES.stream().mapToInt(Rs2Inventory::itemQuantity).sum();
+        if (totalLeft <= 0) {
+            buryingBatch = false;
+            buryAt = BONE_BATCH_MIN + random.nextInt(BONE_BATCH_SPAN);
+        }
         return Outcome.cont();
     }
 
@@ -829,8 +892,8 @@ public final class CombatActivity extends WalkingActivity {
     }
 
     private Set<Integer> keep(AccountSnapshot s) {
-        Set<Integer> keep = new HashSet<>(ARROWS);
-        keep.addAll(Needs.FOOD);
+        Set<Integer> keep = new HashSet<>(Needs.FOOD);
+        if (skill == Skill.RANGED) keep.addAll(ARROWS);
         for (Need n : Needs.forTask(task, s)) keep.addAll(n.getAnyOf());
         return keep;
     }

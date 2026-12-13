@@ -2,6 +2,7 @@ package net.runelite.client.plugins.microbot.accountstarter.logic;
 
 import java.util.ArrayList;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.OptionalInt;
@@ -9,6 +10,7 @@ import java.util.Set;
 import lombok.Value;
 import net.runelite.api.Experience;
 import net.runelite.api.Skill;
+import net.runelite.api.gameval.ItemID;
 import net.runelite.client.plugins.microbot.accountstarter.model.ApTask;
 import net.runelite.client.plugins.microbot.util.magic.Rs2CombatSpells;
 
@@ -32,7 +34,8 @@ public final class GearPlan {
 
     static final int[][] AXES = {{1351, 1}, {1349, 1}, {1353, 6}, {1361, 11}, {1355, 21}, {1357, 31}, {1359, 41}};
     static final int[][] PICKAXES = {{1265, 1}, {1267, 1}, {1269, 6}, {12297, 11}, {1273, 21}};
-    static final int[][] LONGSWORDS = {{1291, 1}, {1293, 1}, {1295, 5}, {1297, 10}, {1299, 20}};
+    static final int[][] LONGSWORDS = {{ItemID.BRONZE_DAGGER, 1}, {ItemID.BRONZE_SWORD, 1}, {1291, 1}, {1293, 1}, {1295, 5}, {1297, 10}, {1299, 20}};
+    static final int[][] MELEE_SHIELDS = {{ItemID.WOODEN_SHIELD, 1}};
     static final int[][] SHORTBOWS = {{841, 1}, {843, 5}, {849, 20}};
     static final int[][] MELEE_HEADS = {{1137, 1}, {1141, 5}};
     static final int[][] RANGED_HEADS = {{1167, 1}, {1169, 20}};
@@ -45,8 +48,10 @@ public final class GearPlan {
     static final int[][] MAGIC_LEGS = {{1011, 1}, {1015, 1}};
     static final int[][] BOOTS = {{1061, 0}};
     static final int[][] HANDS = {{1059, 0}, {1063, 0}};
-    /** Metal armour lowers ranged and magic accuracy. */
-    public static final Set<Integer> METAL_ARMOUR = Set.of(1137, 1141, 1101, 1105, 1109, 1067);
+    /** Metal armour and melee shields lower ranged and magic accuracy. */
+    public static final Set<Integer> METAL_ARMOUR = Set.of(1137, 1141, 1101, 1105, 1109, 1067, ItemID.WOODEN_SHIELD);
+    /** Arrows are taken off and banked when not training Ranged. */
+    public static final Set<Integer> ARROWS = Set.of(BRONZE_ARROWS, IRON_ARROWS, TRAINING_ARROWS);
     /** Arrows break on 20% of shots; the rest land under the target. */
     static final double ARROW_BREAK = 0.20;
     public static final double ARROW_MISS_PICKUP = 0.15;
@@ -65,6 +70,7 @@ public final class GearPlan {
         switch (training) {
             case ATTACK:
             case STRENGTH:
+            case DEFENCE:
                 return best(LONGSWORDS, level(snap, Skill.ATTACK), snap);
             case RANGED: {
                 OptionalInt real = best(SHORTBOWS, level(snap, Skill.RANGED), snap);
@@ -109,6 +115,7 @@ public final class GearPlan {
                 slots.add(new int[][][]{MELEE_HEADS, RANGED_HEADS});
                 slots.add(new int[][][]{MELEE_BODIES, RANGED_BODIES});
                 slots.add(new int[][][]{MELEE_LEGS, RANGED_LEGS});
+                slots.add(new int[][][]{MELEE_SHIELDS});
         }
         slots.add(new int[][][]{BOOTS});
         slots.add(new int[][][]{HANDS});
@@ -127,7 +134,13 @@ public final class GearPlan {
     }
 
     public static Set<Integer> takeOff(Skill training) {
-        return training == Skill.RANGED || training == Skill.MAGIC ? METAL_ARMOUR : Set.of();
+        if (training == Skill.RANGED) return METAL_ARMOUR;
+        if (training == Skill.MAGIC) {
+            Set<Integer> both = new HashSet<>(METAL_ARMOUR);
+            both.addAll(ARROWS);
+            return Set.copyOf(both);
+        }
+        return ARROWS;
     }
 
     public static OptionalInt bestAxe(AccountSnapshot snap) {
