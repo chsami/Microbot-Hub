@@ -48,6 +48,7 @@ public class Hands {
         boolean wield(int id);
         boolean unequip(int id);
         boolean wearing(int id);
+        default boolean bury(int id) { return false; }
     }
 
     public interface Waits {
@@ -126,6 +127,7 @@ public class Hands {
             }
             public boolean unequip(int id) { return Rs2Equipment.unEquip(id); }
             public boolean wearing(int id) { return Rs2Equipment.isWearing(id); }
+            public boolean bury(int id) { return Rs2Inventory.interact(id, "Bury"); }
         }, new Waits() {
             public boolean until(BooleanSupplier done, int timeoutMs) { return Global.sleepUntil(done, timeoutMs); }
             public void pause(int ms) { Global.sleep(ms); }

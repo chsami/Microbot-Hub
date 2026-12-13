@@ -84,6 +84,23 @@ class LoopRulesTest {
     }
 
     @Test
+    void gatheringWieldsToolWhenAttackAllows() {
+        Choices c = Choices.from(Preset.EVERYTHING, Collections.emptyMap(), true, true, true);
+        AccountSnapshot bronze = AccountSnapshot.builder()
+                .inventory(Map.of(1265, 1, 1351, 1))
+                .levels(Map.of(Skill.ATTACK, 1, Skill.MINING, 1, Skill.WOODCUTTING, 1))
+                .build();
+        assertEquals(List.of(1265), LoopRules.gearPicks(ApTask.MINING_5, bronze, c));
+        assertEquals(List.of(1351), LoopRules.gearPicks(ApTask.WOODCUTTING_5, bronze, c));
+
+        AccountSnapshot mithrilTooLowAtk = AccountSnapshot.builder()
+                .inventory(Map.of(1273, 1))
+                .levels(Map.of(Skill.ATTACK, 1, Skill.MINING, 21))
+                .build();
+        assertTrue(LoopRules.gearPicks(ApTask.MINING_5, mithrilTooLowAtk, c).isEmpty());
+    }
+
+    @Test
     void notSettledUntilThreeTicksAndRealStats() {
         AccountSnapshot real = AccountSnapshot.builder().levels(Map.of(Skill.ATTACK, 1, Skill.HITPOINTS, 10)).build();
         AccountSnapshot zeroed = AccountSnapshot.builder().levels(Map.of(Skill.ATTACK, 0, Skill.HITPOINTS, 0)).build();

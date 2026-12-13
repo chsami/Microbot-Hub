@@ -208,6 +208,18 @@ public final class Kit {
         }
         Loadout l = Loadout.forTask(task, s, choices, needs, extras(s), keep);
         boolean open = hands.bank().isOpen();
+        // bury any leftover bones in the bag before banking or starting the next task
+        if (!open && l.isBurying()) {
+            int bone = s.getInventory().keySet().stream().filter(LootRules.BONES::contains).findFirst().orElse(0);
+            if (bone != 0) {
+                int before = hands.bag().quantity(bone);
+                hands.waits().pause((int) pace.reactionMs(random));
+                if (hands.bag().bury(bone)) {
+                    hands.waits().until(() -> hands.bag().quantity(bone) < before, 2400);
+                    return Outcome.cont();
+                }
+            }
+        }
         // take off unwanted gear (metal for ranged/magic, arrows off-ranged) before opening the bank when the bag has room for all of it
         long toRemove = l.getTakeOff().stream().filter(s.getEquipment()::containsKey).count();
         if (!open && toRemove > 0 && s.getFreeSlots() >= toRemove) {

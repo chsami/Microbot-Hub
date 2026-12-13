@@ -54,7 +54,7 @@ public class BankPlan {
             // only what the bank really holds is worth the trip: owned also counts noted stock, which cannot be withdrawn
             int banked = n.getAnyOf().stream().mapToInt(id -> s.getBank().getOrDefault(id, 0)).sum();
             boolean topUp = carried < Math.min(n.getQuantity(), carried + banked) && atHand && !settled.contains(n.getLabel());
-            if (!s.isBankKnown() || short_ || topUp) fromBank.add(n);
+            if ((!s.isBankKnown() && carried < n.getQuantity()) || short_ || topUp) fromBank.add(n);
         }
         boolean junk = s.getInventory().keySet().stream().anyMatch(id -> !l.getWanted().contains(id)) || !s.getNotedInventory().isEmpty();
         boolean deposit = junk && (atHand || s.getFreeSlots() < JUNK_FULL);

@@ -108,7 +108,10 @@ public final class LoopRules {
 
     public static List<Integer> gearPicks(ApTask task, AccountSnapshot s, Choices c) {
         List<Integer> out = new ArrayList<>();
-        if (task.path() == ApPath.GATHERER) return out;
+        if (task.path() == ApPath.GATHERER) {
+            GearPlan.bestToolToWield(task.skill(), s).ifPresent(out::add);
+            return out;
+        }
         Set<Skill> prot = c.getProtectedSkills();
         if (!prot.contains(task.skill()) && XpGuard.styleFor(task.skill(), prot).isPresent()) {
             GearPlan.bestWeapon(task.skill(), s).ifPresent(out::add);

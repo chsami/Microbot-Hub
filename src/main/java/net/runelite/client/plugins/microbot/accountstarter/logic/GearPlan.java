@@ -33,7 +33,9 @@ public final class GearPlan {
     private static final int[] ELEMENTS = {AIR, WATER, EARTH, FIRE};
 
     static final int[][] AXES = {{1351, 1}, {1349, 1}, {1353, 6}, {1361, 11}, {1355, 21}, {1357, 31}, {1359, 41}};
+    static final int[][] AXE_WIELD = {{1351, 1}, {1349, 1}, {1353, 5}, {1361, 10}, {1355, 20}, {1357, 30}, {1359, 40}};
     static final int[][] PICKAXES = {{1265, 1}, {1267, 1}, {1269, 6}, {12297, 11}, {1273, 21}};
+    static final int[][] PICKAXE_WIELD = {{1265, 1}, {1267, 1}, {1269, 5}, {12297, 10}, {1273, 20}};
     static final int[][] LONGSWORDS = {{ItemID.BRONZE_DAGGER, 1}, {ItemID.BRONZE_SWORD, 1}, {1291, 1}, {1293, 1}, {1295, 5}, {1297, 10}, {1299, 20}};
     static final int[][] MELEE_SHIELDS = {{ItemID.WOODEN_SHIELD, 1}};
     static final int[][] SHORTBOWS = {{841, 1}, {843, 5}, {849, 20}};
@@ -64,6 +66,30 @@ public final class GearPlan {
         List<Integer> out = new ArrayList<>();
         for (int[] e : table) if (e[1] <= level) out.add(e[0]);
         return out.stream().mapToInt(Integer::intValue).toArray();
+    }
+
+    public static OptionalInt bestToolToWield(Skill training, AccountSnapshot snap) {
+        int[][] tools;
+        int[][] wieldReqs;
+        if (training == Skill.WOODCUTTING) {
+            tools = AXES;
+            wieldReqs = AXE_WIELD;
+        } else if (training == Skill.MINING) {
+            tools = PICKAXES;
+            wieldReqs = PICKAXE_WIELD;
+        } else {
+            return OptionalInt.empty();
+        }
+        OptionalInt best = best(tools, level(snap, training), snap);
+        if (best.isEmpty()) return OptionalInt.empty();
+        int toolId = best.getAsInt();
+        int attack = level(snap, Skill.ATTACK);
+        for (int[] req : wieldReqs) {
+            if (req[0] == toolId) {
+                return attack >= req[1] ? best : OptionalInt.empty();
+            }
+        }
+        return OptionalInt.empty();
     }
 
     public static OptionalInt bestWeapon(Skill training, AccountSnapshot snap) {
