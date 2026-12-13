@@ -41,6 +41,9 @@ public class AutoChompyKillerScript extends Script {
 
     private static final long UNREACHABLE_BUBBLE_SKIP_MS = 60_000;
 
+    private static final String FILLING_BELLOWS_STATUS = "Filling bellows";
+    private static final String WAITING_ON_UNREACHABLE_BUBBLES_STATUS = "Waiting - bubbles unreachable";
+
     public static int chompyKills = 0;
     public static long startTime = 0;
     public AutoChompyKillerState state = AutoChompyKillerState.FILLING_BELLOWS;
@@ -48,6 +51,7 @@ public class AutoChompyKillerScript extends Script {
     private AutoChompyKillerConfig config;
     private final Map<WorldPoint, Long> unreachableBubbles = new ConcurrentHashMap<>();
     volatile WorldPoint lastClickedBubble;
+    private boolean waitingOnUnreachableBubbles;
 
     private boolean isBloatedToadOnGround() {
         long toadCount = Microbot.getRs2NpcCache().query().withId(NpcID.BLOATED_TOAD).where(element -> element.getWorldLocation().equals(Rs2Player.getWorldLocation())).count();
@@ -94,7 +98,7 @@ public class AutoChompyKillerScript extends Script {
      * {@code isReachable()} instead would run a scene BFS inside the comparator and make a single
      * loop tick take tens of seconds.
      */
-    private Rs2TileObjectModel findSwampBubbles() {
+    Rs2TileObjectModel findSwampBubbles() {
         Rs2TileObjectModel bubble = Microbot.getRs2TileObjectCache().query()
                 .withIds(ObjectID.SWAMPBUBBLES, ObjectID.SWAMPBUBBLES_SWAMP)
                 .where(b -> !isBubbleSkipped(b.getWorldLocation()))
@@ -132,6 +136,15 @@ public class AutoChompyKillerScript extends Script {
             return false;
         }
         return true;
+    }
+
+    long millisUntilSkippedBubbleRetry() {
+        long now = System.currentTimeMillis();
+        return unreachableBubbles.values().stream()
+                .mapToLong(skipUntil -> skipUntil - now)
+                .filter(remaining -> remaining > 0)
+                .min()
+                .orElse(0);
     }
 
     private Rs2NpcModel getNearestReachableNpc(int npcId) {
@@ -268,6 +281,8 @@ public class AutoChompyKillerScript extends Script {
             log.info("State change: {} -> {}", state, newState);
             state = newState;
             stateStartTime = System.currentTimeMillis();
+            lastClickedBubble = null;
+            waitingOnUnreachableBubbles = false;
         }
     }
 
@@ -371,7 +386,8 @@ public class AutoChompyKillerScript extends Script {
 
                 switch (state) {
                     case FILLING_BELLOWS: {
-                        Microbot.status = "Filling bellows";
+                        Microbot.status = waitingOnUnreachableBubbles
+                                ? WAITING_ON_UNREACHABLE_BUBBLES_STATUS : FILLING_BELLOWS_STATUS;
 
                         if (Rs2Player.isAnimating() || Rs2Player.isInteracting()) {
                             break; // a 'Suck' is still resolving
@@ -391,8 +407,24 @@ public class AutoChompyKillerScript extends Script {
 
                         Rs2TileObjectModel bubble = findSwampBubbles();
                         if (bubble == null) {
-                            log.info("No swamp bubbles found nearby");
+                            long retryInMs = millisUntilSkippedBubbleRetry();
+                            if (retryInMs > 0) {
+                                Microbot.status = WAITING_ON_UNREACHABLE_BUBBLES_STATUS;
+                                if (!waitingOnUnreachableBubbles) {
+                                    waitingOnUnreachableBubbles = true;
+                                    log.info("All nearby swamp bubbles are unreachable from here - trying them again in {}s",
+                                            (retryInMs + 999) / 1000);
+                                }
+                            } else {
+                                waitingOnUnreachableBubbles = false;
+                                Microbot.status = FILLING_BELLOWS_STATUS;
+                                log.info("No swamp bubbles found nearby");
+                            }
                             break;
+                        }
+                        if (waitingOnUnreachableBubbles) {
+                            waitingOnUnreachableBubbles = false;
+                            Microbot.status = FILLING_BELLOWS_STATUS;
                         }
 
                         WorldPoint bubbleLocation = bubble.getWorldLocation();
@@ -406,8 +438,8 @@ public class AutoChompyKillerScript extends Script {
                         }
 
                         int unfilledBefore = countUnfilledBellows();
-                        log.info("Sucking swamp bubbles (id {}) at {} - {}/{} ogre bellows unfilled",
-                                bubble.getId(), bubbleLocation, unfilledBefore, countBellows());
+                        log.info("Sucking swamp bubbles (id {}) at {}, {} - {}/{} ogre bellows unfilled",
+                                bubble.getId(), bubbleLocation.getX(), bubbleLocation.getY(), unfilledBefore, countBellows());
                         // One 'Suck' fills every ogre bellows in the inventory; confirm via the count.
                         lastClickedBubble = bubbleLocation;
                         if (bubble.click("Suck")) {
@@ -559,6 +591,7 @@ public class AutoChompyKillerScript extends Script {
         startTime = System.currentTimeMillis();
         unreachableBubbles.clear();
         lastClickedBubble = null;
+        waitingOnUnreachableBubbles = false;
     }
 
     public void incrementChompyKills() {
@@ -602,7 +635,8 @@ public class AutoChompyKillerScript extends Script {
         }
         lastClickedBubble = null;
         unreachableBubbles.put(bubble, System.currentTimeMillis() + UNREACHABLE_BUBBLE_SKIP_MS);
-        log.info("Can't reach swamp bubbles at {} - skipping them for {}s", bubble, UNREACHABLE_BUBBLE_SKIP_MS / 1000);
+        log.info("Can't reach the swamp bubbles at {}, {} - trying a different patch (will retry this one in {}s)",
+                bubble.getX(), bubble.getY(), UNREACHABLE_BUBBLE_SKIP_MS / 1000);
     }
 
     @Override
