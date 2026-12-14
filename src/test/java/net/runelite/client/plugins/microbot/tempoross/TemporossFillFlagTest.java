@@ -40,7 +40,7 @@ class TemporossFillFlagTest
     {
         AtomicInteger approaches = new AtomicInteger();
 
-        boolean filling = TemporossScript.fillOrApproachCrate(() -> false, approaches::incrementAndGet);
+        boolean filling = TemporossScript.fillOrApproachCrate("crate", crate -> false, approaches::incrementAndGet);
 
         assertFalse(filling);
         assertEquals(1, approaches.get());
@@ -51,9 +51,23 @@ class TemporossFillFlagTest
     {
         AtomicInteger approaches = new AtomicInteger();
 
-        boolean filling = TemporossScript.fillOrApproachCrate(() -> true, approaches::incrementAndGet);
+        boolean filling = TemporossScript.fillOrApproachCrate("crate", crate -> true, approaches::incrementAndGet);
 
         assertTrue(filling);
+        assertEquals(0, approaches.get());
+    }
+
+    @Test
+    void crateThatIsGoneIsNeitherClickedNorReportedAsHidden()
+    {
+        AtomicInteger clicks = new AtomicInteger();
+        AtomicInteger approaches = new AtomicInteger();
+
+        boolean filling = TemporossScript.fillOrApproachCrate(null, crate -> clicks.incrementAndGet() > 0,
+                approaches::incrementAndGet);
+
+        assertFalse(filling);
+        assertEquals(0, clicks.get());
         assertEquals(0, approaches.get());
     }
 

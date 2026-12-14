@@ -30,7 +30,6 @@ import net.runelite.client.plugins.microbot.util.walker.Rs2Walker;
 import org.slf4j.event.Level;
 
 import java.util.*;
-import java.util.function.BooleanSupplier;
 import java.util.function.Predicate;
 import java.util.function.Supplier;
 import java.util.concurrent.ThreadLocalRandom;
@@ -165,8 +164,8 @@ public class TemporossScript extends Script {
     public static volatile State state = State.INITIAL_CATCH;
     public static volatile TemporossWorkArea workArea = null;
     public static volatile boolean isFilling = false;
-    static final String CRATE_COVERED_WALKING = "Ammo crate is covered on screen, walking closer to the mast to bring it into view";
-    static final String CRATE_COVERED_AT_MAST = "Ammo crate is still covered at the mast. Close any open interface or move the camera so the crate is visible";
+    static final String CRATE_COVERED_WALKING = "Ammo crate is hidden behind the game interface, walking closer to the mast so it can be clicked";
+    static final String CRATE_COVERED_AT_MAST = "Ammo crate is hidden behind the chatbox, minimap or side panel. Rotate or zoom the camera (or collapse the chatbox) until the crate is visible. The script will keep retrying the Fill on its own.";
     private static String lastBlockedCrateNotice = null;
     public static boolean isFightingFire = false;
     public static HarpoonType harpoonType;
@@ -667,15 +666,23 @@ public class TemporossScript extends Script {
      * snapshot; the live actor is never stored.
      */
     private static boolean clickNpc(TemporossNpcSnapshot snapshot, String action, boolean face) {
+        return clickNpc(findNpc(snapshot), action, face);
+    }
+
+    private static Rs2NpcModel findNpc(TemporossNpcSnapshot snapshot) {
         if (snapshot == null) {
-            return false;
+            return null;
         }
         Supplier<Rs2NpcModel> lookup = () -> Microbot.getRs2NpcCache().query()
                 .withId(snapshot.id)
                 .where(candidate -> candidate.getIndex() == snapshot.index)
                 .nearest();
         Rs2NpcModel npc = Microbot.getClientThread().invoke(lookup);
-        if (npc == null || npc.getNpc() == null) {
+        return npc == null || npc.getNpc() == null ? null : npc;
+    }
+
+    private static boolean clickNpc(Rs2NpcModel npc, String action, boolean face) {
+        if (npc == null) {
             return false;
         }
         if (face) {
@@ -2163,8 +2170,11 @@ public class TemporossScript extends Script {
         return filling && (animating || moving);
     }
 
-    static boolean fillOrApproachCrate(BooleanSupplier fill, Runnable approach) {
-        if (fill.getAsBoolean()) {
+    static <T> boolean fillOrApproachCrate(T crate, Predicate<T> fill, Runnable approach) {
+        if (crate == null) {
+            return false;
+        }
+        if (fill.test(crate)) {
             return true;
         }
         approach.run();
@@ -2177,7 +2187,7 @@ public class TemporossScript extends Script {
     }
 
     private boolean fillAmmoCrate(TemporossNpcSnapshot ammoCrate, WorldPoint mastPoint) {
-        boolean filled = fillOrApproachCrate(() -> clickNpc(ammoCrate, "Fill", true),
+        boolean filled = fillOrApproachCrate(findNpc(ammoCrate), crate -> clickNpc(crate, "Fill", true),
                 () -> approachBlockedAmmoCrate(mastPoint));
         if (filled) {
             lastBlockedCrateNotice = null;
