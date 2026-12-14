@@ -20,7 +20,7 @@ The TitheFarming plugin automates the Tithe Farm minigame in Old School RuneScap
 
 1. **Initialization:** Checks for required items (seeds, watering can) and sets up the initial state.
 2. **Planting Phase:** Moves to each plot and plants seeds according to the configured pattern.
-3. **Watering Phase:** Waters crops in patch order. While planting, it only stops to water when a dry plant is about to grow, waters the dry plants from there to the last planted patch, and goes back to planting. A patch harvested early stays empty until the next round. The overlay keeps showing PLANTING_SEEDS until the lane is full, also while it waters or harvests.
+3. **Watering Phase:** Waters crops in patch order. While planting, it only stops to water when a dry plant is about to grow, waters the dry plants from there to the last planted patch, and goes back to planting. While the next patch in the lane is still growing, it waters or harvests the nearest plant that needs it instead of walking to that patch to wait. A patch harvested early stays empty until the next round. The overlay keeps showing PLANTING_SEEDS until the lane is full, also while it waters or harvests.
 4. **Harvesting Phase:** Harvests ripe crops in patch order and deposits them in the sack.
 5. **Loop:** Repeats the process for continuous farming runs.
 

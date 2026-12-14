@@ -79,6 +79,8 @@ public class TitheFarmingScript extends Script {
 
     static final Duration RESCUE_WINDOW = Duration.ofSeconds(10);
 
+    static final Duration TIME_PER_TILE = Duration.ofMillis(300);
+
     enum RouteStep { ACT, WAIT, SKIP }
 
     int routePosition = 0;
@@ -330,7 +332,15 @@ public class TitheFarmingScript extends Script {
             waiting = false;
         }
 
-        TitheFarmPlant rescue = plantToRescue(route, Instant.now());
+        if (waiting) {
+            TitheFarmPlant due = nearestDue(corePlayerLoc);
+            if (due != null) {
+                plant = due;
+                waiting = false;
+            }
+        }
+
+        TitheFarmPlant rescue = plantToRescue(route, Instant.now(), corePlayerLoc);
         if (rescue != null) {
             plant = rescue;
             waiting = false;
@@ -457,7 +467,7 @@ public class TitheFarmingScript extends Script {
         return watered > 0 && watered == pass ? RouteStep.WAIT : RouteStep.SKIP;
     }
 
-    private TitheFarmPlant plantToRescue(List<TitheFarmPlant> route, Instant now) {
+    private TitheFarmPlant plantToRescue(List<TitheFarmPlant> route, Instant now, WorldPoint playerLoc) {
         TitheFarmPlant rescue = null;
         Duration mostUrgent = null;
         for (int steps = 1; steps < route.size(); steps++) {
@@ -466,13 +476,27 @@ public class TitheFarmingScript extends Script {
             Duration left = plant.timeUntilGrowth(now);
             if (left == null) continue;
             Duration reach = TIME_PER_ROUTE_STEP.multipliedBy(steps).plus(RESCUE_SAFETY);
-            if (left.compareTo(reach) < 0 && left.compareTo(RESCUE_WINDOW) < 0
+            Duration window = RESCUE_WINDOW.plus(TIME_PER_TILE.multipliedBy(tilesTo(plant, playerLoc)));
+            if (left.compareTo(reach) < 0 && left.compareTo(window) < 0
                     && (mostUrgent == null || left.compareTo(mostUrgent) < 0)) {
                 rescue = plant;
                 mostUrgent = left;
             }
         }
         return rescue;
+    }
+
+    private static TitheFarmPlant nearestDue(WorldPoint playerLoc) {
+        return plants.stream()
+                .filter(TitheFarmingScript::needsAction)
+                .min(Comparator.<TitheFarmPlant>comparingInt(p -> tilesTo(p, playerLoc))
+                        .thenComparingInt(TitheFarmPlant::getIndex))
+                .orElse(null);
+    }
+
+    private static int tilesTo(TitheFarmPlant plant, WorldPoint playerLoc) {
+        return WorldPoint.fromRegion(playerLoc.getRegionID(), plant.regionX, plant.regionY, playerLoc.getPlane())
+                .distanceTo2D(playerLoc);
     }
 
     private static TitheFarmPlant lowestIndex(Predicate<TitheFarmPlant> needsAction) {
