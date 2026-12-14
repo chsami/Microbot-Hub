@@ -27,6 +27,7 @@ import net.runelite.client.plugins.microbot.api.tileobject.models.Rs2TileObjectM
 import net.runelite.client.plugins.microbot.util.player.Rs2Player;
 import net.runelite.client.plugins.microbot.util.tile.Rs2Tile;
 import net.runelite.client.plugins.microbot.util.walker.Rs2Walker;
+import org.slf4j.event.Level;
 
 import java.util.*;
 import java.util.function.Predicate;
@@ -163,6 +164,9 @@ public class TemporossScript extends Script {
     public static volatile State state = State.INITIAL_CATCH;
     public static volatile TemporossWorkArea workArea = null;
     public static volatile boolean isFilling = false;
+    static final String CRATE_COVERED_WALKING = "Ammo crate is hidden behind the game interface, walking closer to the mast so it can be clicked";
+    static final String CRATE_COVERED_AT_MAST = "Ammo crate is hidden behind the chatbox, minimap or side panel. Rotate or zoom the camera (or collapse the chatbox) until the crate is visible. The script will keep retrying the Fill on its own.";
+    private static String lastBlockedCrateNotice = null;
     public static boolean isFightingFire = false;
     public static HarpoonType harpoonType;
     // Set only when the configured harpoon genuinely can't be found, and cleared by reset() so the
@@ -539,6 +543,7 @@ public class TemporossScript extends Script {
         energyRecoveryLatch = false;
         workArea = null;
         isFilling = false;
+        lastBlockedCrateNotice = null;
         isFightingFire = false;
         harpoonFallback = null;
         poolPhaseActive = false;
@@ -661,15 +666,23 @@ public class TemporossScript extends Script {
      * snapshot; the live actor is never stored.
      */
     private static boolean clickNpc(TemporossNpcSnapshot snapshot, String action, boolean face) {
+        return clickNpc(findNpc(snapshot), action, face);
+    }
+
+    private static Rs2NpcModel findNpc(TemporossNpcSnapshot snapshot) {
         if (snapshot == null) {
-            return false;
+            return null;
         }
         Supplier<Rs2NpcModel> lookup = () -> Microbot.getRs2NpcCache().query()
                 .withId(snapshot.id)
                 .where(candidate -> candidate.getIndex() == snapshot.index)
                 .nearest();
         Rs2NpcModel npc = Microbot.getClientThread().invoke(lookup);
-        if (npc == null || npc.getNpc() == null) {
+        return npc == null || npc.getNpc() == null ? null : npc;
+    }
+
+    private static boolean clickNpc(Rs2NpcModel npc, String action, boolean face) {
+        if (npc == null) {
             return false;
         }
         if (face) {
@@ -2157,6 +2170,47 @@ public class TemporossScript extends Script {
         return filling && (animating || moving);
     }
 
+    static <T> boolean fillOrApproachCrate(T crate, Predicate<T> fill, Runnable approach) {
+        if (crate == null) {
+            return false;
+        }
+        if (fill.test(crate)) {
+            return true;
+        }
+        approach.run();
+        return false;
+    }
+
+    static String blockedCrateNotice(String lastNotice, boolean atMast) {
+        String notice = atMast ? CRATE_COVERED_AT_MAST : CRATE_COVERED_WALKING;
+        return notice.equals(lastNotice) ? null : notice;
+    }
+
+    private boolean fillAmmoCrate(TemporossNpcSnapshot ammoCrate, WorldPoint mastPoint) {
+        boolean filled = fillOrApproachCrate(findNpc(ammoCrate), crate -> clickNpc(crate, "Fill", true),
+                () -> approachBlockedAmmoCrate(mastPoint));
+        if (filled) {
+            lastBlockedCrateNotice = null;
+        }
+        return filled;
+    }
+
+    private void approachBlockedAmmoCrate(WorldPoint mastPoint) {
+        LocalPoint mastLocal = localFromWorld(mastPoint);
+        LocalPoint playerLocal = cachedPlayerLocal;
+        boolean atMast = mastLocal != null && playerLocal != null
+                && playerLocal.distanceTo(mastLocal) < 3 * Perspective.LOCAL_TILE_SIZE;
+        String notice = blockedCrateNotice(lastBlockedCrateNotice, atMast);
+        if (notice != null) {
+            lastBlockedCrateNotice = notice;
+            log(notice, atMast ? Level.WARN : Level.INFO);
+            log(Level.DEBUG, "Ammo crate click blocked, mast at %s", mastPoint);
+        }
+        if (!atMast) {
+            walkToWorkAreaPoint(mastPoint, "Ammo crate");
+        }
+    }
+
     private static final int CONTINUOUS_DOUSE_RANGE = 5 * Perspective.LOCAL_TILE_SIZE;
 
     static List<TemporossNpcSnapshot> firesToDouse(List<TemporossNpcSnapshot> fires, TemporossWorkArea area,
@@ -2453,6 +2507,9 @@ public class TemporossScript extends Script {
         if (!sortedClouds.isEmpty() && soonestStrikeTicks() <= 0) {
             return;
         }
+        if (state != State.EMERGENCY_FILL && state != State.SECOND_FILL && state != State.INITIAL_FILL) {
+            lastBlockedCrateNotice = null;
+        }
         switch (state) {
             case INITIAL_CATCH:
             case SECOND_CATCH:
@@ -2569,7 +2626,8 @@ public class TemporossScript extends Script {
             case EMERGENCY_FILL:
             case SECOND_FILL:
             case INITIAL_FILL:
-                LocalPoint mastLocal = localFromWorld(workArea.mastPoint);
+                WorldPoint fillMastPoint = workArea.mastPoint;
+                LocalPoint mastLocal = localFromWorld(fillMastPoint);
                 // Crates are keyed by side too (A: 10576/10577, B: 10578/10579), so the other ship's
                 // pair cannot be selected regardless of where we are standing.
                 Supplier<List<TemporossNpcSnapshot>> crateSnapshots = () -> Microbot.getRs2NpcCache().query()
@@ -2627,10 +2685,7 @@ public class TemporossScript extends Script {
                     TemporossNpcSnapshot ammoCrate = ammoCrates.stream()
                             .max(Comparator.comparingInt(value -> fillPlayerLocal != null && value.localLocation != null
                                     ? fillPlayerLocal.distanceTo(value.localLocation) : 0)).orElse(null);
-                    if (ammoCrate != null) {
-                        clickNpc(ammoCrate, "Fill", true);
-                    }
-                    isFilling = true;
+                    isFilling = fillAmmoCrate(ammoCrate, fillMastPoint);
                     return;
                 }
 
@@ -2653,9 +2708,10 @@ public class TemporossScript extends Script {
                 }
                 if (detourAroundFires(ammoCrate.localLocation, "ammo crate"))
                     return;
-                clickNpc(ammoCrate, "Fill", true);
-                log("Interacting with ammo crate");
-                isFilling = true;
+                isFilling = fillAmmoCrate(ammoCrate, fillMastPoint);
+                if (isFilling) {
+                    log("Interacting with ammo crate");
+                }
                 break;
 
             case ATTACK_TEMPOROSS:
