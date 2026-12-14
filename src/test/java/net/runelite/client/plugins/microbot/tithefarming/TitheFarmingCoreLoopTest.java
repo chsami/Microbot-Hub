@@ -49,6 +49,7 @@ class TitheFarmingCoreLoopTest {
     private static final WorldPoint SACK = new WorldPoint(1805, 3501, 0);
     private static final WorldPoint FAR_AWAY = new WorldPoint(1835, 3501, 0);
     private static final WorldPoint NORTH_END = new WorldPoint(1832, 3505, 0);
+    private static final WorldPoint LANE_MIDDLE = new WorldPoint(1832, 3490, 0);
     private static final WorldPoint OUT_OF_REACH = new WorldPoint(1700, 3400, 0);
     private static final WorldPoint INSTANCE_DOOR = new WorldPoint(12253, 3941, 0);
 
@@ -402,13 +403,77 @@ class TitheFarmingCoreLoopTest {
     }
 
     @Test
-    void coreLoopWaitsAtTheNextPatchInTheLaneInsteadOfGoingBackForADryPlantWithTimeLeft() throws Exception {
+    void coreLoopWatersADryPlantBehindTheLaneInsteadOfIdlingAtTheGrowingNextPatch() throws Exception {
+        TitheFarmPlant behind = patch(1, 35, 34);
+        when(behind.isStage2()).thenReturn(true);
+        when(behind.timeUntilGrowth(any(Instant.class))).thenReturn(Duration.ofSeconds(40));
+        TitheFarmPlant next = patch(2, 40, 34);
+        when(next.wateredStage()).thenReturn(1);
+        TitheFarmingScript.plants = new ArrayList<>(List.of(behind, next));
+        TitheFarmingScript.state = TitheFarmState.PLANTING_SEEDS;
+        TitheFarmingScript script = new TitheFarmingScript();
+        script.routePosition = 1;
+        script.routePass = 1;
+
+        WorldPoint target = walkTargetOfOneLoop(script, LANE_MIDDLE);
+
+        assertEquals(35, target.getRegionX());
+        assertEquals(34, target.getRegionY());
+        assertEquals(1, script.routePosition);
+        assertEquals(1, script.routePass);
+    }
+
+    @Test
+    void coreLoopPicksTheNearestDuePlantWhileTheNextPatchIsGrowing() throws Exception {
+        TitheFarmPlant far = patch(1, 35, 25);
+        when(far.isStage2()).thenReturn(true);
+        when(far.timeUntilGrowth(any(Instant.class))).thenReturn(Duration.ofSeconds(40));
+        TitheFarmPlant near = patch(2, 35, 34);
+        when(near.isStage2()).thenReturn(true);
+        when(near.timeUntilGrowth(any(Instant.class))).thenReturn(Duration.ofSeconds(40));
+        TitheFarmPlant next = patch(5, 40, 34);
+        when(next.wateredStage()).thenReturn(1);
+        TitheFarmingScript.plants = new ArrayList<>(List.of(far, near, next));
+        TitheFarmingScript.state = TitheFarmState.PLANTING_SEEDS;
+        TitheFarmingScript script = new TitheFarmingScript();
+        script.routePosition = 2;
+        script.routePass = 1;
+
+        WorldPoint target = walkTargetOfOneLoop(script, LANE_MIDDLE);
+
+        assertEquals(35, target.getRegionX());
+        assertEquals(34, target.getRegionY());
+        assertEquals(2, script.routePosition);
+    }
+
+    @Test
+    void coreLoopRescuesAFarDryPlantEarlierToCoverTheRunThere() throws Exception {
+        TitheFarmPlant current = patch(1, 40, 49);
+        when(current.isStage1()).thenReturn(true);
+        TitheFarmPlant between = patch(2, 35, 49);
+        TitheFarmPlant between2 = patch(3, 35, 46);
+        TitheFarmPlant far = patch(4, 35, 25);
+        when(far.isStage1()).thenReturn(true);
+        when(far.timeUntilGrowth(any(Instant.class))).thenReturn(Duration.ofSeconds(14));
+        TitheFarmingScript.plants = new ArrayList<>(List.of(current, between, between2, far));
+        TitheFarmingScript.state = TitheFarmState.PLANTING_SEEDS;
+        TitheFarmingScript script = new TitheFarmingScript();
+        script.routePass = 1;
+
+        WorldPoint target = walkTargetOfOneLoop(script, NORTH_END);
+
+        assertEquals(35, target.getRegionX());
+        assertEquals(25, target.getRegionY());
+        assertEquals(0, script.routePosition);
+    }
+
+    @Test
+    void coreLoopWaitsAtTheNextPatchInTheLaneWhenNoPlantNeedsAction() throws Exception {
         Rs2TileObjectModel behindObject = objectAt(OUT_OF_REACH);
         TitheFarmPlant behind = patch(1, 35, 34);
         when(behind.getGameObject()).thenReturn(behindObject);
-        when(behind.isStage2()).thenReturn(true);
-        when(behind.timeUntilGrowth(any(Instant.class))).thenReturn(Duration.ofSeconds(40));
-        Rs2TileObjectModel nextObject = objectAt(SACK);
+        when(behind.wateredStage()).thenReturn(3);
+        Rs2TileObjectModel nextObject = objectAt(LANE_MIDDLE);
         TitheFarmPlant next = patch(2, 40, 34);
         when(next.getGameObject()).thenReturn(nextObject);
         when(next.wateredStage()).thenReturn(1);
@@ -417,7 +482,7 @@ class TitheFarmingCoreLoopTest {
         TitheFarmingScript script = new TitheFarmingScript();
         script.routePosition = 1;
         script.routePass = 1;
-        Client client = clientWithPlayerAt(SACK);
+        Client client = clientWithPlayerAt(LANE_MIDDLE);
         ClientThread clientThread = runsOnCaller();
 
         try (MockedStatic<Microbot> microbot = mockStatic(Microbot.class);
@@ -464,7 +529,7 @@ class TitheFarmingCoreLoopTest {
         TitheFarmPlant current = patch(1, 35, 34);
         when(current.isStage1()).thenReturn(true);
         TitheFarmPlant between = patch(2, 40, 34);
-        TitheFarmPlant ahead = patch(3, 35, 40);
+        TitheFarmPlant ahead = patch(3, 40, 46);
         when(ahead.isStage1()).thenReturn(true);
         when(ahead.timeUntilGrowth(any(Instant.class))).thenReturn(Duration.ofSeconds(11));
         TitheFarmingScript.plants = new ArrayList<>(List.of(current, between, ahead));
