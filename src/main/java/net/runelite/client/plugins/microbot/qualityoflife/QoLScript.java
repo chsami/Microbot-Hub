@@ -32,7 +32,6 @@ public class QoLScript extends Script {
     private final boolean bankOpen = false;
 
     public boolean run(QoLConfig config) {
-        Microbot.enableAutoRunOn = false;
         loadNpcData();
         mainScheduledFuture = scheduledExecutorService.scheduleWithFixedDelay(() -> {
             try {
@@ -107,7 +106,9 @@ public class QoLScript extends Script {
         }
 
         try {
-            Rs2InventorySetup inventorySetup = new Rs2InventorySetup(QoLPlugin.loadoutToLoad.getName(), mainScheduledFuture);
+            String setupName = QoLPlugin.loadoutToLoad.getName();
+            Rs2InventorySetup inventorySetup = new Rs2InventorySetup(setupName, mainScheduledFuture)
+                    .withMissingSupplyHandler(item -> Microbot.log("Setup " + setupName + " is missing " + item));
 
             if (!inventorySetup.doesEquipmentMatch()) {
                 inventorySetup.loadEquipment();

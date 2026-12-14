@@ -5,10 +5,14 @@ import net.runelite.client.plugins.microbot.Script;
 import net.runelite.client.plugins.microbot.qualityoflife.QoLConfig;
 import net.runelite.client.plugins.microbot.util.inventory.InteractOrder;
 import net.runelite.client.plugins.microbot.util.inventory.Rs2Inventory;
+import net.runelite.client.plugins.microbot.util.inventory.Rs2ItemModel;
 
 import java.util.Arrays;
+import java.util.Collections;
 import java.util.List;
 import java.util.concurrent.TimeUnit;
+import java.util.function.Predicate;
+import java.util.stream.Collectors;
 
 public class AutoItemDropperScript extends Script {
 
@@ -32,13 +36,25 @@ public class AutoItemDropperScript extends Script {
 
     private void handleAutoDropItems(QoLConfig config) {
         if (Rs2Inventory.isFull()) {
-            List<String> itemsToDrop = Arrays.asList(config.autoDropItems().toLowerCase().trim().split(","));
+            List<String> itemsToDrop = parseItemNames(config.autoDropItems());
+            if (itemsToDrop.isEmpty()) return;
             InteractOrder dropOrder = InteractOrder.RANDOM;
-            if(config.excludeItems()) {
-                Rs2Inventory.dropAllExcept(x -> x.getName() != null && !itemsToDrop.contains(x.getName().toLowerCase()));
-            }
-            else
-                Rs2Inventory.dropAll(x -> x.getName() != null && itemsToDrop.contains(x.getName().toLowerCase()), dropOrder);
+            Rs2Inventory.dropAll(dropFilter(itemsToDrop, config.excludeItems()), dropOrder);
         }
+    }
+
+    static Predicate<Rs2ItemModel> dropFilter(List<String> itemNames, boolean exclude) {
+        if (exclude) {
+            return x -> x.getName() != null && !itemNames.contains(x.getName().toLowerCase());
+        }
+        return x -> x.getName() != null && itemNames.contains(x.getName().toLowerCase());
+    }
+
+    static List<String> parseItemNames(String raw) {
+        if (raw == null) return Collections.emptyList();
+        return Arrays.stream(raw.toLowerCase().split(","))
+                .map(String::trim)
+                .filter(s -> !s.isEmpty())
+                .collect(Collectors.toList());
     }
 }
