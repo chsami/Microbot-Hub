@@ -55,6 +55,7 @@ public class MWintertodtScript extends Script {
     String axe = "";
     int wintertodtHp = -1;
     private Rs2TileObjectModel brazierModel;
+    private boolean pyromancerDownLogged = false;
     boolean init = false;
 
     private static void changeState(State scriptState) {
@@ -217,7 +218,7 @@ public class MWintertodtScript extends Script {
                         shouldLightBrazier(isWintertodtAlive, needBanking, fireBrazierModel, brazierModel);
                         break;
                     case LIGHT_BRAZIER:
-                        if (brazierModel != null && !Rs2Player.isAnimating()) {
+                        if (brazierModel != null && !Rs2Player.isAnimating() && canRelightBrazier()) {
                             if (healPyromancer()) return;
                             if (brazierModel.click("light")) {
                                 sleepGaussian(600, 150);
@@ -258,28 +259,24 @@ public class MWintertodtScript extends Script {
                         if (!Microbot.isGainingExp || resetActions) {
                             Rs2TileObjectModel burningBrazier = Microbot.getRs2TileObjectCache().query().withId(BURNING_BRAZIER_29314).nearest();
                             if (brokenBrazierModel != null && config.fixBrazier()) {
-                                brokenBrazierModel.click("fix");
-                                Microbot.log("Fixing brazier");
-                                sleepGaussian(300, 50);
+                                if (!Rs2Player.isAnimating() && brokenBrazierModel.click("fix")) {
+                                    Microbot.log("Fixing brazier");
+                                    sleepUntil(Rs2Player::isAnimating, 2000);
+                                }
                                 return;
                             }
-                            if (brazierModel != null && config.relightBrazier() && healPyromancer()) return;
-                            if (burningBrazier == null && brazierModel != null && config.relightBrazier()) {
-
-
-                                brazierModel.click("light");
-                                Microbot.log("Lighting brazier");
-                                sleep(1500);
+                            boolean canRelight = brazierModel != null && canRelightBrazier();
+                            if (canRelight && healPyromancer()) return;
+                            if (burningBrazier == null && canRelight) {
+                                lightBrazier();
                                 return;
-                            } else {
-                                if (burningBrazier.getWorldLocation().distanceTo(Rs2Player.getWorldLocation()) > 10 && brazierModel != null && config.relightBrazier()) {
-                                    brazierModel.click("light");
-                                    Microbot.log("Lighting brazier");
-                                    sleep(1500);
+                            } else if (burningBrazier != null) {
+                                if (burningBrazier.getWorldLocation().distanceTo(Rs2Player.getWorldLocation()) > 10 && canRelight) {
+                                    lightBrazier();
                                     return;
                                 }
                             }
-                            if (burningBrazier.getWorldLocation().distanceTo(Rs2Player.getWorldLocation()) < 10 && hasItemsToBurn()) {
+                            if (burningBrazier != null && burningBrazier.getWorldLocation().distanceTo(Rs2Player.getWorldLocation()) < 10 && hasItemsToBurn()) {
                                 burningBrazier.click("feed");
                                 Microbot.log("Feeding brazier");
                                 resetActions = false;
@@ -362,12 +359,13 @@ public class MWintertodtScript extends Script {
         return true;
     }
 
-    private boolean shouldLightBrazier(boolean isWintertodtAlive, boolean needBanking, Rs2TileObjectModel fireBrazier, Rs2TileObjectModel brazier) {
+    boolean shouldLightBrazier(boolean isWintertodtAlive, boolean needBanking, Rs2TileObjectModel fireBrazier, Rs2TileObjectModel brazier) {
+        if (fireBrazier != null) pyromancerDownLogged = false;
         if (!isWintertodtAlive) return false;
         if (needBanking) return false;
         if (state == State.CHOP_ROOTS) return false;// we are most likely to far from the brazier to light it in time
 
-        if (brazier == null || fireBrazier != null) {
+        if (brazier == null || fireBrazier != null || !canRelightBrazier()) {
             setLockState(State.LIGHT_BRAZIER, false);
             return false;
         }
@@ -392,19 +390,50 @@ public class MWintertodtScript extends Script {
         return point != null && point.distanceTo(location.getOBJECT_BRAZIER_LOCATION()) <= PYROMANCER_RADIUS;
     }
 
-    private Rs2NpcModel findIncapacitatedPyromancer() {
+    static String brazierName(Brazier location) {
+        return location.name().toLowerCase().replace('_', '-');
+    }
+
+    Rs2NpcModel findIncapacitatedPyromancer() {
         return Microbot.getRs2NpcCache().query().withId(NpcID.INCAPACITATED_PYROMANCER)
                 .where(npc -> isNearConfiguredBrazier(npc.getWorldLocation(), config.brazierLocation()))
                 .nearest();
     }
 
+    private boolean hasRejuvenationPotion() {
+        return Rs2Inventory.hasItem(ItemID.REJUVENATION_POTION_4, ItemID.REJUVENATION_POTION_3,
+                ItemID.REJUVENATION_POTION_2, ItemID.REJUVENATION_POTION_1);
+    }
+
+    private boolean canRelightBrazier() {
+        if (!config.relightBrazier()) return false;
+        if (hasRejuvenationPotion() || findIncapacitatedPyromancer() == null) {
+            pyromancerDownLogged = false;
+            return true;
+        }
+        if (!pyromancerDownLogged) {
+            Microbot.log("Pyromancer at the " + brazierName(config.brazierLocation())
+                    + " brazier is down - bring a rejuvenation potion to heal them; continuing without relighting");
+            pyromancerDownLogged = true;
+        }
+        return false;
+    }
+
+    private void lightBrazier() {
+        if (Rs2Player.isAnimating()) return;
+        if (brazierModel.click("light")) {
+            Microbot.log("Lighting brazier");
+            sleepUntil(Rs2Player::isAnimating, 2000);
+        }
+    }
+
     private boolean healPyromancer() {
-        if (!Rs2Inventory.hasItem(ItemID.REJUVENATION_POTION_4, ItemID.REJUVENATION_POTION_3,
-                ItemID.REJUVENATION_POTION_2, ItemID.REJUVENATION_POTION_1)) return false;
+        if (!hasRejuvenationPotion()) return false;
         Rs2NpcModel pyromancer = findIncapacitatedPyromancer();
         if (pyromancer == null) return false;
         if (pyromancer.click("Help")) {
-            Microbot.log("Healing Pyromancer");
+            Microbot.log("Healing Pyromancer at the " + brazierName(config.brazierLocation())
+                    + " brazier (uses 1 rejuvenation dose)");
             sleepUntil(() -> findIncapacitatedPyromancer() == null, 3000);
         }
         return true;

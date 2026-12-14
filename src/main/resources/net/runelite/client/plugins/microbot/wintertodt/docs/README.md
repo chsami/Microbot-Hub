@@ -7,6 +7,7 @@ The **MWintertodt Plugin** is a RuneLite plugin for the Microbot framework that 
 ## Features
 
 - **Automated Wintertodt Participation:** Automatically chops bruma roots, feeds the brazier, fixes broken braziers, and heals when necessary.
+- **Relight Brazier:** Relights your configured brazier when it goes out. Also heals a downed Pyromancer at your brazier if you carry a rejuvenation potion (uses one dose). Without a potion it keeps chopping, fletching and feeding until the Pyromancer is back up.
 - **Smart State Handling:** Detects and responds to different Wintertodt phases and brazier states.
 - **Customizable Configuration:** Adjust settings for food usage, healing thresholds, and other preferences.
 - **Overlay Display:** Shows real-time status, actions, and progress through an in-game overlay.

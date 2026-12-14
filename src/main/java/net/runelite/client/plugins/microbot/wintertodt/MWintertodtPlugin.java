@@ -33,7 +33,7 @@ import java.time.Instant;
         tags = {"Wintertodt", "microbot", "firemaking", "minigame"},
         authors = {"Mocrosoft"},
         version = MWintertodtPlugin.version,
-        minClientVersion = "2.0.7",
+        minClientVersion = "2.6.42",
         cardUrl = "https://chsami.github.io/Microbot-Hub/MWintertodtPlugin/assets/card.jpg",
         iconUrl = "https://chsami.github.io/Microbot-Hub/MWintertodtPlugin/assets/icon.jpg",
         enabledByDefault = PluginConstants.DEFAULT_ENABLED,
