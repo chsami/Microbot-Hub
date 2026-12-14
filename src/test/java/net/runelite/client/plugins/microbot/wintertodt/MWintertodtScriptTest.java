@@ -6,6 +6,7 @@ import net.runelite.client.plugins.microbot.Microbot;
 import net.runelite.client.plugins.microbot.api.npc.models.Rs2NpcModel;
 import net.runelite.client.plugins.microbot.api.tileobject.models.Rs2TileObjectModel;
 import net.runelite.client.plugins.microbot.util.inventory.Rs2Inventory;
+import net.runelite.client.plugins.microbot.util.player.Rs2Player;
 import net.runelite.client.plugins.microbot.wintertodt.enums.Brazier;
 import net.runelite.client.plugins.microbot.wintertodt.enums.State;
 import org.junit.jupiter.api.AfterEach;
@@ -86,8 +87,23 @@ class MWintertodtScriptTest {
             assertFalse(script.shouldLightBrazier(true, false, null, unlitBrazier));
             assertFalse(script.shouldLightBrazier(true, false, null, unlitBrazier));
             microbot.verify(() -> Microbot.log(Mockito.contains("south-east brazier is down")), Mockito.times(1));
+            microbot.verify(() -> Microbot.log(Mockito.contains("Turn on 'Rejuvenation Potions' (Food section)")), Mockito.times(1));
         }
         assertEquals(State.BURN_LOGS, MWintertodtScript.state);
+    }
+
+    @Test
+    void healPyromancerWaitsWhilePlayerIsStillWalkingOver() {
+        MWintertodtScript.config = config(true);
+        Rs2NpcModel pyromancer = Mockito.mock(Rs2NpcModel.class);
+        MWintertodtScript script = scriptWithPyromancer(pyromancer);
+        try (MockedStatic<Rs2Inventory> inventory = Mockito.mockStatic(Rs2Inventory.class);
+             MockedStatic<Rs2Player> player = Mockito.mockStatic(Rs2Player.class)) {
+            stubRejuvenationPotion(inventory, true);
+            player.when(Rs2Player::isMoving).thenReturn(true);
+            assertTrue(script.healPyromancer());
+        }
+        Mockito.verify(pyromancer, Mockito.never()).click(Mockito.anyString());
     }
 
     @Test

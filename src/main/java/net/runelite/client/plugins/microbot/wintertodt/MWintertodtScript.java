@@ -413,7 +413,8 @@ public class MWintertodtScript extends Script {
         }
         if (!pyromancerDownLogged) {
             Microbot.log("Pyromancer at the " + brazierName(config.brazierLocation())
-                    + " brazier is down - bring a rejuvenation potion to heal them; continuing without relighting");
+                    + " brazier is down and you have no rejuvenation potion - waiting for another player to heal them."
+                    + " Turn on 'Rejuvenation Potions' (Food section) so the script makes potions and can heal them itself.");
             pyromancerDownLogged = true;
         }
         return false;
@@ -427,10 +428,11 @@ public class MWintertodtScript extends Script {
         }
     }
 
-    private boolean healPyromancer() {
+    boolean healPyromancer() {
         if (!hasRejuvenationPotion()) return false;
         Rs2NpcModel pyromancer = findIncapacitatedPyromancer();
         if (pyromancer == null) return false;
+        if (Rs2Player.isMoving() || Rs2Player.isAnimating()) return true;
         if (pyromancer.click("Help")) {
             Microbot.log("Healing Pyromancer at the " + brazierName(config.brazierLocation())
                     + " brazier (uses 1 rejuvenation dose)");
@@ -506,7 +508,7 @@ public class MWintertodtScript extends Script {
                     Rs2Player.waitForWalking(1000);
                 }
                 Rs2TileObjectModel crate = Microbot.getRs2TileObjectCache().query()
-                        .where(o -> o.getWorldLocation().equals(crateLocation)).nearest();
+                        .where(o -> o.occupies(crateLocation)).nearest();
                 if (crate != null) {
                     final Rs2TileObjectModel crateRef = crate;
                     sleepUntil(() -> Rs2Inventory.count(ItemID.REJUVENATION_POTION_UNF) >= config.foodAmount(), () -> {
@@ -515,7 +517,7 @@ public class MWintertodtScript extends Script {
                     }, 10000, 300);
                 }
                 Rs2TileObjectModel roots = Microbot.getRs2TileObjectCache().query()
-                        .where(o -> o.getWorldLocation().equals(sproutingRoots)).nearest();
+                        .where(o -> o.occupies(sproutingRoots)).nearest();
                 if (roots != null) {
                     roots.click("Pick");
                     Rs2Inventory.waitForInventoryChanges(5000);

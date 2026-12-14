@@ -43,7 +43,7 @@ public interface MWintertodtConfig extends Config {
     @ConfigItem(
             keyName = "RelightBrazier",
             name = "Relight Brazier",
-            description = "If the braziers go out, relighting the brazier will reward 6x the player's Firemaking level in experience. Also heals a downed Pyromancer at your brazier if you carry a rejuvenation potion (uses one dose).",
+            description = "Light your brazier at the start of a round and relight it when it goes out (6x Firemaking level XP). When off, the script waits for another player to light it. Also heals a downed Pyromancer at your brazier if you carry a rejuvenation potion (uses one dose).",
             position = 1,
             section = generalSection
     )
