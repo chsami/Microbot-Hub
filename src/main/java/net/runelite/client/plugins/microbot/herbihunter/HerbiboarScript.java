@@ -5,6 +5,7 @@ import lombok.Setter;
 import lombok.extern.slf4j.Slf4j;
 import net.runelite.api.Client;
 import net.runelite.api.GameState;
+import net.runelite.api.GrandExchangeOffer;
 import net.runelite.api.GrandExchangeOfferState;
 import net.runelite.api.MenuAction;
 import net.runelite.api.widgets.Widget;
@@ -45,7 +46,6 @@ import net.runelite.client.plugins.microbot.util.equipment.Rs2Equipment;
 import net.runelite.client.plugins.microbot.api.tileobject.models.Rs2TileObjectModel;
 import net.runelite.client.plugins.microbot.util.grandexchange.GrandExchangeSlots;
 import net.runelite.client.plugins.microbot.util.grandexchange.Rs2GrandExchange;
-import net.runelite.client.plugins.microbot.util.grandexchange.models.GrandExchangeOfferDetails;
 import net.runelite.client.plugins.microbot.util.inventory.Rs2Inventory;
 import net.runelite.client.plugins.microbot.util.inventory.Rs2ItemModel;
 import net.runelite.client.plugins.microbot.util.keyboard.Rs2Keyboard;
@@ -67,6 +67,8 @@ import java.util.Collections;
 import java.util.Comparator;
 import java.util.Objects;
 import java.util.List;
+import java.util.Set;
+import java.util.HashSet;
 import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.TimeUnit;
@@ -1441,20 +1443,29 @@ public class HerbiboarScript extends Script {
         if (fullDoseId == -1 || !Rs2Bank.isOpen()) return;
         int wanted = Math.max(1, targetDoses / 4);
         if (Rs2Inventory.count(fullDoseId) >= wanted) return;
-        if (Rs2Bank.count(fullDoseId) > 0) {
+        int[] ids = doseIds(option);
+        if (bankCount(fullDoseId) > 0) {
             Rs2Bank.withdrawX(fullDoseId, wanted - Rs2Inventory.count(fullDoseId));
             Rs2Inventory.waitForInventoryChanges(2000);
-            return;
+        } else {
+            // bankedDoses counts partial potions, so they must be usable or the bank reads stocked but gives nothing
+            int left = wanted;
+            for (int i = ids.length - 2; i >= 0 && left > 0; i--) {
+                int take = Math.min(left, Math.max(0, bankCount(ids[i])));
+                if (take == 0) continue;
+                Rs2Bank.withdrawX(ids[i], take);
+                Rs2Inventory.waitForInventoryChanges(2000);
+                left -= take;
+            }
         }
-        // bankedDoses counts partial potions, so they must be usable or the bank reads stocked but gives nothing
-        int left = wanted;
-        int[] ids = doseIds(option);
-        for (int i = ids.length - 2; i >= 0 && left > 0; i--) {
-            int take = Math.min(left, Rs2Bank.count(ids[i]));
-            if (take == 0) continue;
-            Rs2Bank.withdrawX(ids[i], take);
-            Rs2Inventory.waitForInventoryChanges(2000);
-            left -= take;
+        // What the bag holds now, whatever the bank gave or failed to give: the Potion Storage makes up the rest.
+        int held = 0;
+        for (int id : ids) held += Rs2Inventory.count(id);
+        if (held < wanted && storedDoses(option) > 0) {
+            sleep(reactionMs());
+            if (potionStorage.withdraw(ids, wanted - held)) hbLog.event("BANK", "Took " + option + " out of the Potion Storage");
+            // Whatever the withdrawal did, the regular bank view comes back; a failure is retried at the next pass.
+            if (potionStorage.storageShown()) storageViewPending = !potionStorage.showRegularBank();
         }
     }
 
@@ -1951,7 +1962,24 @@ public class HerbiboarScript extends Script {
 
     private int stuckMinutes;
     // The bank and start-up pause the stuck clock, so their retries are counted here instead.
-    private int bankPasses, lockFails, retaliateTries;
+    private int bankPasses, lockFails, retaliateTries, bankOpenFails;
+    /** Withdraw-as-note is looked at once each time the bank opens, then left as it is. */
+    private boolean noteModeHandled;
+    /** A restock was collected: no new purchase until its potions show in the bank, bag or Potion Storage. */
+    private int[] awaitingIds; // dose ids of the potion bought and not yet seen delivered
+    private int[] restockIds;
+    private boolean bankFreshOpen;
+    private boolean bankOpeningNoted;
+    private int bankEpochBeforeOpen;
+    private Set<Integer> restockOccupiedBefore = new HashSet<>();
+    /** The last bank pass ended because the deposit left items in the bag. */
+    private boolean depositRetry;
+    private long geUnreadSince;
+    /** This restock has tried to place its buy; the offer is whichever new matching one then appears. */
+    private boolean restockTried;
+    private boolean storageViewPending;
+    private final UiHover uiHover = new UiHover(this::reactionMs, () -> plugin.getTopEntry());
+    private final PotionStorage potionStorage = new PotionStorage(uiHover);
 
     /** Three tries in a row at a step the stuck clock does not watch, then give up. Pure. */
     static boolean outOfTries(int tries) {
@@ -2319,6 +2347,20 @@ public class HerbiboarScript extends Script {
         everLoggedIn = false;
         seenLoginScreenAt = 0;
         bankPasses = 0;
+        bankOpenFails = 0;
+        depositRetry = false;
+        awaitingIds = null;
+        restockTried = false;
+        bankFreshOpen = false;
+        bankOpeningNoted = false;
+        bankEpochBeforeOpen = 0;
+        noteModeHandled = false;
+        storageViewPending = false;
+        geUnreadSince = 0;
+        restockOccupiedBefore = new HashSet<>();
+        restockCollecting = false;
+        restockSlot = null;
+        restockIds = null;
         lockFails = 0;
         retaliateTries = 0;
         // The script object outlives a stop: nothing from the last run may count against this one.
@@ -2810,16 +2852,10 @@ public class HerbiboarScript extends Script {
                     case BANK:
                         Microbot.status = "Banking items";
 
-                        if (!Rs2Bank.isOpen() && shouldRestock(config.restock(), hasEnergyItems(config), config.runEnergyOption())
-                                && bankedDoses(config.runEnergyOption()) == 0) {
-                            hbLog.event("RESTOCK", "Out of " + config.runEnergyOption() + " and the bank has none either; "
-                                    + "straight to the G.E.");
-                            restockWalkFails = 0;
-                            restockStep = RestockStep.COINS;
-                            setState(HerbiboarState.RESTOCK);
-                            break;
-                        }
                         if (!Rs2Bank.isOpen()) {
+                            noteModeHandled = false;
+                            noteBankOpening();
+                            WorldPoint beforeOpen = Rs2Player.getWorldLocation();
                             // Via the walker, which plans the hole itself: our own hole/minimap legs freeze here.
                             if (onFossilIsland(Rs2Player.getWorldLocation())) {
                                 hbLog.event("BANK", "Walking to the camp bank");
@@ -2831,7 +2867,29 @@ public class HerbiboarScript extends Script {
                             }
                             dropWalkerRoute();
                             sleepUntil(Rs2Bank::isOpen, 3000);
+                            WorldPoint afterOpen = Rs2Player.getWorldLocation();
+                            bankOpenFails = HerbiboarRules.bankOpenFails(bankOpenFails, Rs2Bank.isOpen(),
+                                    beforeOpen == null || !beforeOpen.equals(afterOpen));
+                            if (HerbiboarRules.bankOpenGiveUp(bankOpenFails)) {
+                                hbLog.problem("PROBLEM", "The bank did not open " + bankOpenFails + " times in a row and the character "
+                                        + "did not move (at " + afterOpen + "); logging out");
+                                herbiboarPlugin.setStopReason("could not open the bank");
+                                logOutAndStop();
+                                return;
+                            }
                         } else {
+                            bankOpenFails = 0;
+                            checkBankFresh();
+                            if (!noteModeHandled) {
+                                // Withdrawals come as items; leave it that way once it is confirmed, else try again next pass.
+                                if (Rs2Bank.hasWithdrawAsNote()) {
+                                    sleep(reactionMs());
+                                    Rs2Bank.setWithdrawAsItem();
+                                    noteModeHandled = Rs2Bank.hasWithdrawAsItem();
+                                } else {
+                                    noteModeHandled = true;
+                                }
+                            }
                             // A deposit or withdrawal that fails every pass would otherwise repeat for good.
                             if (outOfTries(bankPasses)) {
                                 hbLog.problem("PROBLEM", "Banking did not finish in " + bankPasses + " tries ("
@@ -2842,6 +2900,19 @@ public class HerbiboarScript extends Script {
                                 return;
                             }
                             bankPasses++;
+                            // The Potion Storage view is put back before anything else is withdrawn.
+                            if (storageViewPending || potionStorage.storageShown()) {
+                                sleep(reactionMs());
+                                storageViewPending = !potionStorage.showRegularBank();
+                                if (storageViewPending) break;
+                            }
+                            // Item mode not confirmed: the regular view back and nothing withdrawn this pass (the pass limit counts it).
+                            if (!noteModeHandled) {
+                                if (potionStorage.storageShown()) storageViewPending = !potionStorage.showRegularBank();
+                                break;
+                            }
+                            // Contents not verified for this opening: look again next pass, never conclude "none".
+                            if (!bankKnown()) break;
                             // The one opening for a break: bank open, nothing left hanging.
                             if (!trailLive()) BreakHandlerScript.setLockState(false);
                             withdrawMissingSetup(config);
@@ -2856,10 +2927,14 @@ public class HerbiboarScript extends Script {
                             // Lock the sack and secateurs so deposit-all keeps them; the lock options are the player's, put back after.
                             int showOpBefore = Microbot.getVarbitValue(VarbitID.BANK_SIDE_SLOT_SHOWOP);
                             int ignoreLocksBefore = Microbot.getVarbitValue(VarbitID.BANK_SIDE_SLOT_IGNOREINVLOCKS);
-                            if (!slotsToLock.isEmpty()) setBankSideLockOptions(1, 0);
+                            // Locks are always respected by deposit-all, so the player's own locked slots stay too.
+                            setBankSideLockOptions(slotsToLock.isEmpty() ? showOpBefore : 1, 0);
 
                             // Only unlock the slots we lock: toggleAllLocks undoes the player's own locks too.
                             List<Integer> lockedBefore = Rs2Bank.findLockedSlots();
+                            // Slots the deposit must leave alone: ours and the player's own locks.
+                            Set<Integer> keptSlots = new HashSet<>(slotsToLock);
+                            keptSlots.addAll(lockedBefore);
                             slotsToLock.removeAll(lockedBefore);
                             if (!slotsToLock.isEmpty()) {
                                 int[] slots = slotsToLock.stream().mapToInt(Integer::intValue).toArray();
@@ -2885,6 +2960,13 @@ public class HerbiboarScript extends Script {
                             }
                             lockFails = 0;
 
+                            // Deposit-all must respect the player's locks: only press it with "ignore locks" confirmed off.
+                            if (Microbot.getVarbitValue(VarbitID.BANK_SIDE_SLOT_IGNOREINVLOCKS) != 0) {
+                                hbLog.event("BANK", "Bank 'ignore locks' is still on; not depositing this pass");
+                                unlockSlots(slotsToLock);
+                                setBankSideLockOptions(showOpBefore, ignoreLocksBefore);
+                                break;
+                            }
                             boolean sackFirst = config.useHerbSack() && Rs2Inventory.contains(HERB_SACKS) && habits.emptiesSackFirst(paceRng);
                             if (sackFirst) {
                                 Rs2Inventory.interact(HERB_SACKS, "Empty");
@@ -2899,8 +2981,17 @@ public class HerbiboarScript extends Script {
                             }
                             Rs2Inventory.waitForInventoryChanges(1000);
                             sleep(reactionMs());
+                            boolean bagClean = HerbiboarRules.bagHoldsOnly(occupiedSlots(), keptSlots);
                             unlockSlots(slotsToLock);
                             setBankSideLockOptions(showOpBefore, ignoreLocksBefore);
+                            if (!bagClean) {
+                                hbLog.event("BANK", "The deposit left items in the bag; depositing again before any withdrawal");
+                                depositRetry = true;
+                                break;
+                            }
+                            // Progress is the retried deposit finally completing; a pass that only withdraws is not.
+                            if (HerbiboarRules.bankPassProgress(depositRetry, true)) bankPasses = 0;
+                            depositRetry = false;
 
                             // Again now there is room: a full inventory refused the first try.
                             withdrawMissingSetup(config);
@@ -2923,6 +3014,7 @@ public class HerbiboarScript extends Script {
                                 default:
                                     break;
                             }
+                            if (awaitingIds != null && Rs2Inventory.contains(awaitingIds)) awaitingIds = null;
                             if (shouldRestock(config.restock(), hasEnergyItems(config), energyOption)) {
                                 hbLog.event("RESTOCK", "Bank has no " + energyOption + " left; restocking at the G.E.");
                                 restockWalkFails = 0;
@@ -2930,7 +3022,10 @@ public class HerbiboarScript extends Script {
                                 setState(HerbiboarState.RESTOCK);
                                 break;
                             }
-                            if (!hasRequiredInventorySetup(config)) {
+                            // A potion that may still be in the Potion Storage (or unreadable) is not "ran out": retry under the pass limit.
+                            boolean storageMayHold = !hasEnergyItems(config) && doseIds(energyOption).length > 0
+                                    && storedDoses(energyOption) != 0;
+                            if (HerbiboarRules.outOfSuppliesVerdict(bankKnown(), hasRequiredInventorySetup(config), storageMayHold)) {
                                 hbLog.event("BANK", "Bank cannot supply the configured setup ("
                                         + energyOption + (config.useHerbSack() ? ", herb sack" : "")
                                         + "); logging out");
@@ -3047,14 +3142,63 @@ public class HerbiboarScript extends Script {
         return cost > 0 && cost <= Integer.MAX_VALUE && coins >= cost;
     }
 
-    private static int bankedDoses(HerbiboarConfig.RunEnergyOption option) {
-        // A snapshot restored from an earlier session can be out of date; only a bank seen this session counts.
-        if (Rs2Bank.getBankLiveEpoch() == 0) return -1;
+    private boolean awaiting(HerbiboarConfig.RunEnergyOption option) {
+        return awaitingIds != null && Arrays.equals(awaitingIds, doseIds(option));
+    }
+
+    /** Called before a bank is opened: nothing it shows counts until its contents arrive for this opening. */
+    private void noteBankOpening() {
+        bankFreshOpen = false;
+        bankOpeningNoted = true;
+        bankEpochBeforeOpen = Rs2Bank.getBankLiveEpoch();
+    }
+
+    private void checkBankFresh() {
+        if (bankFreshOpen || !Rs2Bank.isOpen()) return;
+        // A bank already open when we first look (start-up) has no opening of ours to wait for: its live contents count.
+        boolean alreadyOpen = !bankOpeningNoted;
+        bankFreshOpen = sleepUntil(() -> Rs2Bank.verifyBankMirrorAfterOpen(alreadyOpen, bankEpochBeforeOpen), 3000);
+    }
+
+    /** Stock is known only at an open bank whose contents have arrived for this opening. */
+    private boolean bankKnown() {
+        // A closed bank says nothing: only this opening's verified contents count.
+        if (!Rs2Bank.isOpen()) {
+            bankFreshOpen = false;
+            bankOpeningNoted = false;
+            return false;
+        }
+        return bankFreshOpen;
+    }
+
+    private int bankedDoses(HerbiboarConfig.RunEnergyOption option) {
+        if (!bankKnown()) return -1;
         int[] ids = doseIds(option);
         if (ids.length == 0) return -1;
         int doses = 0;
-        for (int i = 0; i < ids.length; i++) doses += (i + 1) * Rs2Bank.count(ids[i]);
+        for (int i = 0; i < ids.length; i++) {
+            int n = bankCount(ids[i]);
+            if (n < 0) return -1;
+            doses += (i + 1) * n;
+        }
         return doses;
+    }
+
+    /** What the bank holds, or -1 when no bank has been seen this session: unknown means go and look, never none. */
+    private int bankCount(int id) {
+        return HerbiboarRules.stockOrUnknown(bankKnown(), Rs2Bank.count(id));
+    }
+
+    /** Doses in the Potion Storage, 0 when it is locked or empty, -1 when it could not be read. */
+    private int storedDoses(HerbiboarConfig.RunEnergyOption option) {
+        int[] ids = doseIds(option);
+        return ids.length == 0 ? -1 : potionStorage.storedDoses(ids[0]);
+    }
+
+    private List<Integer> occupiedSlots() {
+        List<Integer> slots = new ArrayList<>();
+        Rs2Inventory.items().forEach(i -> slots.add(i.getSlot()));
+        return slots;
     }
 
     /** Ids by dose, 1 to 4; empty for an item without doses. The one place a potion's ids are listed. */
@@ -3083,6 +3227,7 @@ public class HerbiboarScript extends Script {
             case COINS: {
                 // Count from a bank open now: its cache only updates while open, so a closed bank still misses the last restock.
                 if (!Rs2Bank.isOpen()) {
+                    noteBankOpening();
                     boolean opened = onFossilIsland(me) ? Rs2Bank.walkToBankAndUseBank(BankLocation.FOSSIL_ISLAND)
                             : Rs2Bank.walkToBankAndUseBank();
                     if (!opened && ++restockWalkFails >= 5) {
@@ -3090,10 +3235,24 @@ public class HerbiboarScript extends Script {
                     }
                     return;
                 }
-                if (bankedDoses(config.runEnergyOption()) > 0) {
-                    hbLog.event("RESTOCK", "The bank has " + config.runEnergyOption() + " after all; banking instead of buying");
-                    setState(HerbiboarState.BANK);
-                    return;
+                checkBankFresh();
+                // Bank plus Potion Storage, as read now with the bank open; unknown is a reason to look again, never "none".
+                switch (HerbiboarRules.restockGate(awaiting(config.runEnergyOption()), bankedDoses(config.runEnergyOption()),
+                        storedDoses(config.runEnergyOption()))) {
+                    case LOOK:
+                        if (++restockWalkFails >= 5) stopRestock("could not read the bank or Potion Storage (5 tries failed)", herbiboarPlugin);
+                        return;
+                    case HAVE_STOCK:
+                        if (awaiting(config.runEnergyOption())) awaitingIds = null;
+                        hbLog.event("RESTOCK", "The bank or Potion Storage has " + config.runEnergyOption() + " after all; banking instead of buying");
+                        setState(HerbiboarState.BANK);
+                        return;
+                    case NOT_DELIVERED:
+                        stopRestock("the last G.E. purchase of " + restockAmount + " " + restockItem + " is in no bank, bag or Potion Storage; "
+                                + "not buying again", herbiboarPlugin);
+                        return;
+                    default:
+                        break;
                 }
                 restockItem = Microbot.getClientThread().runOnClientThreadOptional(
                         () -> Microbot.getClient().getItemDefinition(potion).getName()).orElse(null);
@@ -3105,13 +3264,14 @@ public class HerbiboarScript extends Script {
                     return;
                 }
                 long cost = (long) restockPrice * amount;
-                long coins = Rs2Inventory.itemQuantity(ItemID.COINS) + (long) Rs2Bank.count(ItemID.COINS);
+                long coins = Rs2Inventory.itemQuantity(ItemID.COINS) + (long) Math.max(0, bankCount(ItemID.COINS));
                 if (!canAfford(coins, cost)) {
                     stopRestock("need " + cost + " coins for " + amount + " " + restockItem + " at " + restockPrice
                             + " each, have " + coins + " (inventory + bank)", herbiboarPlugin);
                     return;
                 }
                 restockItemId = potion;
+                restockIds = doseIds(config.runEnergyOption());
                 restockAmount = amount;
                 // No withdrawal: a G.E. buy offer takes the coins from the bank itself (inventory coins first).
                 hbLog.event("RESTOCK", "Restock: " + amount + " " + restockItem + " at " + restockPrice + " ("
@@ -3122,6 +3282,7 @@ public class HerbiboarScript extends Script {
                 }
                 restockWalkFails = 0;
                 bankPasses = 0;
+                restockTried = false;
                 restockStep = RestockStep.TO_GE;
                 return;
             }
@@ -3140,43 +3301,111 @@ public class HerbiboarScript extends Script {
                     stopRestock("could not reach the G.E. (5 walks failed, at " + me + ")", herbiboarPlugin);
                 }
                 return;
-            case BUY:
-                if (Rs2GrandExchange.isOpen() || Rs2GrandExchange.openExchange()) {
-                    // buyItem fills the first free slot
-                    restockSlot = Rs2GrandExchange.getAvailableSlot();
+            case BUY: {
+                // An earlier try may have placed the offer although the click reported failure: wait for that one.
+                if (restockTried && adoptPlaced()) return;
+                List<GeOffer> offers = geOffers();
+                GeOffer existing = offers == null ? null : offers.stream()
+                        .filter(o -> o.itemId == restockItemId && !o.selling()).findFirst().orElse(null);
+                switch (HerbiboarRules.buyGate(offers != null, anyOfferScreenOpen(), existing != null)) {
+                    case UNKNOWN:
+                        if (++restockWalkFails >= 5) stopRestock("could not read the G.E. offers (5 tries failed)", herbiboarPlugin);
+                        return;
+                    case CLOSE_OFFER_SCREEN:
+                        // Backing out of an open offer screen places or cancels nothing.
+                        backToOverview();
+                        if (++restockWalkFails >= 5) stopRestock("an offer screen stays open on the G.E. (5 tries failed)", herbiboarPlugin);
+                        return;
+                    case BLOCKED:
+                        stopRestock("there is already a G.E. buy offer for " + restockItem + " that this restock did not place; "
+                                + "collect or cancel it yourself and start again", herbiboarPlugin);
+                        return;
+                    default:
+                        break;
+                }
+                if (openGe()) {
                     // The other offers are the player's: collecting or cancelling them is not ours to do.
-                    if (restockSlot == null) {
+                    List<GeOffer> before = geOffers();
+                    if (before == null) {
+                        if (++restockWalkFails >= 5) stopRestock("could not read the G.E. offers before buying (5 tries failed)", herbiboarPlugin);
+                        return;
+                    }
+                    // A free slot, from the client-thread snapshot (the client's own helper reads the offers off-thread).
+                    int usable = Rs2Player.isMember() ? 8 : 3;
+                    if (before.stream().filter(o -> o.slot < usable).count() >= usable) {
                         stopRestock("every G.E. slot is in use; free one and start again", herbiboarPlugin);
                         return;
                     }
+                    // buyItem picks the slot itself: ours is whichever slot gains the matching offer.
+                    restockOccupiedBefore = new HashSet<>();
+                    before.forEach(o -> restockOccupiedBefore.add(o.slot));
+                    restockTried = true;
+                    restockOfferAt = System.currentTimeMillis();
                     if (Rs2GrandExchange.buyItem(restockItem, restockPrice, restockAmount)) {
                         restockWalkFails = 0;
                         restockCollecting = false;
-                        restockOfferAt = System.currentTimeMillis();
+                        geUnreadSince = 0;
                         restockStep = RestockStep.WAIT;
                         return;
                     }
                 }
-                if (++restockWalkFails >= 5) stopRestock("could not place the G.E. offer (5 tries failed)", herbiboarPlugin);
+                if (restockTried) {
+                    // The click said no, but the offer may still be on its way: give it a window before any retry.
+                    sleepUntil(() -> !newMatchingOffers(geOffers()).isEmpty(), 3000);
+                    if (adoptPlaced()) return;
+                }
+                if (++restockWalkFails >= 5) {
+                    // One last look, no new purchase: stop only if the offer confirmably did not land.
+                    if (restockTried && adoptPlaced()) return;
+                    stopRestock("could not place the G.E. offer (5 tries failed)", herbiboarPlugin);
+                }
                 return;
+            }
             case WAIT: {
-                GrandExchangeOfferDetails offer = Rs2GrandExchange.getOfferDetails(restockSlot);
-                boolean ours = offer != null && isRestockOffer(offer.getItemId(), offer.getTotalQuantity(), offer.getPrice(),
-                        offer.isSelling(), restockItemId, restockAmount, restockPrice);
-                switch (restockWait(ours, ours && offer.getState() == GrandExchangeOfferState.BOUGHT, restockCollecting,
+                List<GeOffer> offers = geOffers();
+                if (offers == null) {
+                    // Not readable this pass: wait, never assume the slot emptied, but not for ever.
+                    if (geUnreadSince == 0) geUnreadSince = System.currentTimeMillis();
+                    if (System.currentTimeMillis() - geUnreadSince > 30_000) {
+                        stopRestock("could not read the G.E. offers for 30 seconds", herbiboarPlugin);
+                    }
+                    return;
+                }
+                geUnreadSince = 0;
+                if (restockTried) {
+                    List<GeOffer> mine = newMatchingOffers(offers);
+                    if (mine.size() > 1) {
+                        stopRestock("more than one new G.E. offer for " + restockAmount + " " + restockItem
+                                + " appeared; not touching any of them", herbiboarPlugin);
+                        return;
+                    }
+                    if (mine.isEmpty()) {
+                        if (System.currentTimeMillis() - restockOfferAt > 8000) {
+                            stopRestock("the offer for " + restockAmount + " " + restockItem + " never showed up on the G.E.", herbiboarPlugin);
+                        }
+                        return;
+                    }
+                    restockSlot = GrandExchangeSlots.values()[mine.get(0).slot];
+                    restockTried = false;
+                }
+                GeOffer offer = offers.stream().filter(o -> o.slot == restockSlot.ordinal()).findFirst().orElse(null);
+                boolean ours = offer != null && isRestockOffer(offer.itemId, offer.total, offer.price,
+                        offer.selling(), restockItemId, restockAmount, restockPrice);
+                switch (restockWait(ours, ours && offer.state == GrandExchangeOfferState.BOUGHT, restockCollecting,
                         System.currentTimeMillis() - restockOfferAt)) {
                     case COLLECT:
-                        if ((Rs2GrandExchange.isOpen() || Rs2GrandExchange.openExchange())
-                                && Rs2GrandExchange.collectOffer(restockSlot, true)) {
-                            restockCollecting = true;
-                            sleepUntil(() -> Rs2GrandExchange.getOfferDetails(restockSlot) == null, 5000);
+                        // Only our own slot, and only while it still holds our offer.
+                        restockCollecting = true; // set before pressing: a slow close must not read as GONE
+                        if (openGe() && viewOffer(restockSlot) && collectShownOffer(true)) {
+                            sleepUntil(() -> geSlotEmpty(restockSlot), 5000);
                         }
-                        if (Rs2GrandExchange.getOfferDetails(restockSlot) != null && ++restockWalkFails >= 5) {
+                        if (!geSlotEmpty(restockSlot) && ++restockWalkFails >= 5) {
                             stopRestock("could not collect the " + restockAmount + " " + restockItem + " (5 tries failed)", herbiboarPlugin);
                         }
                         return;
                     case DONE:
                         Rs2GrandExchange.closeExchange();
+                        awaitingIds = restockIds;
                         hbLog.event("RESTOCK", "Restock: bought " + restockAmount + " " + restockItem + "; back to Fossil Island");
                         microBreakHere(trailLive(), "at the G.E.");
                         restockWalkFails = 0;
@@ -3187,7 +3416,7 @@ public class HerbiboarScript extends Script {
                                 + " without being collected here", herbiboarPlugin);
                         return;
                     case TIMED_OUT:
-                        Rs2GrandExchange.cancelSpecificOffers(Collections.singletonList(restockSlot), true);
+                        cancelOwnOffer(restockSlot);
                         stopRestock("the offer for " + restockAmount + " " + restockItem + " at " + restockPrice
                                 + " did not fill in " + (RESTOCK_OFFER_TIMEOUT_MS / 60000) + " minutes", herbiboarPlugin);
                         return;
@@ -3210,6 +3439,205 @@ public class HerbiboarScript extends Script {
                 }
                 return;
         }
+    }
+
+    /** One G.E. slot as the client holds it, copied on the client thread. */
+    private static final class GeOffer {
+        final int slot, itemId, total;
+        final long price;
+        final GrandExchangeOfferState state;
+
+        GeOffer(int slot, int itemId, int total, long price, GrandExchangeOfferState state) {
+            this.slot = slot;
+            this.itemId = itemId;
+            this.total = total;
+            this.price = price;
+            this.state = state;
+        }
+
+        boolean selling() {
+            return state == GrandExchangeOfferState.SELLING || state == GrandExchangeOfferState.SOLD
+                    || state == GrandExchangeOfferState.CANCELLED_SELL;
+        }
+    }
+
+    /** Every occupied slot, read on the client thread; null when the read fails. */
+    private List<GeOffer> geOffers() {
+        return Microbot.getClientThread().runOnClientThreadOptional(() -> {
+            GrandExchangeOffer[] raw = Microbot.getClient().getGrandExchangeOffers();
+            if (raw == null) return null;
+            List<GeOffer> out = new ArrayList<>();
+            for (int i = 0; i < raw.length; i++) {
+                if (raw[i] != null && raw[i].getItemId() != 0) {
+                    out.add(new GeOffer(i, raw[i].getItemId(), raw[i].getTotalQuantity(), raw[i].getPrice(), raw[i].getState()));
+                }
+            }
+            return out;
+        }).orElse(null);
+    }
+
+    private boolean geSlotEmpty(GrandExchangeSlots slot) {
+        List<GeOffer> offers = geOffers();
+        return offers != null && offers.stream().noneMatch(o -> o.slot == slot.ordinal());
+    }
+
+    /** Opens the G.E. by clicking the clerk like a player; the client's helper only when no clerk is in sight. */
+    private boolean openGe() {
+        if (Rs2GrandExchange.isOpen()) return true;
+        Rs2NpcModel clerk = Microbot.getRs2NpcCache().query().withName("Grand Exchange Clerk")
+                .nearestOnClientThread(Rs2Player.getWorldLocation(), 15);
+        if (clerk == null) return Rs2GrandExchange.openExchange();
+        // Off screen or unaimable: the client's own route to the clerk.
+        if (!hoverOnce(() -> hullOf(clerk), () -> Rs2Camera.getCharacterAngle(clerk))) return Rs2GrandExchange.openExchange();
+        if (!clickUnderCursor("Exchange", clerk.getIndex(), () -> hullOf(clerk), () -> clerk.click("Exchange"),
+                clerk.getWorldLocation(), () -> Rs2Camera.getCharacterAngle(clerk))) return false;
+        // The PIN pad shows a moment after the click, in place of the exchange.
+        sleepUntil(() -> Rs2GrandExchange.isOpen() || Rs2Bank.isBankPinWidgetVisible(), 5000);
+        return Rs2Bank.handleBankPin() && sleepUntil(Rs2GrandExchange::isOpen, 5000);
+    }
+
+    /** Offers that appeared, matching ours exactly, in slots that were free before this restock's buy. */
+    private List<GeOffer> newMatchingOffers(List<GeOffer> now) {
+        List<GeOffer> out = new ArrayList<>();
+        if (now == null) return out;
+        for (GeOffer o : now) {
+            if (HerbiboarRules.adoptable(restockTried, restockOccupiedBefore.contains(o.slot),
+                    isRestockOffer(o.itemId, o.total, o.price, o.selling(), restockItemId, restockAmount, restockPrice))) out.add(o);
+        }
+        return out;
+    }
+
+    /**
+     * Enters WAIT for the offer a buy attempt placed. Exactly one new match is ours; none means not placed (false);
+     * several mean the slots cannot be told apart, so the restock stops and touches none of them (true).
+     */
+    private boolean adoptPlaced() {
+        List<GeOffer> mine = newMatchingOffers(geOffers());
+        switch (HerbiboarRules.placementOutcome(mine.size())) {
+            case NOT_PLACED:
+                return false;
+            case AMBIGUOUS:
+                stopRestock("more than one new G.E. offer for " + restockAmount + " " + restockItem
+                        + " appeared; not touching any of them", plugin);
+                return true;
+            default:
+                restockSlot = GrandExchangeSlots.values()[mine.get(0).slot];
+                restockWalkFails = 0;
+                restockCollecting = false;
+                restockOfferAt = System.currentTimeMillis();
+                restockTried = false;
+                geUnreadSince = 0;
+                restockStep = RestockStep.WAIT;
+                return true;
+        }
+    }
+
+    /** Any offer screen: the client's isOfferScreenOpen only looks at the details screen, not the buy/sell setup. */
+    private boolean anyOfferScreenOpen() {
+        if (Rs2GrandExchange.isOfferScreenOpen()) return true;
+        return Microbot.getClientThread().runOnClientThreadOptional(() -> {
+            Widget w = Microbot.getClient().getWidget(InterfaceID.GeOffers.SETUP);
+            return w != null && !w.isHidden();
+        }).orElse(false);
+    }
+
+    /** Backs out of whichever offer screen is open; true when the overview is showing. */
+    private boolean backToOverview() {
+        if (!anyOfferScreenOpen()) return true;
+        Rs2GrandExchange.backToOverview();
+        return sleepUntil(() -> !anyOfferScreenOpen(), 3000);
+    }
+
+    private boolean ourSlotHoldsOurOffer(GrandExchangeSlots slot) {
+        List<GeOffer> offers = geOffers();
+        return offers != null && offers.stream().anyMatch(o -> o.slot == slot.ordinal()
+                && isRestockOffer(o.itemId, o.total, o.price, o.selling(), restockItemId, restockAmount, restockPrice));
+    }
+
+    private Rectangle slotBounds(GrandExchangeSlots slot) {
+        return Microbot.getClientThread().runOnClientThreadOptional(() -> {
+            Widget w = Microbot.getClient().getWidget(InterfaceID.GeOffers.INDEX_0 + slot.ordinal());
+            return w == null || w.isHidden() ? null : w.getBounds();
+        }).orElse(null);
+    }
+
+    /** Opens the offer in a slot ("View offer"), hovering first. */
+    private boolean viewOffer(GrandExchangeSlots slot) {
+        // Whatever offer an already-open screen shows is not ours to collect: back out and open our own slot.
+        if (!backToOverview()) return false;
+        return pressOnSlot(slot, "View offer", 1, "View offer") && sleepUntil(Rs2GrandExchange::isOfferScreenOpen, 3000);
+    }
+
+    /** Hover-presses one option of a slot on the overview, only if the slot still looks as it did when read. */
+    private boolean pressOnSlot(GrandExchangeSlots slot, String option, int identifier, String expectedTop) {
+        Rectangle bounds = slotBounds(slot);
+        Object[] target = Microbot.getClientThread().runOnClientThreadOptional(() -> {
+            Widget w = Microbot.getClient().getWidget(InterfaceID.GeOffers.INDEX_0 + slot.ordinal());
+            if (w == null || w.isHidden()) return null;
+            return new Object[]{new NewMenuEntry().option(option).target("").identifier(identifier).type(MenuAction.CC_OP)
+                    .param0(2).param1(w.getId()).itemId(-1), w.getBounds()};
+        }).orElse(null);
+        return target != null && bounds != null && uiHover.click((NewMenuEntry) target[0], (Rectangle) target[1], expectedTop,
+                () -> Rs2GrandExchange.isOpen() && !anyOfferScreenOpen() && bounds.equals(slotBounds(slot))
+                        && (!"Abort offer".equals(option) || ourSlotHoldsOurOffer(slot)));
+    }
+
+    /**
+     * Aborts our own offer (never the player's) and banks what it holds, from our slot only: the client's
+     * cancelSpecificOffers collects every slot afterwards, so it is not used.
+     */
+    private void cancelOwnOffer(GrandExchangeSlots slot) {
+        if (!openGe() || !ourSlotHoldsOurOffer(slot)) return;
+        if (!backToOverview()) return;
+        if (!pressOnSlot(slot, "Abort offer", 2, null)) return;
+        sleepUntil(() -> {
+            List<GeOffer> offers = geOffers();
+            return offers != null && offers.stream().anyMatch(o -> o.slot == slot.ordinal()
+                    && o.state == GrandExchangeOfferState.CANCELLED_BUY);
+        }, 5000);
+        if (ourSlotHoldsOurOffer(slot) && viewOffer(slot)) collectShownOffer(false);
+    }
+
+    private boolean collectButtonShows(int itemId) {
+        return Microbot.getClientThread().runOnClientThreadOptional(() -> {
+            Widget parent = Microbot.getClient().getWidget(InterfaceID.GeOffers.DETAILS_COLLECT);
+            Widget[] kids = parent == null || parent.isHidden() ? null : parent.getChildren();
+            return kids != null && Arrays.stream(kids).anyMatch(k -> k != null && k.getItemId() == itemId && k.getActions() != null
+                    && Arrays.stream(k.getActions()).anyMatch(a -> a != null && a.toLowerCase().contains("collect")));
+        }).orElse(false);
+    }
+
+    /**
+     * On the open offer screen, bank what it holds: each collect button hovered and pressed once. Before each press the
+     * screen must still be open with our slot holding our offer; otherwise it stops and the caller reopens ours.
+     */
+    private boolean collectShownOffer(boolean requirePotion) {
+        // The potions, or only the refund coins when the potions were already taken.
+        if (requirePotion && !collectButtonShows(restockItemId) && !collectButtonShows(ItemID.COINS)) return false;
+        List<Object[]> buttons = Microbot.getClientThread().runOnClientThreadOptional(() -> {
+            List<Object[]> out = new ArrayList<>();
+            Widget parent = Microbot.getClient().getWidget(InterfaceID.GeOffers.DETAILS_COLLECT);
+            Widget[] kids = parent == null || parent.isHidden() ? null : parent.getChildren();
+            if (kids == null) return out;
+            for (int idx = 0; idx < kids.length; idx++) {
+                Widget k = kids[idx];
+                String[] actions = k == null ? null : k.getActions();
+                if (actions == null || Arrays.stream(actions).noneMatch(a -> a != null && a.toLowerCase().contains("collect"))) continue;
+                // param0 is the button's own position in the parent, so a lone refund button at 3 is pressed as 3.
+                NewMenuEntry e = new NewMenuEntry().option("Bank").target("").identifier(3).type(MenuAction.CC_OP)
+                        .param0(idx).param1(k.getId()).itemId(k.getItemId());
+                out.add(new Object[]{e, k.getBounds(), k.getItemId()});
+            }
+            return out;
+        }).orElse(Collections.emptyList());
+        if (buttons.isEmpty()) return false;
+        for (Object[] b : buttons) {
+            int shownItem = (Integer) b[2];
+            if (!uiHover.click((NewMenuEntry) b[0], (Rectangle) b[1], null, () -> Rs2GrandExchange.isOfferScreenOpen()
+                    && collectButtonShows(shownItem) && ourSlotHoldsOurOffer(restockSlot))) return false;
+            sleep(Rs2Random.betweenInclusive(250, 750));
+        }
+        return sleepUntil(() -> !Rs2GrandExchange.isOfferScreenOpen(), 5000);
     }
 
     private Boolean savedMushtrees;
@@ -3354,6 +3782,7 @@ public class HerbiboarScript extends Script {
                 idle("aiming at the herbiboar");
                 return;
             }
+            int receiptBaseline = plugin.getHarvestReceipts();
             if (!clickUnderCursor("Harvest", herb.getIndex(), () -> hullOf(herb), () -> herb.click("Harvest"), herb.getWorldLocation(),
                     () -> Rs2Camera.getCharacterAngle(herb))) return;
             logStep("click");
@@ -3362,11 +3791,21 @@ public class HerbiboarScript extends Script {
                     + (System.currentTimeMillis() - harvestableAt) + "ms after Harvest was offered)");
             boarSeenAt = 0;
             harvestableAt = 0;
-            // The boar despawning is the sooner, surer signal than the animation.
-            int harvested = herb.getIndex();
-            boolean gone = sleepUntil(() -> Microbot.getRs2NpcCache().query().withName("Herbiboar")
-                    .toListOnClientThread().stream().noneMatch(n -> n.getIndex() == harvested), 5000);
-            if (!gone) return;
+            // The server's harvest message is the receipt; the boar despawning alone is not proof it was ours.
+            if (!awaitHarvestReceipt(herb, receiptBaseline)) {
+                hbLog.event("RECOVER", "No harvest receipt within " + (HerbiboarRules.HARVEST_CONFIRM_MS / 1000)
+                        + "s of clicking Harvest, starting the next trail");
+                harvestSince = null;
+                attackedTunnel = false;
+                boarWait = null;
+                huntTunnel = null;
+                preHoverAim = null;
+                tunnelSince = null;
+                boarSeenAt = 0;
+                harvestableAt = 0;
+                setState(HerbiboarState.START);
+                return;
+            }
             herbiCaught++;
             stepTimer.landed(System.currentTimeMillis(), "CAUGHT");
             HerbiboarSession session = plugin.getSession();
@@ -3398,6 +3837,53 @@ public class HerbiboarScript extends Script {
             }
             if (distractionAllowed(state, false)) afterCatchDistraction();
         }
+    }
+
+    /**
+     * Waits for the harvest receipt after a Harvest click. A click that came to nothing is repeated the way a player
+     * would: only after standing idle for a reaction, with the same boar still offering Harvest, at most twice.
+     */
+    private boolean awaitHarvestReceipt(Rs2NpcModel herb, int receipts) {
+        int index = herb.getIndex();
+        // The script's active clock: a manual pause does not run down the 20 s or the idle timing.
+        long clickedAt = activeMs();
+        long lastClickAt = clickedAt;
+        long idleSince = 0;
+        long nextTryAt = 0;
+        int extra = 0;
+        int reaction = reactionMs();
+        while (!stopping && isRunning()) {
+            long now = activeMs();
+            if (plugin.getHarvestReceipts() != receipts) return true;
+            if (HerbiboarRules.harvestUnconfirmed(now - clickedAt)) return false;
+            boolean busy = Rs2Player.isMoving() || Rs2Player.isAnimating();
+            idleSince = busy ? 0 : idleSince == 0 ? now : idleSince;
+            if (!busy && now >= nextTryAt && now - idleSince >= reaction + HerbiboarRules.RECLICK_CHAT_MARGIN_MS) {
+                Rs2NpcModel again = harvestableBoarAt(huntTunnel);
+                boolean same = again != null && again.getIndex() == index;
+                if (HerbiboarRules.reclickDue(true, now - idleSince, reaction, plugin.getHarvestReceipts() != receipts,
+                        same, extra, now - lastClickAt)) {
+                    hbLog.detail("HARVEST", "No receipt " + (now - lastClickAt) + "ms after the click and idle; clicking Harvest again");
+                    boolean pressed = hoverOnce(() -> hullOf(again), () -> Rs2Camera.getCharacterAngle(again))
+                            && clickUnderCursor("Harvest", index, () -> hullOf(again), () -> again.click("Harvest"),
+                            again.getWorldLocation(), () -> Rs2Camera.getCharacterAngle(again));
+                    if (pressed) {
+                        extra++;
+                        lastClickAt = activeMs();
+                        idleSince = 0;
+                    } else {
+                        nextTryAt = activeMs() + reactionMs(); // a missed aim is paced, not counted as a click
+                    }
+                    reaction = reactionMs();
+                }
+            }
+            sleep(Rs2Random.betweenInclusive(60, 120));
+        }
+        return false;
+    }
+
+    private static long activeMs() {
+        return TimeUnit.NANOSECONDS.toMillis(ScriptPauseController.activeTimeNanos());
     }
 
     private boolean checkForConfusionMessage(HerbiHunterPlugin plugin) {
