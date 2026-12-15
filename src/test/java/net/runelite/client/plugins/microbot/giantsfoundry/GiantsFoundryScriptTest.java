@@ -6,6 +6,10 @@ import net.runelite.client.plugins.microbot.api.tileobject.Rs2TileObjectCache;
 import net.runelite.client.plugins.microbot.api.tileobject.Rs2TileObjectQueryable;
 import net.runelite.client.plugins.microbot.giantsfoundry.enums.Stage;
 import net.runelite.client.plugins.microbot.giantsfoundry.enums.State;
+import net.runelite.client.plugins.microbot.api.tileobject.models.Rs2TileObjectModel;
+import net.runelite.client.plugins.microbot.util.Global;
+import net.runelite.client.plugins.microbot.util.dialogues.Rs2Dialogue;
+import net.runelite.client.plugins.microbot.util.inventory.Rs2Inventory;
 import net.runelite.client.plugins.microbot.util.player.Rs2Player;
 import net.runelite.client.plugins.microbot.util.widget.Rs2Widget;
 import org.junit.jupiter.api.AfterEach;
@@ -17,6 +21,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.anyInt;
+import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.mockStatic;
@@ -133,5 +138,21 @@ class GiantsFoundryScriptTest {
         assertFalse(GiantsFoundryScript.ruinedHandInTimedOut(0, 1_000_000));
         assertFalse(GiantsFoundryScript.ruinedHandInTimedOut(1_000, 1_000 + GiantsFoundryScript.RUINED_HAND_IN_TIMEOUT_MS));
         assertTrue(GiantsFoundryScript.ruinedHandInTimedOut(1_000, 1_001 + GiantsFoundryScript.RUINED_HAND_IN_TIMEOUT_MS));
+    }
+
+    @Test
+    void itemModeDoesNotClickTheCrucibleUntilTheItemIsSelected() {
+        try (MockedStatic<Rs2Inventory> inventory = mockStatic(Rs2Inventory.class);
+             MockedStatic<Rs2Dialogue> dialogue = mockStatic(Rs2Dialogue.class);
+             MockedStatic<Rs2TileObjectModel> model = mockStatic(Rs2TileObjectModel.class);
+             MockedStatic<Global> global = mockStatic(Global.class)) {
+            inventory.when(() -> Rs2Inventory.hasItem("Adamant platebody")).thenReturn(true);
+            inventory.when(() -> Rs2Inventory.use("Adamant platebody")).thenReturn(true);
+            global.when(() -> Global.sleepUntil(any(), anyInt())).thenReturn(false);
+
+            assertFalse(script.addBarsWithInventoryUse("Adamant platebody"));
+
+            verify(objects, never()).withId(anyInt());
+        }
     }
 }
