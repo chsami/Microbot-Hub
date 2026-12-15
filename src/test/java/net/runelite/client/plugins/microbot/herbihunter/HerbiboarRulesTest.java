@@ -106,6 +106,13 @@ class HerbiboarRulesTest
     }
 
     @Test
+    void lockOptionsAreReleasedOnlyOnceTheLiveValuesMatch()
+    {
+        assertFalse(lockOptionsRestored(0, 0, 1, 0));
+        assertTrue(lockOptionsRestored(0, 1, 0, 1));
+    }
+
+    @Test
     void optionUnderCursorMustMatch()
     {
         assertTrue(optionMatches(null, "anything"));

@@ -186,6 +186,7 @@ final class PotionStorage
     private boolean show(boolean storage)
     {
         if (onClient(c -> bankVisible(c) && isOpen(c) == storage).orElse(false)) return true;
+        if (storage) expandSideTab();
         Object[] button = onClient(c -> {
             Widget b = c.getWidget(InterfaceID.Bankmain.POTIONSTORE_BUTTON);
             if (!bankVisible(c) || !visible(b)) return null;
@@ -201,6 +202,27 @@ final class PotionStorage
             return visible(b) ? b.getBounds() : null;
         }).orElse(null)) && !onClient(c -> bankVisible(c) && isOpen(c) == storage).orElse(false))) return false;
         return sleepUntil(() -> onClient(c -> bankVisible(c) && isOpen(c) == storage).orElse(false), WAIT_MS);
+    }
+
+    /** The storage button hides while the bank's side tab is collapsed: pull it out first, with a hovered press. */
+    private void expandSideTab()
+    {
+        if (onClient(c -> visible(c.getWidget(InterfaceID.Bankmain.POTIONSTORE_BUTTON))).orElse(false)) return;
+        Object[] out = onClient(c -> {
+            Widget w = c.getWidget(InterfaceID.Bankmain.POPUP_BUTTON_OUT);
+            if (!bankVisible(c) || !visible(w)) return null;
+            NewMenuEntry e = new NewMenuEntry().option("").target("").identifier(1).type(MenuAction.CC_OP)
+                    .param0(-1).param1(w.getId()).itemId(-1);
+            return new Object[]{e, w.getBounds()};
+        }).orElse(null);
+        if (out == null) return;
+        Rectangle box = (Rectangle) out[1];
+        if (ui.click((NewMenuEntry) out[0], box, null, () -> box.equals(onClient(c -> {
+            Widget w = c.getWidget(InterfaceID.Bankmain.POPUP_BUTTON_OUT);
+            return visible(w) ? w.getBounds() : null;
+        }).orElse(null)))) {
+            sleepUntil(() -> onClient(c -> visible(c.getWidget(InterfaceID.Bankmain.POTIONSTORE_BUTTON))).orElse(false), WAIT_MS);
+        }
     }
 
     private static Family family(Client c, int itemId)

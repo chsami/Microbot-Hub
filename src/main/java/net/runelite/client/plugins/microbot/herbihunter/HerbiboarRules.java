@@ -107,6 +107,12 @@ final class HerbiboarRules
         return depositRetry && bagClean;
     }
 
+    /** The player's bank lock options are theirs again once the live values equal the saved ones. */
+    static boolean lockOptionsRestored(int savedShow, int savedIgnore, int liveShow, int liveIgnore)
+    {
+        return savedShow == liveShow && savedIgnore == liveIgnore;
+    }
+
     /** Menu text under the cursor equals the intended action, ignoring colour tags and case; null expects anything. */
     static boolean optionMatches(String expected, String underCursor)
     {

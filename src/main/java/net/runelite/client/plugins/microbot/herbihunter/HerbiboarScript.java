@@ -44,6 +44,8 @@ import net.runelite.client.plugins.microbot.util.camera.Rs2Camera;
 import net.runelite.client.plugins.microbot.util.combat.Rs2Combat;
 import net.runelite.client.plugins.microbot.util.equipment.Rs2Equipment;
 import net.runelite.client.plugins.microbot.api.tileobject.models.Rs2TileObjectModel;
+import net.runelite.client.plugins.microbot.util.grandexchange.GrandExchangeAction;
+import net.runelite.client.plugins.microbot.util.grandexchange.GrandExchangeRequest;
 import net.runelite.client.plugins.microbot.util.grandexchange.GrandExchangeSlots;
 import net.runelite.client.plugins.microbot.util.grandexchange.Rs2GrandExchange;
 import net.runelite.client.plugins.microbot.util.inventory.Rs2Inventory;
@@ -1311,12 +1313,32 @@ public class HerbiboarScript extends Script {
         Rs2Widget.clickWidget(InterfaceID.Bankmain.MENU_BUTTON);
     }
 
+    /** Puts the player's lock options back (bank must be open) and lets go of them once confirmed. */
+    private void restoreLockOptions() {
+        if (lockShowOwned == null) return;
+        setBankSideLockOptions(lockShowOwned, lockIgnoreOwned);
+        if (HerbiboarRules.lockOptionsRestored(lockShowOwned, lockIgnoreOwned,
+                Microbot.getVarbitValue(VarbitID.BANK_SIDE_SLOT_SHOWOP), Microbot.getVarbitValue(VarbitID.BANK_SIDE_SLOT_IGNOREINVLOCKS))) {
+            lockShowOwned = null;
+            lockIgnoreOwned = null;
+        }
+    }
+
+    /** Lock state reads touch bank widgets: client thread only. */
+    private static boolean isLockedNow(int slot) {
+        return Microbot.getClientThread().runOnClientThreadOptional(() -> Rs2Bank.isLockedSlot(slot)).orElse(false);
+    }
+
+    private static List<Integer> lockedSlotsNow() {
+        return Microbot.getClientThread().runOnClientThreadOptional(Rs2Bank::findLockedSlots).orElse(new ArrayList<>());
+    }
+
     private static void unlockSlots(List<Integer> slots) {
         for (int slot : slots) {
             Rs2ItemModel locked = Rs2Inventory.getItemInSlot(slot);
             // toggleItemLock(name) acts on the FIRST item of that name: only when that is this slot.
             Rs2ItemModel first = locked == null ? null : Rs2Inventory.get(locked.getName(), true);
-            if (first != null && first.getSlot() == slot && Rs2Bank.isLockedSlot(slot)) {
+            if (first != null && first.getSlot() == slot && isLockedNow(slot)) {
                 Rs2Bank.toggleItemLock(locked.getName(), true);
             }
         }
@@ -1970,6 +1992,8 @@ public class HerbiboarScript extends Script {
     private int[] restockIds;
     private boolean bankFreshOpen;
     private boolean bankOpeningNoted;
+    /** The player's bank lock options while we have them forced; null when they are the player's own again. */
+    private Integer lockShowOwned, lockIgnoreOwned;
     private int bankEpochBeforeOpen;
     private Set<Integer> restockOccupiedBefore = new HashSet<>();
     /** The last bank pass ended because the deposit left items in the bag. */
@@ -2605,7 +2629,14 @@ public class HerbiboarScript extends Script {
                 }
 
                 // Not with the bank open: that drinks from the bank's inventory view.
-                if (inDeadTime() && !Rs2Bank.isOpen() && state != HerbiboarState.RESTOCK) upkeep();
+                boolean bankOpenNow = Rs2Bank.isOpen();
+                if (!bankOpenNow) {
+                    // Any close: the next opening is verified and set to item mode afresh.
+                    bankFreshOpen = false;
+                    bankOpeningNoted = false;
+                    noteModeHandled = false;
+                }
+                if (inDeadTime() && !bankOpenNow && state != HerbiboarState.RESTOCK) upkeep();
                 // An inventory click cancels a queued object click but not a plain walk.
                 int energy = Rs2Player.getRunEnergy();
                 if (energy <= LOW_ENERGY_DRINK && inFlight == null && !Rs2Player.isAnimating() && !Rs2Bank.isOpen()
@@ -2880,6 +2911,10 @@ public class HerbiboarScript extends Script {
                         } else {
                             bankOpenFails = 0;
                             checkBankFresh();
+                            if (lockShowOwned != null) {
+                                hbLog.event("BANK", "Putting the bank lock options back from an earlier interrupted pass");
+                                restoreLockOptions();
+                            }
                             if (!noteModeHandled) {
                                 // Withdrawals come as items; leave it that way once it is confirmed, else try again next pass.
                                 if (Rs2Bank.hasWithdrawAsNote()) {
@@ -2925,13 +2960,17 @@ public class HerbiboarScript extends Script {
                                 slotsToLock.add(Rs2Inventory.get(ItemID.FAIRY_ENCHANTED_SECATEURS).getSlot());
                             }
                             // Lock the sack and secateurs so deposit-all keeps them; the lock options are the player's, put back after.
-                            int showOpBefore = Microbot.getVarbitValue(VarbitID.BANK_SIDE_SLOT_SHOWOP);
-                            int ignoreLocksBefore = Microbot.getVarbitValue(VarbitID.BANK_SIDE_SLOT_IGNOREINVLOCKS);
+                            // The player's values are owned from here until put back (an exception or stop mid-pass leaves them owned).
+                            if (lockShowOwned == null) {
+                                lockShowOwned = Microbot.getVarbitValue(VarbitID.BANK_SIDE_SLOT_SHOWOP);
+                                lockIgnoreOwned = Microbot.getVarbitValue(VarbitID.BANK_SIDE_SLOT_IGNOREINVLOCKS);
+                            }
                             // Locks are always respected by deposit-all, so the player's own locked slots stay too.
-                            setBankSideLockOptions(slotsToLock.isEmpty() ? showOpBefore : 1, 0);
+                            // "Show lock option" on too: only then do locked slots show their Unlock-slot action to be read.
+                            setBankSideLockOptions(1, 0);
 
                             // Only unlock the slots we lock: toggleAllLocks undoes the player's own locks too.
-                            List<Integer> lockedBefore = Rs2Bank.findLockedSlots();
+                            List<Integer> lockedBefore = lockedSlotsNow();
                             // Slots the deposit must leave alone: ours and the player's own locks.
                             Set<Integer> keptSlots = new HashSet<>(slotsToLock);
                             keptSlots.addAll(lockedBefore);
@@ -2939,14 +2978,14 @@ public class HerbiboarScript extends Script {
                             if (!slotsToLock.isEmpty()) {
                                 int[] slots = slotsToLock.stream().mapToInt(Integer::intValue).toArray();
                                 // lockAllBySlot is true once any slot locks; deposit-all would bank whichever did not.
-                                for (int tries = 0; tries < 2 && !slotsToLock.stream().allMatch(Rs2Bank::isLockedSlot); tries++) {
+                                for (int tries = 0; tries < 2 && !slotsToLock.stream().allMatch(HerbiboarScript::isLockedNow); tries++) {
                                     Rs2Bank.lockAllBySlot(slots);
-                                    sleepUntil(() -> slotsToLock.stream().allMatch(Rs2Bank::isLockedSlot), 2000);
+                                    sleepUntil(() -> slotsToLock.stream().allMatch(HerbiboarScript::isLockedNow), 2000);
                                 }
-                                if (!slotsToLock.stream().allMatch(Rs2Bank::isLockedSlot)) {
+                                if (!slotsToLock.stream().allMatch(HerbiboarScript::isLockedNow)) {
                                     hbLog.problem("PROBLEM", "Could not lock the herb sack or secateurs slot; not depositing this pass");
                                     unlockSlots(slotsToLock);
-                                    setBankSideLockOptions(showOpBefore, ignoreLocksBefore);
+                                    restoreLockOptions();
                                     if (outOfTries(++lockFails)) {
                                         hbLog.problem("PROBLEM", "Could not lock the herb sack or magic secateurs in the bank 3 times. "
                                                 + "Lock the slot yourself, or turn off Herb sack / Magic secateurs, then start again.");
@@ -2964,7 +3003,7 @@ public class HerbiboarScript extends Script {
                             if (Microbot.getVarbitValue(VarbitID.BANK_SIDE_SLOT_IGNOREINVLOCKS) != 0) {
                                 hbLog.event("BANK", "Bank 'ignore locks' is still on; not depositing this pass");
                                 unlockSlots(slotsToLock);
-                                setBankSideLockOptions(showOpBefore, ignoreLocksBefore);
+                                restoreLockOptions();
                                 break;
                             }
                             boolean sackFirst = config.useHerbSack() && Rs2Inventory.contains(HERB_SACKS) && habits.emptiesSackFirst(paceRng);
@@ -2983,7 +3022,7 @@ public class HerbiboarScript extends Script {
                             sleep(reactionMs());
                             boolean bagClean = HerbiboarRules.bagHoldsOnly(occupiedSlots(), keptSlots);
                             unlockSlots(slotsToLock);
-                            setBankSideLockOptions(showOpBefore, ignoreLocksBefore);
+                            restoreLockOptions();
                             if (!bagClean) {
                                 hbLog.event("BANK", "The deposit left items in the bag; depositing again before any withdrawal");
                                 depositRetry = true;
@@ -3339,9 +3378,14 @@ public class HerbiboarScript extends Script {
                     // buyItem picks the slot itself: ours is whichever slot gains the matching offer.
                     restockOccupiedBefore = new HashSet<>();
                     before.forEach(o -> restockOccupiedBefore.add(o.slot));
+                    int freeIndex = 0;
+                    while (freeIndex < usable && restockOccupiedBefore.contains(freeIndex)) freeIndex++;
                     restockTried = true;
                     restockOfferAt = System.currentTimeMillis();
-                    if (Rs2GrandExchange.buyItem(restockItem, restockPrice, restockAmount)) {
+                    // The slot is passed in: left to itself the client looks for one with an off-thread read.
+                    if (Rs2GrandExchange.processOffer(GrandExchangeRequest.builder().action(GrandExchangeAction.BUY)
+                            .slot(GrandExchangeSlots.values()[freeIndex]).itemName(restockItem).exact(true)
+                            .price(restockPrice).quantity(restockAmount).build())) {
                         restockWalkFails = 0;
                         restockCollecting = false;
                         geUnreadSince = 0;
@@ -3489,8 +3533,15 @@ public class HerbiboarScript extends Script {
         if (clerk == null) return Rs2GrandExchange.openExchange();
         // Off screen or unaimable: the client's own route to the clerk.
         if (!hoverOnce(() -> hullOf(clerk), () -> Rs2Camera.getCharacterAngle(clerk))) return Rs2GrandExchange.openExchange();
-        if (!clickUnderCursor("Exchange", clerk.getIndex(), () -> hullOf(clerk), () -> clerk.click("Exchange"),
-                clerk.getWorldLocation(), () -> Rs2Camera.getCharacterAngle(clerk))) return false;
+        MenuEntry top = plugin.getTopEntry();
+        if (top != null && "Exchange".equalsIgnoreCase(Rs2UiHelper.stripTags(top.getOption()))) {
+            if (!clickUnderCursor("Exchange", clerk.getIndex(), () -> hullOf(clerk), () -> clerk.click("Exchange"),
+                    clerk.getWorldLocation(), () -> Rs2Camera.getCharacterAngle(clerk))) return false;
+        } else {
+            // The left-click is Talk-to (swapper off): pick Exchange from the menu after a reaction pause, once.
+            sleep(reactionMs());
+            clerk.click("Exchange");
+        }
         // The PIN pad shows a moment after the click, in place of the exchange.
         sleepUntil(() -> Rs2GrandExchange.isOpen() || Rs2Bank.isBankPinWidgetVisible(), 5000);
         return Rs2Bank.handleBankPin() && sleepUntil(Rs2GrandExchange::isOpen, 5000);
@@ -3905,6 +3956,8 @@ public class HerbiboarScript extends Script {
     @Override
     public void shutdown() {
         stopping = true;
+        // Only an open bank can change them; otherwise they stay owned and go back at the next bank opening.
+        if (lockShowOwned != null && !Microbot.getClient().isClientThread() && Rs2Bank.isOpen()) restoreLockOptions();
         if (savedMushtrees != null) {
             Microbot.getConfigManager().setConfiguration(WALKER_CONFIG, MUSHTREES, savedMushtrees);
             savedMushtrees = null;
