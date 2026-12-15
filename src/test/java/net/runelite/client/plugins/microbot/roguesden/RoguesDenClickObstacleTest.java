@@ -295,6 +295,16 @@ class RoguesDenClickObstacleTest {
     }
 
     @Test
+    void closestObstacleTieOnDifferentTilesGoesForward() {
+        Obstacles.Obstacle[] folded = {
+                new Obstacles.Obstacle(2992, 5067, "Stand"),
+                new Obstacles.Obstacle(2992, 5075, "Run"),
+                new Obstacles.Obstacle(3009, 5063, "Take")
+        };
+        assertEquals(1, RoguesDenScript.closestObstacleIndex(folded, 0, new WorldPoint(3000, 5071, 1)));
+    }
+
+    @Test
     void closestObstacleSkipsPassedGrillOnDistanceTie() {
         assertEquals(2, RoguesDenScript.closestObstacleIndex(GRILL_MAZE, 0, new WorldPoint(3038, 5070, 1)));
     }
