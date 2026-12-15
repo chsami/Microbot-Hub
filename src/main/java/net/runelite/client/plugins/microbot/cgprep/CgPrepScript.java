@@ -1050,6 +1050,10 @@ public class CgPrepScript extends StateMachineScript<CgState>
 		super.onTransition(from, to, reason);
 		log.info("[Auto Gauntlet] {} -> {} ({})", from, to, reason);
 		pl("STATE", from + " -> " + to + " (" + reason + ")");
+		if (from == CgState.PREP)
+		{
+			stopPrepHelpers();
+		}
 		if (to == CgState.HANDOVER)
 		{
 			Ledger l = ledger;
@@ -2646,16 +2650,21 @@ public class CgPrepScript extends StateMachineScript<CgState>
 		if (paused)
 		{
 			// The weave and the potion chain run on their own threads: stop them too (review).
-			net.runelite.client.plugins.microbot.cgprep.actions.Weaver w = weaver;
-			if (w != null)
-			{
-				w.disarm();
-			}
-			net.runelite.client.plugins.microbot.cgprep.actions.BrewChain bc = brewChain;
-			if (bc != null)
-			{
-				bc.stop();
-			}
+			stopPrepHelpers();
+		}
+	}
+
+	private void stopPrepHelpers()
+	{
+		net.runelite.client.plugins.microbot.cgprep.actions.Weaver w = weaver;
+		if (w != null)
+		{
+			w.disarm();
+		}
+		net.runelite.client.plugins.microbot.cgprep.actions.BrewChain bc = brewChain;
+		if (bc != null)
+		{
+			bc.stop();
 		}
 	}
 

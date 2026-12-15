@@ -7,6 +7,7 @@ An automated sailing plugin that supports salvaging shipwrecks and Barracuda Tri
 ### Barracuda Trials
 - **Automatic Navigation**: Follows the selected trial route when Auto Navigate is enabled
 - **Tempor Tantrum Rum**: Collects and delivers rum while the boat passes each Barracuda boat
+- **Sail Trimming**: Trims the sails when you feel a gust of wind, while Auto Navigate is enabled
 
 ### Salvaging
 - **Automatic Shipwreck Detection**: Finds and salvages nearby shipwrecks within a 15-tile radius
@@ -40,6 +41,7 @@ An automated sailing plugin that supports salvaging shipwrecks and Barracuda Tri
 - Follow the selected trial route automatically
 - Rejoin the route ahead after the boat passes a waypoint
 - Collect and deliver Tempor Tantrum rum while the boat remains on its route
+- Trim the sails when you feel a gust of wind, without pausing the steering
 
 ### General Settings
 

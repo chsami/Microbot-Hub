@@ -2,10 +2,13 @@ package net.runelite.client.plugins.microbot.giantsfoundry;
 
 import org.junit.jupiter.api.Test;
 
+import java.util.Arrays;
+
 import static net.runelite.client.plugins.microbot.giantsfoundry.enums.Stage.GRINDSTONE;
 import static net.runelite.client.plugins.microbot.giantsfoundry.enums.Stage.POLISHING_WHEEL;
 import static net.runelite.client.plugins.microbot.giantsfoundry.enums.Stage.TRIP_HAMMER;
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class GiantsFoundryStateTest {
@@ -114,5 +117,46 @@ class GiantsFoundryStateTest {
         assertEquals(-10, GiantsFoundryState.getHeatChangeNeeded(310, LOW_RANGE, POLISHING_WHEEL, 9, TRIP_HAMMER));
         assertEquals(20, GiantsFoundryState.getHeatChangeNeeded(680, HIGH_RANGE, TRIP_HAMMER, 1, TRIP_HAMMER));
         assertEquals(-10, GiantsFoundryState.getHeatChangeNeeded(640, MED_RANGE, GRINDSTONE, 4, POLISHING_WHEEL));
+    }
+
+    @Test
+    void handsInAFinishedSword() {
+        assertTrue(GiantsFoundryState.shouldHandIn(1000, true, false));
+    }
+
+    @Test
+    void handsInARuinedSwordInsteadOfReheatingIt() {
+        assertTrue(GiantsFoundryState.shouldHandIn(180, true, true));
+    }
+
+    @Test
+    void doesNotHandInAFreshPreformOrWithoutOne() {
+        assertFalse(GiantsFoundryState.shouldHandIn(0, true, false));
+        assertFalse(GiantsFoundryState.shouldHandIn(180, true, false));
+        assertFalse(GiantsFoundryState.shouldHandIn(0, false, true));
+    }
+
+    @Test
+    void recognisesTheRuinedSwordGameMessage() {
+        assertTrue(GiantsFoundryState.isRuinedMessage(
+                "@mes_hl_red@This sword is too damaged to keep working. You should give it to Kovac and try again."));
+        assertTrue(GiantsFoundryState.isRuinedMessage(
+                "<col=ef1020>This sword is too damaged to keep working. You should give it to Kovac and try again.</col>"));
+        assertFalse(GiantsFoundryState.isRuinedMessage(
+                "Your attempt to overwork the preform causes you to miss the action altogether."));
+        assertFalse(GiantsFoundryState.isRuinedMessage(null));
+    }
+
+    @Test
+    void addItemDialogPicksTheAllOptionWhereverItIs() {
+        assertEquals(4, GiantsFoundryState.addAllOptionIndex(Arrays.asList("1", "5", "10", "All")));
+        assertEquals(2, GiantsFoundryState.addAllOptionIndex(Arrays.asList("1", "All")));
+        assertEquals(1, GiantsFoundryState.addAllOptionIndex(Arrays.asList("<col=ffffff>Add all</col>", "Add one")));
+    }
+
+    @Test
+    void addItemDialogWithFewerOptionsFallsBackToTheLastOptionInsteadOfAFixedKey() {
+        assertEquals(2, GiantsFoundryState.addAllOptionIndex(Arrays.asList("1", "3")));
+        assertEquals(3, GiantsFoundryState.addAllOptionIndex(Arrays.asList("Smallest", "1", "2")));
     }
 }

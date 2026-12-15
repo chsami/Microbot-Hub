@@ -77,6 +77,12 @@ public class EclipseMoonHandler implements BaseHandler {
         }
         int bossNpcID = NpcID.PMOON_BOSS_ECLIPSE_MOON_VIS;
         while (Rs2Widget.isWidgetVisible(bossHealthBarWidgetID) || Microbot.getRs2NpcCache().query().withId(bossNpcID).nearest() != null) {
+            if (boss.isOutOfFood()) {
+                if (boss.escapeIfOutOfFood(bossName, exitTile)) {
+                    break;
+                }
+                continue;
+            }
             if (isSpecialAttack1Sequence()) {
                 specialAttack1Sequence();
             }
@@ -124,7 +130,7 @@ public class EclipseMoonHandler implements BaseHandler {
         if (debugLogging) {Microbot.log("Sleeping until knockback animation finishes...");}
         sleepUntil(() ->
                         Rs2Player.getAnimation() != AnimationID.HUMAN_TROLL_FLYBACK_MERGE &&
-                                Rs2Player.getWorldLocation().equals(new WorldPoint(1491, 9627, 0)),
+                                new WorldPoint(1491, 9627, 0).equals(Rs2Player.getWorldLocation()),
                 5_000);
 
         int knockbackEndTick = Microbot.getClient().getTickCount();
@@ -149,7 +155,7 @@ public class EclipseMoonHandler implements BaseHandler {
             if (!isSpecialAttack1Sequence()) {
                 return;
             }
-            sleepUntil(() -> Rs2Player.getWorldLocation().equals(p), boss::eatIfNeeded, 8_000, LAP_POLL_MS);
+            sleepUntil(() -> p.equals(Rs2Player.getWorldLocation()), boss::eatIfNeeded, 8_000, LAP_POLL_MS);
         }
         if (debugLogging) {Microbot.log("Shield lap has been completed");}
 
@@ -176,7 +182,7 @@ public class EclipseMoonHandler implements BaseHandler {
         WorldPoint playerTile = Rs2Player.getWorldLocation();
 
         // 1. Captures the conditions required for the start of the special attack sequence.
-        if (playerTile.equals(center) && Rs2Player.getAnimation() == AnimationID.HUMAN_TROLL_FLYBACK_MERGE) {
+        if (center.equals(playerTile) && Rs2Player.getAnimation() == AnimationID.HUMAN_TROLL_FLYBACK_MERGE) {
             if (debugLogging) {Microbot.log("Player located on center tile and knock back animation – entering Special Attack 2");}
             sleepUntil(() -> Rs2Player.getAnimation() != AnimationID.HUMAN_TROLL_FLYBACK_MERGE);
             if (debugLogging) {Microbot.log("Knockback animation stopped. Clones are about to spawn");}
@@ -202,7 +208,7 @@ public class EclipseMoonHandler implements BaseHandler {
         WorldPoint center = cloneAttackTile;
         WorldPoint playerTile = Rs2Player.getWorldLocation();
         Rs2NpcModel bossNPC = Microbot.getRs2NpcCache().query().withId(NpcID.PMOON_BOSS_ECLIPSE_MOON_VIS).nearest();
-        return playerTile.equals(center) && bossNPC != null && Microbot.getRs2NpcCache().query().withId(sigilNpcID).nearest() == null && !bossNPC.getLocalLocation().equals(Rs2LocalPoint.fromWorldInstance(center));
+        return center.equals(playerTile) && bossNPC != null && Microbot.getRs2NpcCache().query().withId(sigilNpcID).nearest() == null && !bossNPC.getLocalLocation().equals(Rs2LocalPoint.fromWorldInstance(center));
     }
 
     public void specialAttack2Sequence() {

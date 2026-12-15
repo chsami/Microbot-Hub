@@ -26,8 +26,10 @@ import net.runelite.client.plugins.microbot.util.npc.Rs2Npc;
 import net.runelite.client.plugins.microbot.util.npc.Rs2NpcModel;
 import net.runelite.client.plugins.microbot.util.player.Rs2Player;
 import net.runelite.client.plugins.microbot.util.walker.Rs2Walker;
+import org.slf4j.event.Level;
 
 import javax.inject.Inject;
+import javax.swing.SwingUtilities;
 import java.util.*;
 import java.util.concurrent.TimeUnit;
 import java.util.function.BooleanSupplier;
@@ -406,6 +408,11 @@ public class FarmTreeRunScript extends Script {
                     return;
                 }
                 Microbot.logStackTrace(this.getClass().getSimpleName(), ex);
+            } catch (Error error) {
+                String message = internalErrorStopReason(error);
+                Microbot.log(message, Level.ERROR);
+                SwingUtilities.invokeLater(() -> Microbot.showMessage(message));
+                shutdown();
             }
         }, 0, 600, TimeUnit.MILLISECONDS);
         return true;
@@ -1033,7 +1040,9 @@ public class FarmTreeRunScript extends Script {
             if (!hasCompost && !config.compostType().isReusable()) {
                 hasCompost = withdrawCompostFromLeprechaun(config.compostType());
                 if (!hasCompost) {
-                    Microbot.showMessage("Tool Leprechaun has no " + config.compostType() + ". Store compost with the leprechaun before starting.");
+                    String message = leprechaunCompostStopReason(config.compostType());
+                    Microbot.log(message);
+                    SwingUtilities.invokeLater(() -> Microbot.showMessage(message));
                     shutdown();
                     return false;
                 }
@@ -1141,6 +1150,16 @@ public class FarmTreeRunScript extends Script {
 
     private boolean withdrawCompostFromLeprechaun(CompostType compostType) {
         return Rs2Leprechaun.withdrawCompost(compostType.getItemId());
+    }
+
+    static String leprechaunCompostStopReason(CompostType compostType) {
+        return "Could not take " + compostType + " from the Tool Leprechaun. "
+                + "Store " + compostType + " with the leprechaun, bring it in your inventory, or set 'Compost type' to None, then start again. Shut down.";
+    }
+
+    static String internalErrorStopReason(Throwable error) {
+        return "Farm Tree Run stopped because of an internal error. Update the plugin from the Plugin Hub and start again. "
+                + "If it happens again, report it with this detail: " + error;
     }
 
     private boolean useCompostOnPatch(FarmTreeRunConfig config, Patch patch) {

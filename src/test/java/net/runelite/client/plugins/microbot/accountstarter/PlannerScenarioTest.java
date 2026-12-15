@@ -29,6 +29,7 @@ import org.junit.jupiter.api.TestFactory;
 
 import java.util.ArrayList;
 import java.util.EnumMap;
+import java.util.Collections;
 import java.util.EnumSet;
 import java.util.HashMap;
 import java.util.List;
@@ -95,7 +96,7 @@ class PlannerScenarioTest {
 
         AccountSnapshot snapshot() {
             Progress p = new Progress(new EnumMap<>(tasks), new EnumMap<>(paths), EnumSet.copyOf(vouchers.isEmpty()
-                    ? EnumSet.noneOf(VoucherReward.class) : vouchers), true, false, false);
+                    ? EnumSet.noneOf(VoucherReward.class) : vouchers), true, Collections.emptySet(), false);
             return AccountSnapshot.builder().loggedIn(true).bankKnown(true).starterKitClaimed(true).coins(coins)
                     .levels(new EnumMap<>(levels)).xp(new EnumMap<>(xp)).bank(new HashMap<>(bank))
                     .inventory(owned(ApTask.LAMP_ID) > 0 ? Map.of(ApTask.LAMP_ID, 1) : Map.of()).progress(p)

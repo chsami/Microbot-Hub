@@ -127,6 +127,18 @@ class TemporossClickThreadTest
         verify(gone, never()).click(any(String.class));
     }
 
+    @Test
+    void crateClickBlockedByTheInterfaceIsReportedAsNotClicked() throws Exception
+    {
+        Rs2NpcModel crate = mock(Rs2NpcModel.class);
+        when(crate.getNpc()).thenReturn(mock(NPC.class));
+        when(crate.click("Fill")).thenReturn(false);
+        stubNpcLookup(crate);
+
+        assertFalse(invokeClickNpc(new TemporossNpcSnapshot(10576, 3, null, TETHER_LOCATION, "Ammunition crate"), "Fill"));
+        verify(crate).click("Fill");
+    }
+
     private void stubObjectLookup(Rs2TileObjectModel result) throws Exception
     {
         Rs2TileObjectQueryable query = mock(Rs2TileObjectQueryable.class);

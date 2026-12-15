@@ -5,6 +5,13 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ---
 
+## [2.2.66]
+
+### Fixed
+- **Barracuda Trials never trims sails**: When you feel a gust of wind during a trial, the script now trims the sails again, so you store a wind mote instead of letting the wind die down. It keeps trying until the sails are trimmed or the gust ends, and steering keeps running while it trims. This only happens while Auto Navigate is enabled; with Auto Navigate off you trim the sails yourself.
+
+---
+
 ## [2.2.65]
 
 ### Fixed

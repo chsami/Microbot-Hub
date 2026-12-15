@@ -9,9 +9,11 @@ import net.runelite.client.plugins.microbot.giantsfoundry.enums.SmithableBars;
 import net.runelite.client.plugins.microbot.giantsfoundry.enums.Stage;
 import net.runelite.client.plugins.microbot.api.tileobject.models.Rs2TileObjectModel;
 import net.runelite.client.plugins.microbot.util.widget.Rs2Widget;
+import net.runelite.client.util.Text;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.regex.Pattern;
 
 import static net.runelite.client.plugins.microbot.giantsfoundry.enums.Stage.*;
 
@@ -19,6 +21,7 @@ public class GiantsFoundryState {
     // heat and progress are from 0-1000
     private static final int VARBIT_HEAT = 13948;
     private static final int VARBIT_PROGRESS = 13949;
+    private static final int VARBIT_QUALITY = 13939;
 
     public static final int VARBIT_ORE_COUNT = 13934;
     static final int VARBIT_BRONZE_COUNT = 13931;    public static final int VARBIT_FORTE_SELECTED = 13910;
@@ -44,6 +47,9 @@ public class GiantsFoundryState {
     private static final int SPRITE_ID_GRINDSTONE = 4443;
     private static final int SPRITE_ID_POLISHING_WHEEL = 4444;
 
+    private static final Pattern ADD_ALL_OPTION = Pattern.compile("\\ball\\b", Pattern.CASE_INSENSITIVE);
+    private static final String RUINED_MESSAGE = "too damaged to keep working";
+
     @Setter
     @Getter
     private boolean enabled;
@@ -64,6 +70,18 @@ public class GiantsFoundryState {
         return Microbot.getVarbitValue(VARBIT_PROGRESS);
     }
 
+    public static int getQualityAmount() {
+        return Microbot.getVarbitValue(VARBIT_QUALITY);
+    }
+
+    static boolean shouldHandIn(int progress, boolean holdingPreform, boolean ruined) {
+        return progress == 1000 || (holdingPreform && ruined);
+    }
+
+    static boolean isRuinedMessage(String message) {
+        return message != null && Text.removeTags(message).toLowerCase().contains(RUINED_MESSAGE);
+    }
+
     public static int getCrucibleCount(SmithableBars bar) {
         return Microbot.getVarbitValue(VARBIT_BRONZE_COUNT + bar.ordinal());
     }
@@ -74,6 +92,14 @@ public class GiantsFoundryState {
 
     static int secondBarsNeeded(boolean sameMetal, int firstAmount, int secondAmount, int secondInCrucible) {
         return barsStillNeeded(secondAmount, sameMetal ? secondInCrucible - firstAmount : secondInCrucible);
+    }
+
+    static int addAllOptionIndex(List<String> options) {
+        for (int i = 0; i < options.size(); i++) {
+            String text = options.get(i);
+            if (text != null && ADD_ALL_OPTION.matcher(Text.removeTags(text)).find()) return i + 1;
+        }
+        return options.size();
     }
 
     public static double getHeatRangeRatio() {

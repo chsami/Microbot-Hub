@@ -63,6 +63,24 @@ public final class CombatStyle {
         return activeSafe(a, protectedSkills) ? null : "the combat style did not change to " + a;
     }
 
+    /** Null when a stab style (Stab, Lunge or Block) that trains no protected skill is selected. */
+    public static String ensureStab(Set<Skill> protectedSkills) {
+        Rs2Tab.switchTo(InterfaceTab.COMBAT);
+        if (!Global.sleepUntil(() -> Rs2Tab.getCurrentTab() == InterfaceTab.COMBAT, 2000)) return "the combat tab did not open";
+        // the labels fill in a moment after the tab opens
+        Global.sleepUntil(() -> java.util.Arrays.stream(labels()).anyMatch(l -> !l.trim().isEmpty()), 1200);
+        String[] types = xpTypes();
+        String[] labels = labels();
+        int i = StyleResolver.indexForStab(labels, types, protectedSkills);
+        if (i < 0) return "the wielded weapon has no stab style this build allows";
+        if (Microbot.getVarbitPlayerValue(VarPlayerID.COM_MODE) != i) {
+            log.info("Account Starter: combat style {} ({})", labels[i], types[i]);
+            Rs2Widget.clickWidget(BUTTONS[i]);
+            Global.sleepUntil(() -> Microbot.getVarbitPlayerValue(VarPlayerID.COM_MODE) == i, 2400);
+        }
+        return Microbot.getVarbitPlayerValue(VarPlayerID.COM_MODE) == i ? null : "the stab style did not get selected";
+    }
+
     private static boolean rapidOn() {
         return Microbot.getVarbitPlayerValue(VarPlayerID.COM_MODE) == RAPID_BUTTON;
     }

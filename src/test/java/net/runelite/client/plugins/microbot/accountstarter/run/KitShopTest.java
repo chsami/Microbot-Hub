@@ -20,6 +20,14 @@ class KitShopTest {
     }
 
     @Test
+    void shortSalesLeaveTheRestToBuy() {
+        // asked 50, the shop only had 20: 30 are still to buy, not 0
+        assertEquals(30, Kit.shopLeft(50, 20));
+        assertEquals(0, Kit.shopLeft(50, 50));
+        assertEquals(0, Kit.shopLeft(50, 60));
+    }
+
+    @Test
     void neverBuysMoreThanIsLeftToBuy() {
         assertEquals(1, Kit.shopClick(4));
         assertEquals(5, Kit.shopClick(9));

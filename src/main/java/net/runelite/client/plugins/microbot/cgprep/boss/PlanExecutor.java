@@ -46,10 +46,15 @@ public final class PlanExecutor
 		{
 			add(out, tick, p.protect == null ? new Click(Click.Type.PROTECT_OFF, null, 0, 0) : new Click(Click.Type.PROTECT, p.protect, 0, 0));
 		}
+		boolean escape = p.moving() && p.urgent;
+		if (p.eat && p.eatFirst && !escape)
+		{
+			add(out, tick, new Click(Click.Type.EAT, null, 0, 0));
+		}
 		// Weapon: before moving/attacking when the boss's overhead blocks the one in hand (every
 		// swing with it is wasted, and swapping doesn't stop the attack), unless the move is an
 		// escape (urgent); otherwise after.
-		boolean blocked = p.weapon != null && p.weapon != o.weapon && o.bossProtects == o.weapon && !(p.moving() && p.urgent);
+		boolean blocked = p.weapon != null && p.weapon != o.weapon && o.bossProtects == o.weapon && !escape;
 		if (blocked)
 		{
 			add(out, tick, new Click(Click.Type.WIELD, p.weapon, 0, 0));
@@ -66,13 +71,17 @@ public final class PlanExecutor
 		{
 			add(out, tick, new Click(Click.Type.ATTACK, null, 0, 0));
 		}
+		if (p.eat && p.eatFirst && escape)
+		{
+			add(out, tick, new Click(Click.Type.EAT, null, 0, 0));
+		}
 		// 3. weapon
 		if (!blocked && p.weapon != null && p.weapon != o.weapon)
 		{
 			add(out, tick, new Click(Click.Type.WIELD, p.weapon, 0, 0));
 		}
 		// 4./5. food, potion
-		if (p.eat)
+		if (p.eat && !p.eatFirst)
 		{
 			add(out, tick, new Click(Click.Type.EAT, null, 0, 0));
 		}

@@ -7,11 +7,12 @@ import java.util.Comparator;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.OptionalInt;
 import java.util.Set;
 import java.util.stream.Collectors;
 import net.runelite.api.Skill;
-import net.runelite.client.plugins.microbot.accountstarter.model.ApPath;
 import net.runelite.client.plugins.microbot.accountstarter.model.ApTask;
+import net.runelite.client.plugins.microbot.util.magic.Rs2CombatSpells;
 
 public final class Needs {
     // anchovies (319) left out: they heal 1
@@ -43,8 +44,14 @@ public final class Needs {
                 break;
             case RANGED: {
                 Set<Integer> bows = new HashSet<>(set(GearPlan.ids(GearPlan.SHORTBOWS, lv.getOrDefault(Skill.RANGED, 1))));
-                bows.add(GearPlan.TRAINING_BOW);
+                boolean equip = task.kind() == ApTask.Kind.EQUIP;
+                // the training bow only fires training arrows
+                if (!equip) bows.add(GearPlan.TRAINING_BOW);
                 out.add(new Need("a shortbow", bows, 1, harlan(snap), 841, "shortbow"));
+                if (equip) {
+                    out.add(new Need("iron arrows", Set.of(GearPlan.IRON_ARROWS), 1, null, 0, "iron arrows"));
+                    break;
+                }
                 if (GearPlan.usesTrainingBow(snap)) {
                     // untradeable and not handed out: a few left still fight
                     out.add(new Need("training arrows", Set.of(GearPlan.TRAINING_ARROWS), 10, null, 0,
@@ -57,12 +64,16 @@ public final class Needs {
                 break;
             }
             case MAGIC:
+                if (task.kind() == ApTask.Kind.AUTOCAST) {
+                    waterStrikeRunes(snap, out);
+                    break;
+                }
                 runes(snap, lv.getOrDefault(Skill.MAGIC, 1), task.target(), out);
                 break;
             default:
                 break;
         }
-        if (task.path() == ApPath.COMBAT) {
+        if (task.fights()) {
             int small = smallStock(snap.getFoodStock());
             // every combat spot hits 1 at most, so no target starts with food
             int min = snap.isWantsFood() ? small : 0;
@@ -87,13 +98,29 @@ public final class Needs {
     private static void runes(AccountSnapshot snap, int magic, int target, List<Need> out) {
         int xp = GearPlan.xpNeeded(snap, target);
         GearPlan.Magic m = GearPlan.magic(magic, GearPlan.ownedMap(snap), xp);
-        int casts = GearPlan.casts(m.getSpell(), magic, xp);
+        int casts = GearPlan.casts(m.getSpell(), xp); // worst case: every cast splashes, so one trip never runs short
         int worn = m.getStaff();
         GearPlan.cost(m.getSpell()).forEach((rune, per) -> {
             int staff = GearPlan.staffFor(rune);
             if (staff != 0 && staff == worn) return;
             int start = Math.min(per * casts, Math.max(per * GearPlan.MIN_CASTS, snap.owned(rune)));
             out.add(new Need("runes", Set.of(rune), per * casts, runeSource(snap, rune), rune, runeName(rune), start, per));
+        });
+    }
+
+    private static void waterStrikeRunes(AccountSnapshot snap, List<Need> out) {
+        // the staff Kit will wear: only its rune is covered, a second staff owned does not help
+        OptionalInt worn = GearPlan.bestStaff(snap);
+        if (!worn.isPresent()) {
+            // autocast needs any staff wielded; Harlan's pack includes one
+            out.add(new Need("a staff", Set.of(GearPlan.STAFF, GearPlan.STAFF_AIR, GearPlan.STAFF_WATER, GearPlan.STAFF_EARTH,
+                    GearPlan.STAFF_FIRE), 1, harlan(snap), GearPlan.STAFF, "staff"));
+        }
+        GearPlan.cost(Rs2CombatSpells.WATER_STRIKE).forEach((rune, per) -> {
+            int staff = GearPlan.staffFor(rune);
+            if (staff != 0 && worn.isPresent() && worn.getAsInt() == staff) return;
+            int qty = per * GearPlan.MIN_CASTS;
+            out.add(new Need("runes", Set.of(rune), qty, runeSource(snap, rune), rune, runeName(rune), qty, per));
         });
     }
 

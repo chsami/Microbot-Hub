@@ -28,6 +28,43 @@ class AutoHunterPlannerTest {
     }
 
     @Test
+    void layoutWaitStatusStaysFixedForTheWholeSpawnWait() {
+        String watching = AutoHunterPlanner.layoutWaitReason(true, false, false, 40);
+        assertEquals("watching for chinchompa respawns for up to 40s after arriving, "
+                + "then building around the tile where you started", watching);
+        assertEquals("best spawn tile is blocked; building around the tile where you started soon",
+                AutoHunterPlanner.layoutWaitReason(true, true, false, 40));
+        assertEquals("waiting for a clear reachable layout", AutoHunterPlanner.layoutWaitReason(true, true, true, 40));
+        assertEquals("waiting for a clear reachable layout", AutoHunterPlanner.layoutWaitReason(true, false, true, 40));
+        assertEquals("waiting for a clear reachable layout", AutoHunterPlanner.layoutWaitReason(false, false, false, 40));
+    }
+
+    @Test
+    void spawnRingFallsBackToStartTileOnceTheSpawnWaitExpires() {
+        WorldPoint start = new WorldPoint(1316, 3170, 0);
+        WorldPoint spawn = new WorldPoint(1320, 3176, 0);
+        List<WorldPoint> plain = AutoHunterPlanner.layoutCandidateCenters(false, spawn, start, false);
+        assertEquals(start, plain.get(0));
+        assertEquals(25, plain.size());
+        assertEquals(List.of(spawn), AutoHunterPlanner.layoutCandidateCenters(true, spawn, start, false));
+        assertTrue(AutoHunterPlanner.layoutCandidateCenters(true, null, start, false).isEmpty());
+        List<WorldPoint> fallback = AutoHunterPlanner.layoutCandidateCenters(true, null, start, true);
+        assertEquals(start, fallback.get(0));
+        assertEquals(25, fallback.size());
+    }
+
+    @Test
+    void blockedSpawnLayoutFallsBackToStartTileGridAfterTheWait() {
+        WorldPoint start = new WorldPoint(1316, 3170, 0);
+        WorldPoint spawn = new WorldPoint(1320, 3176, 0);
+        List<WorldPoint> centers = AutoHunterPlanner.layoutCandidateCenters(true, spawn, start, true);
+        assertEquals(spawn, centers.get(0));
+        assertEquals(start, centers.get(1));
+        assertEquals(26, centers.size());
+        assertEquals(centers.size(), centers.stream().distinct().count());
+    }
+
+    @Test
     void derivesNormalBoxTrapLimit() {
         assertEquals(1, AutoHunterPlanner.normalBoxTrapLimit(19));
         assertEquals(2, AutoHunterPlanner.normalBoxTrapLimit(20));

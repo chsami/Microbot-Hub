@@ -14,6 +14,7 @@ public final class FightPlan
 	/** Weapon to hold: RANGED = bow, MAGIC = staff. */
 	public Style weapon;
 	public boolean eat;
+	public boolean eatFirst;
 	public boolean drink;
 	/** Tile to step to (arena-relative), or -1 to stand and attack. */
 	public int moveX = -1;
@@ -52,7 +53,7 @@ public final class FightPlan
 		{
 			b.append(attack ? " attack" : " stay");
 		}
-		b.append(eat ? " eat" : "").append(drink ? " drink" : "");
+		b.append(eat ? (eatFirst ? " eat!" : " eat") : "").append(drink ? " drink" : "");
 		b.append(String.format(" cost=%.1f", cost));
 		if (!why.isEmpty())
 		{

@@ -2,6 +2,7 @@ package net.runelite.client.plugins.microbot.giantsfoundry;
 
 import com.google.inject.Provides;
 import lombok.extern.slf4j.Slf4j;
+import net.runelite.api.events.ChatMessage;
 import net.runelite.api.events.VarbitChanged;
 import net.runelite.client.config.ConfigManager;
 import net.runelite.client.eventbus.Subscribe;
@@ -19,7 +20,7 @@ import java.awt.*;
         description = "Microbot giants foundry plugin",
         tags = {"minigame", "microbot", "smithing"},
         version = GiantsFoundryPlugin.version,
-        minClientVersion = "2.6.43",
+        minClientVersion = "2.6.48",
         cardUrl = "",
         iconUrl = "",
         enabledByDefault = PluginConstants.DEFAULT_ENABLED,
@@ -28,7 +29,7 @@ import java.awt.*;
 @Slf4j
 public class GiantsFoundryPlugin extends Plugin {
 
-    public static final String version = "1.0.10";
+    public static final String version = "1.0.12";
 
     @Inject
     private GiantsFoundryConfig config;
@@ -73,6 +74,15 @@ public class GiantsFoundryPlugin extends Plugin {
                 GiantsFoundryState.heatingCoolingState.onTick();
             }
             previousHeat = event.getValue();
+        }
+    }
+
+    @Subscribe
+    public void onChatMessage(ChatMessage event)
+    {
+        if (GiantsFoundryState.isRuinedMessage(event.getMessage()))
+        {
+            giantsFoundryScript.markRuined();
         }
     }
 

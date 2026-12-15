@@ -317,7 +317,7 @@ public interface AIOFighterConfig extends Config {
     @ConfigItem(
             keyName = "Loot untradables",
             name = "Loot untradables",
-            description = "Enable/disable loot untradables",
+            description = "Loot items the game marks untradeable. Ensouled heads are tradeable, so they are not included; to keep collecting them, add them to List of Items or loot by GE price",
             position = 50,
             section = lootSection
     )
@@ -862,6 +862,17 @@ public interface AIOFighterConfig extends Config {
     )
     default InventorySetup caveMiscellaneousInventorySetup() {
         return null;
+    }
+
+    @ConfigItem(
+            keyName = "reequipSlayerBracelet",
+            name = "Re-equip slayer bracelets",
+            description = "When your bracelet of slaughter or expeditious bracelet crumbles, put on a spare from the inventory. Only fills an empty glove slot. Works with or without Slayer mode.",
+            position = 7,
+            section = slayerSection
+    )
+    default boolean reequipSlayerBracelet() {
+        return true;
     }
 
     // hidden config item for current slayer inventory setup

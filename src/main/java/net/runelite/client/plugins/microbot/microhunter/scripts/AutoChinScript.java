@@ -82,6 +82,7 @@ public class AutoChinScript extends Script {
     private static final long REBUILD_TIMEOUT_MS = 9_000;
     private static final long SCENE_BASELINE_MS = 10_000;
     private static final long SPAWN_EXPIRY_MS = 600_000;
+    private static final long SPAWN_CENTER_WAIT_MS = 30_000;
     private static final long MOUSE_WANDER_MIN_INTERVAL_MS = 45_000;
     private static final long MOUSE_WANDER_MAX_INTERVAL_MS = 120_001;
     private static final long LOGIN_SCENE_SETTLE_MS = 1_800;
@@ -729,7 +730,9 @@ public class AutoChinScript extends Script {
             return;
         }
         if (!ensureLayout(config)) {
-            transition(State.BUILDING_LAYOUT, setupProgress() + ": waiting for a clear reachable layout");
+            transition(State.BUILDING_LAYOUT, setupProgress() + ": " + AutoHunterPlanner.layoutWaitReason(
+                    config.useSpawnRing(), bestSpawnTile != null, spawnCenterWaitRemainingMs() == 0,
+                    (SCENE_BASELINE_MS + SPAWN_CENTER_WAIT_MS) / 1_000));
             return;
         }
         WorldPoint player = Rs2Player.getWorldLocation();
@@ -755,17 +758,9 @@ public class AutoChinScript extends Script {
     private boolean ensureLayout(AutoHunterConfig config) {
         if (layoutCenter != null && layoutSlots.size() == trapLimit) return true;
 
-        WorldPoint preferredCenter = config.useSpawnRing() ? bestSpawnTile : startTile;
-        if (preferredCenter == null) return false;
-
-        List<WorldPoint> candidateCenters = new ArrayList<>();
-        candidateCenters.add(preferredCenter);
-        if (!config.useSpawnRing()) {
-            AutoHunterPlanner.placementGrid(preferredCenter, 2).stream()
-                    .filter(center -> !center.equals(preferredCenter))
-                    .sorted(Comparator.comparingInt(preferredCenter::distanceTo))
-                    .forEach(candidateCenters::add);
-        }
+        WorldPoint spawnTile = bestSpawnTile;
+        List<WorldPoint> candidateCenters = AutoHunterPlanner.layoutCandidateCenters(config.useSpawnRing(),
+                spawnTile, startTile, spawnCenterWaitRemainingMs() == 0);
 
         for (WorldPoint center : candidateCenters) {
             List<WorldPoint> candidateSlots = AutoHunterPlanner.fiveDotLayout(center, trapLimit);
@@ -776,11 +771,20 @@ public class AutoChinScript extends Script {
                 layoutSlots.clear();
                 layoutSlots.addAll(candidateSlots);
                 bestRingTile = candidateSlots.get(0);
+                if (config.useSpawnRing() && !center.equals(spawnTile)) {
+                    Microbot.log(spawnTile == null
+                            ? "AutoHunter layout: no chinchompa respawn seen in time; building around the tile where you started"
+                            : "AutoHunter layout: best spawn tile is blocked; building around the tile where you started");
+                }
                 Microbot.log("AutoHunter layout: center=" + layoutCenter + " slots=" + layoutSlots);
                 return true;
             }
         }
         return false;
+    }
+
+    private long spawnCenterWaitRemainingMs() {
+        return Math.max(0, baselineUntil + SPAWN_CENTER_WAIT_MS - System.currentTimeMillis());
     }
 
     private String setupProgress() {

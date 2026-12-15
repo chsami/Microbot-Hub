@@ -25,7 +25,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class NeedResolverTest {
     private static Progress progress(Map<ApTask, TaskState> tasks) {
-        return new Progress(tasks, Collections.emptyMap(), Collections.emptySet(), true, false, false);
+        return new Progress(tasks, Collections.emptyMap(), Collections.emptySet(), true, Collections.emptySet(), false);
     }
 
     private static AccountSnapshot.AccountSnapshotBuilder snap() {
@@ -199,17 +199,17 @@ class NeedResolverTest {
 
     @Test
     void runesBoughtWhenCoinsCoverTheRestOfTheTask() {
-        AccountSnapshot s = snap().levels(Map.of(Skill.MAGIC, 1)).coins(375).build();
+        AccountSnapshot s = snap().levels(Map.of(Skill.MAGIC, 1)).coins(500).build();
         Resolution r = NeedResolver.resolve(air(s), s, true, 1000, id -> 5, 1.25);
         assertEquals(Kind.BUY, r.getKind());
-        assertEquals(375, r.getCoinsNeeded());
-        assertEquals(75, r.getBuyQuantity());
-        Resolution capped = NeedResolver.resolve(air(s), s, true, 374, id -> 5, 1.25);
+        assertEquals(500, r.getCoinsNeeded());
+        assertEquals(100, r.getBuyQuantity());
+        Resolution capped = NeedResolver.resolve(air(s), s, true, 499, id -> 5, 1.25);
         assertEquals(Kind.BUY, capped.getKind());
         assertEquals("runes: buy a start of air runes", capped.getReason());
         assertEquals(25, capped.getBuyQuantity());
         Resolution broke = NeedResolver.resolve(air(s), s, true, 64, id -> 5, 1.25);
-        assertEquals("need 375 coins for runes", broke.getReason());
+        assertEquals("need 500 coins for runes", broke.getReason());
     }
 
     @Test

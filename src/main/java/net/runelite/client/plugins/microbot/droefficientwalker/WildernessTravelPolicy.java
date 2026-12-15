@@ -165,7 +165,14 @@ public final class WildernessTravelPolicy
     static net.runelite.client.plugins.microbot.droefficientwalker.support.Rs2RouteResult plan(
         net.runelite.client.plugins.microbot.util.walker.Rs2RouteRequest request, boolean explicitlyAllowed)
     {
-        var result = net.runelite.client.plugins.microbot.droefficientwalker.support.Rs2PathApi.plan(request);
+        return plan(request, explicitlyAllowed, null);
+    }
+
+    static net.runelite.client.plugins.microbot.droefficientwalker.support.Rs2RouteResult plan(
+        net.runelite.client.plugins.microbot.util.walker.Rs2RouteRequest request, boolean explicitlyAllowed,
+        java.util.function.Predicate<net.runelite.client.plugins.microbot.shortestpath.Transport> excludedTransport)
+    {
+        var result = net.runelite.client.plugins.microbot.droefficientwalker.support.Rs2PathApi.plan(request, excludedTransport);
         boolean explicit = explicitlyAllowed && explicitDestination(request.getTargets());
         return result != null && !routeAllowed(result.getPath(), explicit) ? null : result;
     }

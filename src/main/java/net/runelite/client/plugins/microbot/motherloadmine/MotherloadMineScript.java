@@ -1082,11 +1082,12 @@ public class MotherloadMineScript extends Script
 			sleep(50, 100);
 		}
 
+		pickedUpHammer = Rs2Inventory.hasItem("hammer");
 		return pickedUpHammer;
 	}
 
 	private void dropHammerIfNeeded() {
-		if (pickedUpHammer || (!Rs2Equipment.isWearing("hammer") && Rs2Inventory.hasItem("hammer"))) {
+		if (pickedUpHammer) {
 			Rs2Inventory.drop("hammer");
 			sleepUntil(() -> !Rs2Inventory.hasItem("hammer"));
 			pickedUpHammer = false;
