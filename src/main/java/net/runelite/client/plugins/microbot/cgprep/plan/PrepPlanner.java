@@ -638,6 +638,10 @@ public final class PrepPlanner
 				in.gather = in.gather.withCap(Resource.RAW_FISH, 0);
 			}
 		}
+		if (armourMaterialsShort(n) && in.secondsLeft >= 0 && slackSeconds(in) <= SCARCE_START_SLACK)
+		{
+			in.gather = in.gather.armourBalanced(l, r -> maze.liveNodeList(r).size() * ExplorePlanner.yieldPerNode(r));
+		}
 
 		// What's still required (user, 0.3.34): gear always; fish past the minimum and the last herb
 		// are loose. 0.3.33 teleported home at 1:58 "for fish" with 13 of the 12 needed, and walked
@@ -1411,7 +1415,7 @@ public final class PrepPlanner
 	{
 		GauntletMaze m = in.maze;
 		Ledger l = in.ledger;
-		Needs n = in.needs;
+		Needs n = in.gather != null ? in.gather : in.needs;
 		if (m.roomX() < 0 || in.secondsLeft < 0)
 		{
 			return null;

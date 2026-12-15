@@ -32,7 +32,7 @@ import java.awt.*;
 @Slf4j
 public class VorkathPlugin extends Plugin {
 
-    public static final String version = "1.3.18";
+    public static final String version = "1.3.19";
 
     @Inject
     Client client;

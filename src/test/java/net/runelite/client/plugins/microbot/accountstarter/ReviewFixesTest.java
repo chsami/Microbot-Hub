@@ -47,7 +47,7 @@ class ReviewFixesTest {
 
     @Test
     void aChangedProtectedSetNeedsAFreshBaseline() {
-        Watchdogs w = new Watchdogs(null, () -> { }, reason -> { });
+        Watchdogs w = new Watchdogs(null, () -> { });
         Set<Skill> mining = Set.of(Skill.MINING);
         assertFalse(w.armedFor(mining));
         w.arm(snap().build(), mining);

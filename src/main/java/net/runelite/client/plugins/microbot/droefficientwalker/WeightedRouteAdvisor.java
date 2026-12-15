@@ -11,12 +11,16 @@ import net.runelite.client.plugins.microbot.util.walker.Rs2RouteRequest;
 import net.runelite.api.coords.WorldPoint;
 import net.runelite.client.plugins.microbot.Microbot;
 import net.runelite.client.plugins.microbot.droefficientwalker.support.*;
+import net.runelite.client.plugins.microbot.shortestpath.Transport;
 import net.runelite.client.plugins.microbot.util.bank.enums.BankLocation;
 
 import java.util.*;
 import java.util.concurrent.CancellationException;
+import java.util.function.BiFunction;
 import java.util.function.Function;
 import java.util.function.LongSupplier;
+import java.util.function.Predicate;
+import java.util.function.Supplier;
 
 /**
  * Read-only route-cost advisor for the Efficient Walker engine.
@@ -45,9 +49,10 @@ final class WeightedRouteAdvisor
     private static final int INF = Integer.MAX_VALUE / 4;
 
     private final CatalogTeleportSupport catalogTeleportSupport;
-    private final Function<Rs2RouteRequest, Rs2RouteResult> planner;
+    private final BiFunction<Rs2RouteRequest, Predicate<Transport>, Rs2RouteResult> planner;
     private final Function<WorldPoint, WorldPoint> bankResolver;
     private java.util.function.Consumer<String> diagnostic = message -> { };
+    private Supplier<Map<WorldPoint, Set<Transport>>> transportGraph = Collections::emptyMap;
 
     WeightedRouteAdvisor withDiagnostics(java.util.function.Consumer<String> diagnostic)
     {
@@ -55,10 +60,18 @@ final class WeightedRouteAdvisor
         return this;
     }
 
+    WeightedRouteAdvisor withTransportGraph(Supplier<Map<WorldPoint, Set<Transport>>> transportGraph)
+    {
+        this.transportGraph = transportGraph == null ? Collections::emptyMap : transportGraph;
+        return this;
+    }
+
 
     WeightedRouteAdvisor(CatalogTeleportSupport catalogTeleportSupport)
     {
-        this(catalogTeleportSupport, Rs2PathApi::plan);
+        this(catalogTeleportSupport,
+            (BiFunction<Rs2RouteRequest, Predicate<Transport>, Rs2RouteResult>) Rs2PathApi::plan,
+            null);
     }
 
     WeightedRouteAdvisor(CatalogTeleportSupport catalogTeleportSupport,
@@ -69,6 +82,15 @@ final class WeightedRouteAdvisor
 
     WeightedRouteAdvisor(CatalogTeleportSupport catalogTeleportSupport,
                          Function<Rs2RouteRequest, Rs2RouteResult> planner,
+                         Function<WorldPoint, WorldPoint> bankResolver)
+    {
+        this(catalogTeleportSupport,
+            planner == null ? Rs2PathApi::plan : (request, excluded) -> planner.apply(request),
+            bankResolver);
+    }
+
+    WeightedRouteAdvisor(CatalogTeleportSupport catalogTeleportSupport,
+                         BiFunction<Rs2RouteRequest, Predicate<Transport>, Rs2RouteResult> planner,
                          Function<WorldPoint, WorldPoint> bankResolver)
     {
         this.catalogTeleportSupport = catalogTeleportSupport;
@@ -131,12 +153,20 @@ final class WeightedRouteAdvisor
                    List<BankedTeleportOption> bankedTeleportOptions, boolean directUnavailable,
                    WorldPoint nearbyBank)
     {
+        return analyze(start, target, allowBank, bankedTeleportOptions, directUnavailable, nearbyBank, null);
+    }
+
+    Advice analyze(WorldPoint start, WorldPoint target, boolean allowBank,
+                   List<BankedTeleportOption> bankedTeleportOptions, boolean directUnavailable,
+                   WorldPoint nearbyBank, Predicate<Transport> excludedTransport)
+    {
         if (start == null || target == null)
         {
             return Advice.unavailable(target);
         }
 
-        SearchSession session = new SearchSession(planner, System::nanoTime);
+        SearchSession session = new SearchSession(planner, System::nanoTime, excludedTransport);
+        TeleportSearchPriority priority = TeleportSearchPriority.forTarget(target, transportGraph.get());
         try
         {
             diagnostic.accept("comparison-start target=" + target + " bankCandidates="
@@ -160,7 +190,7 @@ final class WeightedRouteAdvisor
             // scored as one route instead of measuring only the teleport landing -> target walk.
             if (!directUnavailable && (plannerDirectUsesMinigame || directCost >= INF))
             {
-                CarriedCandidate carried = bestCarriedTeleportChain(session, start, target);
+                CarriedCandidate carried = bestCarriedTeleportChain(session, start, target, priority);
                 if (carried.cost < directCost)
                 {
                     directCost = carried.cost;
@@ -212,8 +242,14 @@ final class WeightedRouteAdvisor
                     {
                         List<BankedTeleportOption> orderedOptions = new ArrayList<>(bankedTeleportOptions);
                         orderedOptions.removeIf(option -> option == null || option.landing == null);
-                        // Prioritize promising landings; this is ordering only, never a reachability test.
-                        orderedOptions.sort(Comparator.comparingInt(option -> teleportSearchDistance(option.landing, target)));
+                        // Prioritize promising landings (including non-overworld surface entrances and
+                        // fairy ring hubs); this is ordering only, never a reachability test.
+                        Map<WorldPoint, Integer> ranks = new HashMap<>();
+                        for (BankedTeleportOption option : orderedOptions)
+                        {
+                            ranks.computeIfAbsent(option.landing, priority::score);
+                        }
+                        orderedOptions.sort(Comparator.comparingInt(option -> ranks.get(option.landing)));
                         for (BankedTeleportOption option : orderedOptions)
                         {
                             if (option == null || option.landing == null || option.requirements.isEmpty())
@@ -316,15 +352,23 @@ final class WeightedRouteAdvisor
     {
         static final long BUDGET_NANOS = 10_000_000_000L;
         static final int MAX_SEARCHES = 16;
-        private final Function<Rs2RouteRequest, Rs2RouteResult> planner;
+        private final BiFunction<Rs2RouteRequest, Predicate<Transport>, Rs2RouteResult> planner;
         private final LongSupplier clock;
+        private final Predicate<Transport> excludedTransport;
         private final long started;
         private final Map<List<Object>, Rs2RouteResult> routes = new HashMap<>();
 
         SearchSession(Function<Rs2RouteRequest, Rs2RouteResult> planner, LongSupplier clock)
         {
+            this((request, excluded) -> planner.apply(request), clock, null);
+        }
+
+        SearchSession(BiFunction<Rs2RouteRequest, Predicate<Transport>, Rs2RouteResult> planner, LongSupplier clock,
+                      Predicate<Transport> excludedTransport)
+        {
             this.planner = planner;
             this.clock = clock;
+            this.excludedTransport = excludedTransport;
             this.started = clock.getAsLong();
         }
 
@@ -340,8 +384,9 @@ final class WeightedRouteAdvisor
             Rs2RouteResult result;
             try
             {
-                result = planner.apply(Rs2RouteRequest.to(start, target)
-                    .withRefreshTarget(target).withBankItems(useBankItems));
+                Rs2RouteRequest request = Rs2RouteRequest.to(start, target)
+                    .withRefreshTarget(target).withBankItems(useBankItems);
+                result = planner.apply(request, excludedTransport);
             }
             catch (CancellationException ex)
             {
@@ -363,7 +408,8 @@ final class WeightedRouteAdvisor
             throw new CancellationException("Route comparison canceled");
     }
 
-    private CarriedCandidate bestCarriedTeleportChain(SearchSession session, WorldPoint start, WorldPoint target)
+    private CarriedCandidate bestCarriedTeleportChain(SearchSession session, WorldPoint start, WorldPoint target,
+                                                      TeleportSearchPriority priority)
     {
         checkCancellation();
         CarriedCandidate best = CarriedCandidate.unavailable();
@@ -383,6 +429,7 @@ final class WeightedRouteAdvisor
                 }
                 return result;
             });
+            landings.sort(Comparator.comparingInt(priority::score));
 
             for (WorldPoint landing : landings)
             {
@@ -410,7 +457,9 @@ final class WeightedRouteAdvisor
 
         if (catalogTeleportSupport != null)
         {
-            for (WorldPoint landing : catalogTeleportSupport.carriedLandings())
+            List<WorldPoint> carriedLandings = new ArrayList<>(catalogTeleportSupport.carriedLandings());
+            carriedLandings.sort(Comparator.comparingInt(priority::score));
+            for (WorldPoint landing : carriedLandings)
             {
                 Rs2RouteResult suffix = plan(session, landing, target, false);
                 int suffixCost = completedCost(suffix, target);

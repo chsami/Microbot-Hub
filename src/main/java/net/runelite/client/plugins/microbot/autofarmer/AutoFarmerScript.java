@@ -159,7 +159,8 @@ public class AutoFarmerScript extends Script {
         if (stopping || latch == null || profile == null || latch.active()) return;
         if (Microbot.isLoggedIn() && !profile.equals(configManager.getRSProfileKey())) return;
         stopping = true;
-        String patch = currentTree != null ? currentTree.key()
+        TreeStop tree = currentTree;
+        String patch = tree != null ? tree.key()
                 : currentPatch == null ? null : currentPatch.getRegionName();
         try {
             latch.trip(reason, patch, System.currentTimeMillis());
@@ -335,7 +336,7 @@ public class AutoFarmerScript extends Script {
     }
 
     private void pauseBeforeAction() {
-        if (stopping) throw new IllegalStateException("Farmer is stopped after failure");
+        if (stopping) throw new IllegalStateException("Auto Farmer was stopped");
         if (!config.relaxedPacing()) return;
         java.util.concurrent.ThreadLocalRandom random = java.util.concurrent.ThreadLocalRandom.current();
         int delay = (int)Math.max(280, Math.min(1400, 650 + random.nextGaussian() * 220));
@@ -935,14 +936,19 @@ public class AutoFarmerScript extends Script {
             }
 
             } catch (Exception | LinkageError failure) {
-                waitReason = "Error: " + failure.getClass().getSimpleName() + "; see client log";
-                AutoFarmerPlugin.status = waitReason;
-                log.error("Auto Farmer loop failed", failure);
-                failRun("Runtime error: " + failure.getClass().getSimpleName() + ": " + failure.getMessage());
+                handleLoopFailure(failure);
             }
         }, 0, 1000, TimeUnit.MILLISECONDS);
 
         return true;
+    }
+
+    private void handleLoopFailure(Throwable failure) {
+        if (stopping) return;
+        waitReason = "Error: " + failure.getClass().getSimpleName() + "; see client log";
+        AutoFarmerPlugin.status = waitReason;
+        log.error("Auto Farmer loop failed", failure);
+        failRun("Runtime error: " + failure.getClass().getSimpleName() + ": " + failure.getMessage());
     }
 
     private WalkerState walkToHerbPatch(HerbPatch destination, int distance) {
@@ -1149,6 +1155,7 @@ public class AutoFarmerScript extends Script {
         }
         if (yieldToRandomEvents()) return true;
         TreeStop tree = currentTree;
+        if (tree == null) return true;
         AutoFarmerPlugin.status = "Tending " + tree.key();
 
         if (!hasTreeSupplies(tree) || Rs2Inventory.isFull()) {
@@ -1656,6 +1663,7 @@ public class AutoFarmerScript extends Script {
 
     private void finishTree(String outcome, int minutes) {
         TreeStop tree = currentTree;
+        if (tree == null) return;
         long checkAt = System.currentTimeMillis() + TimeUnit.MINUTES.toMillis(minutes);
         ledger.record(tree.key(), outcome, checkAt);
         saveMemory();
@@ -1735,11 +1743,7 @@ public class AutoFarmerScript extends Script {
 
         if (state.equals("Harvestable")) {
             pauseBeforeAction();
-            if (!obj.hasAction("Pick") || !obj.click("Pick")) {
-                recordPatchFailure("starting herb harvest");
-                return false;
-            }
-            patchFailures.remove("starting herb harvest");
+            if (!startHarvest(obj, "starting herb harvest")) return false;
             Rs2Player.waitForWalking();
             sleepUntil(() -> getHerbPatchState(obj).equals("Empty") || Rs2Inventory.isFull(), 20000);
             return false;
@@ -1838,6 +1842,16 @@ public class AutoFarmerScript extends Script {
         return true;
     }
 
+    private boolean startHarvest(Rs2TileObjectModel obj, String failure) {
+        String action = HerbPatchState.harvestAction(obj::hasAction);
+        if (action == null || !obj.click(action)) {
+            recordPatchFailure(failure);
+            return false;
+        }
+        patchFailures.remove(failure);
+        return true;
+    }
+
     boolean giveUpClearingHerbPatch() {
         recordPatchFailure("clearing herb patch");
         return false;
@@ -1893,7 +1907,7 @@ public class AutoFarmerScript extends Script {
                 // bulk yield (e.g. limpwurt roots) fits rather than overflowing onto the ground.
                 noteProduceViaLeprechaun();
                 pauseBeforeAction();
-            obj.click("Pick");
+                if (!startHarvest(obj, "starting flower harvest")) return false;
                 Rs2Player.waitForWalking();
                 sleepUntil(() -> getPatchState(obj).equals("Empty") || Rs2Inventory.isFull(), 10000);
                 recoverOwnLimpwurtDrops();
@@ -2008,7 +2022,7 @@ public class AutoFarmerScript extends Script {
         switch (state) {
             case "Harvestable":
                 pauseBeforeAction();
-            obj.click("Pick");
+                if (!startHarvest(obj, "starting allotment harvest")) return false;
                 Rs2Player.waitForWalking();
                 sleepUntil(() -> getPatchState(obj).equals("Empty") || Rs2Inventory.isFull(), 20000);
                 return false;
@@ -2691,6 +2705,7 @@ public class AutoFarmerScript extends Script {
 
     @Override
     public void shutdown() {
+        stopping = true;
         if(safetyExecutor!=null){safetyExecutor.shutdownNow();safetyExecutor=null;}
         super.shutdown();
         navigationGuard.release();

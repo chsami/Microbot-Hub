@@ -82,7 +82,7 @@ import static net.runelite.client.plugins.microbot.util.Global.awaitExecutionUnt
         description = "Quality of Life Plugin",
         tags = {"QoL", "microbot"},
         version = QoLPlugin.version,
-        minClientVersion = "2.0.13",
+        minClientVersion = "2.6.32",
         cardUrl = "",
         iconUrl = "",
         enabledByDefault = PluginConstants.DEFAULT_ENABLED,
@@ -91,7 +91,7 @@ import static net.runelite.client.plugins.microbot.util.Global.awaitExecutionUnt
 )
 @Slf4j
 public class QoLPlugin extends Plugin implements KeyListener {
-    public static final String version = "1.8.21";
+    public static final String version = "1.8.22";
     public static final List<NewMenuEntry> bankMenuEntries = new CopyOnWriteArrayList<>();
     public static final List<NewMenuEntry> furnaceMenuEntries = new CopyOnWriteArrayList<>();
     public static final List<NewMenuEntry> anvilMenuEntries = new CopyOnWriteArrayList<>();
@@ -302,6 +302,8 @@ public class QoLPlugin extends Plugin implements KeyListener {
         specialAttackScript.shutdown();
         cannonScript.shutdown();
         autoItemDropperScript.shutdown();
+        wintertodtScript.shutdown();
+        bankpinScript.shutdown();
         overlayManager.remove(qoLOverlay);
         overlayManager.remove(wintertodtOverlay);
         eventBus.unregister(fletchingManager);

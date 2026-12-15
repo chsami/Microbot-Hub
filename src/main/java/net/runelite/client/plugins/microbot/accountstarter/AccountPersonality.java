@@ -2,11 +2,14 @@ package net.runelite.client.plugins.microbot.accountstarter;
 
 import com.google.gson.Gson;
 import java.io.IOException;
+import java.nio.channels.FileChannel;
+import java.nio.channels.FileLock;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.FileAlreadyExistsException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.StandardCopyOption;
+import java.nio.file.StandardOpenOption;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
 import java.security.SecureRandom;
@@ -14,7 +17,7 @@ import java.util.regex.Pattern;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
-/** The key and seed are never logged; several clients share this directory without a lock. */
+/** The key and seed are never logged; several clients share this directory, locking only where hard links fail. */
 public final class AccountPersonality {
     private static final Gson GSON = new Gson();
     private static final SecureRandom RANDOM = new SecureRandom();
@@ -41,10 +44,11 @@ public final class AccountPersonality {
     }
 
     public static AccountPersonality load(Path dir, long accountHash) {
+        String key = null;
         try {
             String salt = readOrCreateSalt(dir);
             if (salt != null) {
-                String key = accountKey(salt, accountHash);
+                key = accountKey(salt, accountHash);
                 Long seed = readOrCreateSeed(dir.resolve("personality"), key);
                 if (seed != null) {
                     return new AccountPersonality(key, seed, true);
@@ -54,6 +58,10 @@ public final class AccountPersonality {
         } catch (IOException | RuntimeException e) {
             LOG.warn("Account Starter: personality files unavailable ({}), using a session-only personality",
                 e.getClass().getSimpleName());
+        }
+        if (key != null) {
+            // the real key keeps resume and history for this account; the seed is derived so it is stable
+            return new AccountPersonality(key, firstLong(sha256(key.getBytes(StandardCharsets.UTF_8))), false);
         }
         return new AccountPersonality(accountKey(Long.toString(RANDOM.nextLong()), accountHash), RANDOM.nextLong(),
             false);
@@ -89,17 +97,38 @@ public final class AccountPersonality {
     /**
      * Writes {@code text} to {@code file} only if no other client got there first, and says whether this call won.
      * A hard link fails atomically when the target exists, unlike Files.move, which on Linux checks then renames.
+     * Where hard links are unsupported (FAT, some network shares) a file lock around check-then-move stands in.
      */
     private static boolean publish(Path dir, String prefix, String text, Path file) throws IOException {
         Path tmp = Files.createTempFile(dir, prefix, ".tmp");
         try {
             Files.write(tmp, text.getBytes(StandardCharsets.UTF_8));
-            Files.createLink(file, tmp);
-            return true;
-        } catch (FileAlreadyExistsException lost) {
-            return false;
+            try {
+                Files.createLink(file, tmp);
+                return true;
+            } catch (FileAlreadyExistsException lost) {
+                return false;
+            } catch (IOException | UnsupportedOperationException noLinks) {
+                return moveUnderLock(dir, prefix, tmp, file);
+            }
         } finally {
             Files.deleteIfExists(tmp);
+        }
+    }
+
+    static synchronized boolean moveUnderLock(Path dir, String prefix, Path tmp, Path file) throws IOException {
+        try (FileChannel channel = FileChannel.open(dir.resolve("." + prefix + ".lock"), StandardOpenOption.CREATE,
+                StandardOpenOption.WRITE);
+             FileLock ignored = channel.lock()) {
+            if (Files.exists(file)) {
+                return false;
+            }
+            try {
+                Files.move(tmp, file);
+                return true;
+            } catch (FileAlreadyExistsException lost) {
+                return false;
+            }
         }
     }
 
@@ -125,7 +154,10 @@ public final class AccountPersonality {
     }
 
     public long seedFor(String activity) {
-        byte[] h = sha256((coreSeed + ":" + activity).getBytes(StandardCharsets.UTF_8));
+        return firstLong(sha256((coreSeed + ":" + activity).getBytes(StandardCharsets.UTF_8)));
+    }
+
+    private static long firstLong(byte[] h) {
         long v = 0;
         for (int i = 0; i < 8; i++) {
             v = (v << 8) | (h[i] & 0xff);

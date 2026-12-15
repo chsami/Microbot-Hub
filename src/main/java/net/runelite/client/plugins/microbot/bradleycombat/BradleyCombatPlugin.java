@@ -5,6 +5,7 @@ import lombok.Getter;
 import lombok.Setter;
 import lombok.extern.slf4j.Slf4j;
 import net.runelite.api.Actor;
+import net.runelite.api.ChatMessageType;
 import net.runelite.api.NPC;
 import net.runelite.api.Player;
 import net.runelite.client.callback.ClientThread;
@@ -45,7 +46,9 @@ import static net.runelite.client.plugins.microbot.Microbot.isLoggedIn;
         cardUrl = "https://chsami.github.io/Microbot-Hub/BradleyCombatPlugin/assets/card.jpg"
 )
 public class BradleyCombatPlugin extends Plugin implements KeyListener {
-    final static String version = "1.0.1";
+    final static String version = "1.0.2";
+    static final String HOTKEY_HINT = "Bradley Combat runs on hotkeys only: right-click an NPC or player and choose Set Target, turn on Caps Lock, then press a hotkey you set in the plugin config.";
+    static final String ACTION_FAILED_HINT = "Bradley Combat: that hotkey could not finish, set your target again and retry.";
     @Inject
     private BradleyCombatConfig config;
     @Inject
@@ -89,6 +92,7 @@ public class BradleyCombatPlugin extends Plugin implements KeyListener {
         eventBus.register(postActionHandler);
         eventBus.register(overlayManager);
         script.run(config);
+        clientThread.invokeLater(() -> Microbot.getClient().addChatMessage(ChatMessageType.GAMEMESSAGE, "", HOTKEY_HINT, null));
     }
 
     @Override
@@ -161,7 +165,12 @@ public class BradleyCombatPlugin extends Plugin implements KeyListener {
             e.consume();
             hotkeyConsumed = true;
             Microbot.getClientThread().runOnSeperateThread(() -> {
-                if (isLoggedIn()) action.run();
+                try {
+                    if (isLoggedIn()) action.run();
+                } catch (Exception ex) {
+                    log.warn("Bradley Combat hotkey action failed", ex);
+                    clientThread.invokeLater(() -> Microbot.getClient().addChatMessage(ChatMessageType.GAMEMESSAGE, "", ACTION_FAILED_HINT, null));
+                }
                 return null;
             });
             return true;

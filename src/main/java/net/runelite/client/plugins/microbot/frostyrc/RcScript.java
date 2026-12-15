@@ -640,7 +640,7 @@ public class RcScript extends Script {
             }
         }
 
-        if (Rs2Player.getWorldLocation().equals(caveFairyRing)) {
+        if (caveFairyRing.equals(Rs2Player.getWorldLocation())) {
             state = State.WALKING_TO;
         }
     }
@@ -660,7 +660,7 @@ public class RcScript extends Script {
             if (plugin.getMyWorldPoint().equals(caveFairyRing)) {
                 sleepGaussian(900, 200);
                 Microbot.getRs2TileObjectCache().query().interact(16308, "Enter");
-                sleepUntil(() -> Rs2Player.getWorldLocation().equals(firstCaveExit), 1200);
+                sleepUntil(() -> firstCaveExit.equals(Rs2Player.getWorldLocation()), 1200);
                 sleepGaussian(900, 200);
             }
 
@@ -669,7 +669,7 @@ public class RcScript extends Script {
                 Microbot.log("Walking to blood ruins " +
                         outsideBloodRuins93);
                 Rs2Walker.walkTo(outsideBloodRuins93);
-                sleepUntil(() -> Rs2Player.getWorldLocation().equals(outsideBloodRuins93), 1200);
+                sleepUntil(() -> outsideBloodRuins93.equals(Rs2Player.getWorldLocation()), 1200);
             }
 
             if (plugin.getMyWorldPoint().equals(firstCaveExit) &&

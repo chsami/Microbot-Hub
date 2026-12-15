@@ -164,6 +164,7 @@ public class DroZulrahScript extends Script
     private long lastZulrahSeenMs;
     private long lastAttackMs;
     private long lastMoveMs;
+    private final ZulrahWalkProgress walkProgress = new ZulrahWalkProgress();
     private long lastSwitchMs;
     private CombatStyle lastSwitchStyle;
     private long lastSpecialMs;
@@ -631,6 +632,7 @@ public class DroZulrahScript extends Script
                 + " | loggedIn=" + Microbot.isLoggedIn()
                 + " | location=" + location
                 + " | rotation=" + rotation + " | phase=" + phaseIndex
+                + (state == DroZulrahState.MOVING ? " | walkTarget=" + walkProgress.describe() : "")
                 + " | initialized=" + runtimeInitialized
                 + " | setupReady=" + inventorySetupReady
                 + " | returnRoute=" + (feroxReturn == null ? "NONE" : feroxReturn.route)
@@ -1273,16 +1275,21 @@ public class DroZulrahScript extends Script
         LocalPoint me = playerLocal();
         if (me == null) return true;
         if (localTileDistance(me, stand.local()) <= 1 && !isClouded(me)
-                && ZulrahMeleeDodge.escaped(me, meleeDodgeOrigin)) return false;
+                && ZulrahMeleeDodge.escaped(me, meleeDodgeOrigin))
+        {
+            walkProgress.reset();
+            return false;
+        }
         if (System.currentTimeMillis() - lastMoveMs < 450L) return true;
 
         final LocalPoint standPoint = stand.local();
         state = DroZulrahState.MOVING;
         status = "Moving to phase tile";
+        walkProgress.record(stand, me);
         // Preserve the original phase destinations: issue one raw walk request and consume
         // this loop iteration even if the helper has not yet reported arrival. Combat must never
         // fall through to Attack while the player is still off the required phase tile.
-        walkLocalOriginal(standPoint);
+        if (!walkProgress.useMinimap() || !walkLocalMinimap(standPoint)) walkLocalOriginal(standPoint);
         forceReengage = true;
         lastMoveMs = System.currentTimeMillis();
         return true;
@@ -2215,6 +2222,12 @@ public class DroZulrahScript extends Script
                     new Rectangle(canvas.getX(), canvas.getY(), 1, 1));
             return true;
         }
+        return walkLocalMinimap(localPoint);
+    }
+
+    private boolean walkLocalMinimap(LocalPoint localPoint)
+    {
+        if (localPoint == null) return false;
         WorldPoint world = clientRead(() -> WorldPoint.fromLocal(Microbot.getClient(), localPoint), null);
         Point minimap = world == null ? null : clientRead(() -> Rs2MiniMap.worldToMinimap(world), null);
         if (minimap != null && clientRead(() -> Rs2MiniMap.isPointInsideMinimap(minimap), false))
@@ -2455,6 +2468,7 @@ public class DroZulrahScript extends Script
         lastDodgeAttemptMs = 0L;
         meleeHomeStand = null;
         meleeStandOverride = null;
+        walkProgress.reset();
         jadNextPrayer = null;
         jadSequence.reset(false);
         phaseStartCycle = 0;

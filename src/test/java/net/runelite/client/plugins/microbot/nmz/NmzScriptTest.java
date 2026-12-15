@@ -25,39 +25,46 @@ class NmzScriptTest {
 
     @Test
     void overloadIsNotPendingWhenConfiguredButNoneInInventory() {
-        assertFalse(NmzScript.shouldUseOverload(99, 99, 8, false));
+        assertFalse(NmzScript.shouldUseOverload(0, 8, false));
     }
 
     @Test
     void overloadIsPendingWhenConfiguredCarriedAndNotActive() {
-        assertTrue(NmzScript.shouldUseOverload(99, 99, 8, true));
+        assertTrue(NmzScript.shouldUseOverload(0, 8, true));
     }
 
     @Test
     void overloadIsNotPendingWhileActive() {
-        assertFalse(NmzScript.shouldUseOverload(120, 99, 8, true));
+        assertFalse(NmzScript.shouldUseOverload(20, 8, true));
     }
 
     @Test
     void overloadIsNotPendingWhenNoneConfigured() {
-        assertFalse(NmzScript.shouldUseOverload(99, 99, 0, true));
+        assertFalse(NmzScript.shouldUseOverload(0, 0, true));
     }
 
     @Test
     void selfHarmsWithoutOverloadsInInventoryEvenWhenOverloadsAreConfigured() {
-        boolean useOverload = NmzScript.shouldUseOverload(99, 99, 8, false);
+        boolean useOverload = NmzScript.shouldUseOverload(0, 8, false);
         assertTrue(NmzScript.shouldSelfHarm(5, 2, useOverload));
     }
 
     @Test
     void doesNotSelfHarmWhileOverloadIsPending() {
-        boolean useOverload = NmzScript.shouldUseOverload(99, 99, 8, true);
+        boolean useOverload = NmzScript.shouldUseOverload(0, 8, true);
         assertFalse(NmzScript.shouldSelfHarm(75, 2, useOverload));
     }
 
     @Test
+    void doesNotSelfHarmWhenOverloadExpiresWhileStatsAreStillBoostedOrDrained() {
+        boolean useOverload = NmzScript.shouldUseOverload(0, 5, true);
+        assertTrue(useOverload);
+        assertFalse(NmzScript.shouldSelfHarm(51, 2, useOverload));
+    }
+
+    @Test
     void selfHarmsWhileOverloadIsActive() {
-        boolean useOverload = NmzScript.shouldUseOverload(120, 99, 8, true);
+        boolean useOverload = NmzScript.shouldUseOverload(20, 8, true);
         assertTrue(NmzScript.shouldSelfHarm(51, 1, useOverload));
     }
 

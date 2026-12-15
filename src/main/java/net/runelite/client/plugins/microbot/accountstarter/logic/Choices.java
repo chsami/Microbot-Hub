@@ -24,13 +24,13 @@ public class Choices {
     public static Choices from(Preset preset, Map<Skill, Integer> customTargets, boolean bury, boolean fires, boolean cook) {
         Set<ApTask> chosen = EnumSet.noneOf(ApTask.class);
         for (ApTask t : ApTask.values()) {
-            if (t.target() <= targetFor(preset, customTargets, t)) {
+            if (!t.alternative() && t.target() <= targetFor(preset, customTargets, t)) {
                 chosen.add(t);
             }
         }
         Set<Skill> prot = EnumSet.noneOf(Skill.class);
         for (ApTask t : ApTask.values()) {
-            prot.add(t.skill());
+            if (!t.alternative()) prot.add(t.skill());
         }
         chosen.forEach(t -> prot.remove(t.skill()));
         if (!bury) prot.add(Skill.PRAYER);
@@ -38,6 +38,23 @@ public class Choices {
         if (!cook) prot.add(Skill.COOKING);
         if (chosen.stream().noneMatch(t -> t.path() == ApPath.COMBAT)) prot.add(Skill.HITPOINTS);
         return new Choices(Collections.unmodifiableSet(chosen), Collections.unmodifiableSet(prot), bury, fires, cook);
+    }
+
+    /**
+     * Accounts with an alternative path train its tasks instead of the Combat path's: the Combat tasks drop out and each
+     * alternative task of an active path joins when its skill is chosen up to that task's level and not protected.
+     */
+    public Choices withAlternatives(Progress p) {
+        if (!p.isAltPaths()) return this;
+        Set<ApTask> out = EnumSet.noneOf(ApTask.class);
+        for (ApTask t : chosen) if (t.path() != ApPath.COMBAT) out.add(t);
+        for (ApTask t : ApTask.values()) {
+            if (t.alternative() && p.altPathsActive().contains(t.path()) && !protectedSkills.contains(t.skill())
+                    && chosen.stream().anyMatch(x -> x.skill() == t.skill() && x.target() >= t.target())) {
+                out.add(t);
+            }
+        }
+        return new Choices(Collections.unmodifiableSet(out), protectedSkills, bury, fires, cook);
     }
 
     private static int targetFor(Preset preset, Map<Skill, Integer> custom, ApTask t) {

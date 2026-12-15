@@ -24,7 +24,6 @@ import net.runelite.client.plugins.microbot.api.npc.models.Rs2NpcModel;
 import net.runelite.client.plugins.microbot.api.tileitem.models.Rs2TileItemModel;
 import net.runelite.client.plugins.microbot.api.tileobject.models.Rs2TileObjectModel;
 import net.runelite.client.plugins.microbot.api.tileobject.models.TileObjectType;
-import net.runelite.client.plugins.microbot.breakhandler.BreakHandlerScript;
 import net.runelite.client.plugins.microbot.accountstarter.logic.AccountSnapshot;
 import net.runelite.client.plugins.microbot.accountstarter.logic.Action;
 import net.runelite.client.plugins.microbot.accountstarter.logic.ApPace;
@@ -105,6 +104,7 @@ public final class FoodRunActivity extends WalkingActivity {
     private final int minStock;
 
     private Kit kit;
+    private final Kit fishKit;
     private final Kit tinderKit;
     private volatile boolean questDone;
     private int refusedTiles;
@@ -122,6 +122,8 @@ public final class FoodRunActivity extends WalkingActivity {
     private boolean rangeBlocked;
     private int rangeFails;
     private int failures;
+    /** Kits built for the net: each starts its own counters, so the number of them is capped (X6). */
+    private int netKits;
     private volatile Step phase = Step.FISH;
     private volatile Method fishing = Method.NET;
     private volatile int fishingLevel = 1;
@@ -140,7 +142,8 @@ public final class FoodRunActivity extends WalkingActivity {
         this.spotSeed = spotSeed;
         this.minStock = minStock;
         Collections.shuffle(safeTiles, random);
-        this.kit = new Kit(ApTask.FISHING_5, choices, snapshots, pace, random, this::carry);
+        this.fishKit = new Kit(ApTask.FISHING_5, choices, snapshots, pace, random, this::carry);
+        this.kit = fishKit;
         // Wilfred is the Woodcutting tutor, so his kit is the one that walks to him
         this.tinderKit = new Kit(ApTask.WOODCUTTING_5, choices, snapshots, pace, random);
     }
@@ -217,12 +220,14 @@ public final class FoodRunActivity extends WalkingActivity {
                 s.getInventory().getOrDefault(fly ? ItemID.FEATHER : ItemID.FISHING_BAIT, 0));
         boolean canFish = XpGuard.allowed(Action.FISH, choices.getProtectedSkills());
         if (kit == null && canFish && fishing == Method.NET && !s.getInventory().containsKey(ItemID.NET)) {
-            kit = new Kit(ApTask.FISHING_5, choices, snapshots, pace, random, this::carry);
+            if (++netKits > MAX_TRIPS) return Outcome.parked("food run: a small fishing net never reached the inventory after " + MAX_TRIPS + " kit tries");
+            fishKit.restart();
+            kit = fishKit;
         }
         // read direct: Rs2Player's quest cache can go stale
         questDone = Microbot.getClientThread().runOnClientThreadOptional(
                 () -> Quest.COOKS_ASSISTANT.getState(Microbot.getClient()) == QuestState.FINISHED).orElse(false);
-        if (!XpGuard.allowed(Action.COOK, choices.getProtectedSkills())) return Outcome.parked("no food: Cooking protected");
+        if (!XpGuard.allowed(Action.COOK, choices.getProtectedSkills())) return Outcome.unavailable("no food: Cooking protected");
         if (kit != null) {
             List<Need> needs = canFish && fishing == Method.NET ? Needs.forTask(ApTask.FISHING_5, s) : List.of();
             Outcome o = whileWalking(null, () -> kit.prepare(needs, keep(s)));
@@ -250,7 +255,7 @@ public final class FoodRunActivity extends WalkingActivity {
             st = step(cooked, raw, s.getFreeSlots(), stock, extra, trips, MAX_TRIPS);
         }
         if (st == Step.FISH && !canFish) {
-            if (raw == 0) return Outcome.parked("no food: Fishing protected and no raw fish banked");
+            if (raw == 0) return Outcome.unavailable("no food: Fishing protected and no raw fish banked");
             st = Step.COOK;
         }
         last = st;
@@ -273,7 +278,7 @@ public final class FoodRunActivity extends WalkingActivity {
                 phase = Step.FISH;
                 cooking = false;
                 if ((!questDone || rangeBlocked) && !XpGuard.allowed(Action.LIGHT_FIRE, choices.getProtectedSkills())) {
-                    return Outcome.parked("no food: no range and Firemaking protected");
+                    return Outcome.unavailable("no food: no range and Firemaking protected");
                 }
                 if (fishingBusy()) return Outcome.cont();
                 if (needsRoofLog(s)) return freeLog();
@@ -294,7 +299,7 @@ public final class FoodRunActivity extends WalkingActivity {
             }
         }
         Set<WorldPoint> walkable = Reach.tiles();
-        Rs2NpcModel npc = Microbot.getRs2NpcCache().query().withNames(spot.getTargets().toArray(new String[0]))
+        Rs2NpcModel npc = Microbot.getRs2NpcCache().query().fromWorldView().withNames(spot.getTargets().toArray(new String[0]))
                 .where(n -> action(n) != null && Reach.touches(new WorldArea(n.getWorldLocation(), 1, 1), walkable))
                 .within(spot.getCenter(), spot.getRadius() + 4).nearestOnClientThread();
         if (npc != null) {
@@ -302,7 +307,7 @@ public final class FoodRunActivity extends WalkingActivity {
             int dist = s.getLocation().distanceTo2D(npc.getWorldLocation());
             Global.sleep((int) pace.reactionMs(random));
             searchStart = 0;
-            if (op != null && npc.click(op) && Global.sleepUntil(this::fishingBusy, Math.min(8000, 1800 + 600 * dist))) {
+            if (op != null && HumanClick.npc(npc, op) && Global.sleepUntil(this::fishingBusy, Math.min(8000, 1800 + 600 * dist))) {
                 failures = 0;
                 fishStarted = true;
                 return Outcome.cont();
@@ -346,7 +351,7 @@ public final class FoodRunActivity extends WalkingActivity {
         if (Rs2Inventory.isItemSelected()) Rs2Inventory.deselect();
         // fires only: the range sits close to the courtyard and refuses anyone before the quest
         Set<WorldPoint> walkable = Reach.tiles();
-        Rs2TileObjectModel near = Microbot.getRs2TileObjectCache().query().ofType(TileObjectType.GAME).withName("Fire")
+        Rs2TileObjectModel near = Microbot.getRs2TileObjectCache().query().fromWorldView().ofType(TileObjectType.GAME).withName("Fire")
                 .where(o -> Reach.touches(new WorldArea(o.getWorldLocation(), 1, 1), walkable)).nearestOnClientThread(FIRE_REACH);
         boolean lighter = lighter(s);
         Rs2TileItemModel roofLog = lighter ? roofLog(s) : null;
@@ -385,11 +390,11 @@ public final class FoodRunActivity extends WalkingActivity {
     private Outcome cookOn(Rs2TileObjectModel at, AccountSnapshot s) {
         int rawId = SideTraining.firstUsable(s.getInventory(), RAW_FOOD, cookingLevel);
         String why;
-        BreakHandlerScript.setLockState(true);
+        BreakLock.lock();
         try {
             why = GatherActivity.cookOn(at, rawId, pace, random);
         } finally {
-            BreakHandlerScript.setLockState(false);
+            BreakLock.unlock();
         }
         if (why != null) {
             Rs2Inventory.deselect();
@@ -415,7 +420,7 @@ public final class FoodRunActivity extends WalkingActivity {
     private Rs2TileItemModel roofLog(AccountSnapshot s) {
         if (s.getLocation().getPlane() != Spots.LUMBRIDGE_BANK.getPlane()) return null;
         Set<WorldPoint> walkable = Reach.tiles();
-        return Microbot.getRs2TileItemCache().query()
+        return Microbot.getRs2TileItemCache().query().fromWorldView()
                 .where(i -> i.getId() == ItemID.LOGS && i.getWorldLocation() != null && walkable.contains(i.getWorldLocation())
                         && i.getWorldLocation().distanceTo2D(s.getLocation()) <= ROOF_REACH)
                 .nearestOnClientThread();
@@ -425,7 +430,7 @@ public final class FoodRunActivity extends WalkingActivity {
     private Outcome lightRoofLog(Rs2TileItemModel log) {
         int before = GatherActivity.xp(Skill.FIREMAKING);
         Global.sleep((int) pace.reactionMs(random));
-        if (log.click("Light") && Global.sleepUntil(() -> GatherActivity.xp(Skill.FIREMAKING) > before, LIGHT_MS)) return Outcome.cont();
+        if (HumanClick.groundItem(log, "Light") && Global.sleepUntil(() -> GatherActivity.xp(Skill.FIREMAKING) > before, LIGHT_MS)) return Outcome.cont();
         return fail("could not light a log on the roof");
     }
 
@@ -456,13 +461,13 @@ public final class FoodRunActivity extends WalkingActivity {
         freeLogTries++;
         if (!walk(Spots.LUMBRIDGE_BANK, 4, 8, "the logs on the castle's top floor")) return Outcome.cont();
         Set<WorldPoint> walkable = Reach.tiles();
-        List<Rs2TileItemModel> logs = Microbot.getRs2TileItemCache().query()
+        List<Rs2TileItemModel> logs = Microbot.getRs2TileItemCache().query().fromWorldView()
                 .where(i -> i.getId() == ItemID.LOGS && i.getWorldLocation() != null && walkable.contains(i.getWorldLocation()))
                 .toListOnClientThread();
         if (logs.isEmpty()) return Outcome.cont();
         int before = Rs2Inventory.itemQuantity(ItemID.LOGS);
         Global.sleep((int) pace.reactionMs(random));
-        if (logs.get(0).pickup()) Global.sleepUntil(() -> Rs2Inventory.itemQuantity(ItemID.LOGS) > before, 5000);
+        if (HumanClick.groundItem(logs.get(0), "Take")) Global.sleepUntil(() -> Rs2Inventory.itemQuantity(ItemID.LOGS) > before, 5000);
         return Outcome.cont();
     }
 
@@ -470,16 +475,17 @@ public final class FoodRunActivity extends WalkingActivity {
         Set<WorldPoint> walkable = Reach.tiles();
         AccountSnapshot now = snapshots.get();
         List<String> names = trees(now.getLevels().getOrDefault(Skill.WOODCUTTING, 1), now.getLevels().getOrDefault(Skill.FIREMAKING, 1));
-        Rs2TileObjectModel tree = Microbot.getRs2TileObjectCache().query().ofType(TileObjectType.GAME).withNames(names.toArray(new String[0]))
+        Rs2TileObjectModel tree = Microbot.getRs2TileObjectCache().query().fromWorldView().ofType(TileObjectType.GAME).withNames(names.toArray(new String[0]))
                 .withAction("Chop down").where(o -> Reach.touches(o.getWorldArea(), walkable)).nearestOnClientThread(TREE_REACH);
         if (tree == null) {
             Spot trees = Spots.usable(ApTask.WOODCUTTING_5, 1, false).get(0);
-            if (Rs2Player.getWorldLocation().distanceTo2D(trees.getCenter()) <= trees.getRadius()) return fail("no tree near to chop logs for a fire");
+            WorldPoint me = Rs2Player.getWorldLocation();
+            if (me != null && me.distanceTo2D(trees.getCenter()) <= trees.getRadius()) return fail("no tree near to chop logs for a fire");
             return walkOrFail(trees.getCenter(), trees.getRadius(), trees.getName());
         }
         int before = logsHeld();
         Global.sleep((int) pace.reactionMs(random));
-        if (tree.click("Chop down") && Global.sleepUntil(() -> logsHeld() > before, 20_000)) {
+        if (HumanClick.object(tree, "Chop down") && Global.sleepUntil(() -> logsHeld() > before, 20_000)) {
             return Outcome.cont();
         }
         return fail("could not chop logs for a fire");
@@ -562,7 +568,7 @@ public final class FoodRunActivity extends WalkingActivity {
     }
 
     private static Rs2TileObjectModel range() {
-        return Microbot.getRs2TileObjectCache().query().ofType(TileObjectType.GAME).withId(ObjectID.COOKSQUESTRANGE)
+        return Microbot.getRs2TileObjectCache().query().fromWorldView().ofType(TileObjectType.GAME).withId(ObjectID.COOKSQUESTRANGE)
                 .nearestOnClientThread(RANGE_REACH);
     }
 
@@ -609,11 +615,15 @@ public final class FoodRunActivity extends WalkingActivity {
     }
 
     private Outcome walkOrFail(WorldPoint to, int arriveWithin, String place) {
-        return walk(to, 2, arriveWithin, place) ? Outcome.cont() : fail("could not reach " + place);
+        return walk(to, 2, arriveWithin, place) ? Outcome.cont() : fail("could not reach " + place, true);
     }
 
     private Outcome fail(String reason) {
+        return fail(reason, false);
+    }
+
+    private Outcome fail(String reason, boolean walk) {
         log.info("Account Starter: food: {}", reason);
-        return ++failures >= MAX_FAILURES ? Outcome.parked("food run: " + reason) : Outcome.cont();
+        return ++failures >= MAX_FAILURES ? Outcome.parked("food run: " + reason) : walk ? Outcome.navigationFailed(reason) : Outcome.interactionFailed(reason);
     }
 }

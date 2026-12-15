@@ -94,4 +94,21 @@ class StyleResolverTest {
         assertFalse(StyleResolver.safe(0, 0, new String[]{"Mystery"}, Action.MELEE_ACCURATE, NONE));
         assertFalse(StyleResolver.safe(0, 0, LONGSWORD_TYPES, Action.MELEE_ACCURATE, EnumSet.of(Skill.HITPOINTS)));
     }
+
+    private static final String[] SWORD_LABELS = {"Stab", "Lunge", "Slash", "Block"};
+    private static final String[] SWORD_TYPES = {"Accurate", "Aggressive", "Aggressive", "Defensive"};
+
+    @Test
+    void stabStylePrefersStabThenLungeThenBlockAndNeverSlash() {
+        assertEquals(0, StyleResolver.indexForStab(SWORD_LABELS, SWORD_TYPES, NONE));
+        assertEquals(1, StyleResolver.indexForStab(SWORD_LABELS, SWORD_TYPES, EnumSet.of(Skill.ATTACK)));
+        assertEquals(3, StyleResolver.indexForStab(SWORD_LABELS, SWORD_TYPES, EnumSet.of(Skill.ATTACK, Skill.STRENGTH)));
+        assertEquals(-1, StyleResolver.indexForStab(SWORD_LABELS, SWORD_TYPES, EnumSet.of(Skill.ATTACK, Skill.STRENGTH, Skill.DEFENCE)));
+    }
+
+    @Test
+    void aLongswordsControlledLungeIsNotAStabStyleWhenItsSkillsAreProtected() {
+        assertEquals(-1, StyleResolver.indexForStab(new String[]{"Chop", "Slash", "Lunge", "Block"},
+                new String[]{"Accurate", "Aggressive", "Controlled", "Defensive"}, EnumSet.of(Skill.DEFENCE)));
+    }
 }

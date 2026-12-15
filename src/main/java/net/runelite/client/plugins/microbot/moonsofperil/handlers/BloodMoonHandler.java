@@ -41,6 +41,9 @@ public class BloodMoonHandler implements BaseHandler {
     private final boolean DisableGroundCancelClick;
     private final Rs2InventorySetup equipmentNormal;
     private static final WorldPoint afterRainTile = Locations.BLOOD_ATTACK_6.getWorldPoint();
+    private static final int ATTACK_TILE_WALK_ATTEMPTS = 3;
+    private static final int ATTACK_TILE_WAIT_MS = 1_200;
+    private static final int JAGUAR_SPAWN_RADIUS = 3;
     public boolean arrived = false;
     private final net.runelite.client.plugins.microbot.moonsofperil.handlers.BossHandler boss;
     private final boolean debugLogging;
@@ -73,6 +76,12 @@ public class BloodMoonHandler implements BaseHandler {
 
         int bossNpcID = NpcID.PMOON_BOSS_BLOOD_MOON_VIS;
         while (Rs2Widget.isWidgetVisible(bossHealthBarWidgetID) || Microbot.getRs2NpcCache().query().withId(bossNpcID).nearest() != null) {
+            if (boss.isOutOfFood()) {
+                if (boss.escapeIfOutOfFood(bossName, bossLobbyLocation)) {
+                    break;
+                }
+                continue;
+            }
             if (isSpecialAttack1Sequence()) {
                 specialAttack1Sequence();
             }
@@ -114,7 +123,7 @@ public class BloodMoonHandler implements BaseHandler {
         sleepUntil(() -> !Rs2Player.isAnimating(),5000);
         Rs2Prayer.disableAllPrayers();
         Rs2Walker.walkFastCanvas(afterRainTile,true);
-        sleepUntil(() -> Rs2Player.getWorldLocation().equals(afterRainTile));
+        sleepUntil(() -> afterRainTile.equals(Rs2Player.getWorldLocation()));
         while (isSpecialAttack2Sequence()) {
             WorldPoint playerTile = Rs2Player.getWorldLocation();
             var bloodPool = Microbot.getRs2TileObjectCache().query().withId(ObjectID.PMOON_BOSS_BLOOD_POOL).where(o -> o.getWorldLocation().equals(playerTile)).nearest();
@@ -125,11 +134,14 @@ public class BloodMoonHandler implements BaseHandler {
                 if (safeTile != null) {
                     Rs2Walker.walkFastCanvas(safeTile, true);
                     if (debugLogging) {Microbot.log("Now standing on safe tile: " + safeTile);}
-                    sleepUntil(() -> Rs2Player.getWorldLocation().equals(safeTile), 600);
+                    sleepUntil(() -> safeTile.equals(Rs2Player.getWorldLocation()), 600);
                 }
             }
             boss.eatIfNeeded();
             boss.drinkIfNeeded();
+            if (boss.isOutOfFood()) {
+                return;
+            }
             sleep(600);
         }
     }
@@ -166,23 +178,21 @@ public class BloodMoonHandler implements BaseHandler {
 
         /* 3 ─ move onto Attack tile ---------------------------------------- */
         if (debugLogging) {Microbot.log("Moving to attackTile " + attackTile);}
-        Rs2Walker.walkFastCanvas(attackTile, true);
-        sleep(600);
-        if (!Rs2Player.getWorldLocation().equals(attackTile)) {
+        boolean arrived = false;
+        for (int attempt = 0; attempt < ATTACK_TILE_WALK_ATTEMPTS && !arrived; attempt++) {
             Rs2Walker.walkFastCanvas(attackTile, true);
-            sleepUntil(() -> Rs2Player.getWorldLocation().equals(attackTile));
+            arrived = sleepUntil(() -> attackTile.equals(Rs2Player.getWorldLocation()), ATTACK_TILE_WAIT_MS);
         }
-        boolean arrived = sleepUntil(() -> Rs2Player.getWorldLocation().equals(attackTile), 5_000);
-        if (debugLogging) {Microbot.log(arrived
-                ? "Arrived on attackTile"
-                : "Failed to reach attackTile – aborting");}
-        if (!arrived) return;
+        if (debugLogging && arrived) {Microbot.log("Arrived on attackTile");}
+        if (!arrived) {
+            Microbot.log("Blood jaguar: could not reach attack tile " + attackTile + " from " + Rs2Player.getWorldLocation() + ", stepping to evade tile " + evadeTile);
+            Rs2Walker.walkFastCanvas(evadeTile, true);
+        }
 
-        /* 4 ─ lock the target jaguar (SW tile == spawnTile) ---------------- */
-        Rs2NpcModel targetJaguar = Microbot.getRs2NpcCache().query().where(n ->
-                        n.getId() == NpcID.PMOON_BOSS_JAGUAR &&
-                                n.getWorldLocation().equals(spawnTile))
-                .toList().stream().findFirst().orElse(null);
+        /* 4 ─ lock the target jaguar (nearest to spawnTile) ---------------- */
+        Rs2NpcModel targetJaguar = Microbot.getRs2NpcCache().query()
+                .withId(NpcID.PMOON_BOSS_JAGUAR)
+                .nearest(spawnTile, JAGUAR_SPAWN_RADIUS);
         if (targetJaguar == null) {
             if (debugLogging) {Microbot.log("jaguar not on expected spawn");}
             return;
@@ -192,6 +202,9 @@ public class BloodMoonHandler implements BaseHandler {
         final long TIMEOUT_MS = 30_000;
 
         while (isSpecialAttack1Sequence() && System.currentTimeMillis() - startMs < TIMEOUT_MS) {
+            if (boss.isOutOfFood()) {
+                return;
+            }
             int bloodPoolTick = MoonsOfPerilPlugin.bloodPoolTick;
             if (targetJaguar.getNpc().getAnimation() == 12492) {
                 sleep(600);

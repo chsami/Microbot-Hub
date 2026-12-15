@@ -306,7 +306,9 @@ public final class DroSlayerWildernessRecovery {
     private void refreshPrayer(DroSlayerConfig config) {
         if (Rs2Player.getBoostedSkillLevel(Skill.PRAYER) >= recoveryPrayerTarget()) { changePhase(Phase.TRAVEL); return; }
         if (Rs2Bank.isOpen()) { act(() -> { Rs2Bank.closeBank(); return true; }); return; }
-        if (Rs2Player.getWorldLocation().distanceTo(FEROX_POOL) > 5) {
+        WorldPoint location = Rs2Player.getWorldLocation();
+        if (location == null) return;
+        if (location.distanceTo(FEROX_POOL) > 5) {
             DroSlayerRuntime.walkFull(config, FEROX_POOL, 1);
             return;
         }
@@ -369,7 +371,9 @@ public final class DroSlayerWildernessRecovery {
             return;
         }
         if (Rs2Inventory.emptySlotCount() < 4) { skipCannon("No room for optional recovered cannon parts"); return; }
-        if (Rs2Player.getWorldLocation().distanceTo(cannon.getWorldLocation()) > 4) {
+        WorldPoint location = Rs2Player.getWorldLocation();
+        if (location == null) return;
+        if (location.distanceTo(cannon.getWorldLocation()) > 4) {
             DroSlayerRuntime.walkFull(config, cannon.getWorldLocation(), 3);
             return;
         }
@@ -384,7 +388,9 @@ public final class DroSlayerWildernessRecovery {
             if (deathPoint != null) DroSlayerRuntime.walkFull(config, deathPoint, 4);
             return;
         }
-        if (Rs2Player.getWorldLocation().distanceTo(grave.getWorldLocation()) > 5) {
+        WorldPoint location = Rs2Player.getWorldLocation();
+        if (location == null) return;
+        if (location.distanceTo(grave.getWorldLocation()) > 5) {
             DroSlayerRuntime.walkFull(config, grave.getWorldLocation(), 4);
             return;
         }

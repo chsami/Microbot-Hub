@@ -236,6 +236,7 @@ public final class HunllefBrain
 			if (hard || soft)
 			{
 				p.eat = true;
+				p.eatFirst = hard;
 				lastEatTick = t;
 			}
 		}

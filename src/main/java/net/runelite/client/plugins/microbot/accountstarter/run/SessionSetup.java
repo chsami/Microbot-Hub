@@ -7,6 +7,7 @@ import java.util.Random;
 import lombok.extern.slf4j.Slf4j;
 import net.runelite.api.GameState;
 import net.runelite.api.gameval.InterfaceID;
+import net.runelite.client.config.ConfigProfile;
 import net.runelite.client.plugins.microbot.Microbot;
 import net.runelite.client.plugins.microbot.accountselector.AutoLoginPlugin;
 import net.runelite.client.plugins.microbot.breakhandler.BreakHandlerPlugin;
@@ -17,6 +18,7 @@ import net.runelite.client.plugins.microbot.util.Global;
 import net.runelite.client.plugins.microbot.util.camera.Rs2Camera;
 import net.runelite.client.plugins.microbot.util.input.InputArbiter;
 import net.runelite.client.plugins.microbot.util.player.Rs2Player;
+import net.runelite.client.plugins.microbot.util.security.LoginLatch;
 import net.runelite.client.plugins.microbot.util.security.LoginManager;
 import net.runelite.client.plugins.microbot.util.widget.Rs2Widget;
 
@@ -30,6 +32,7 @@ public final class SessionSetup {
     public static final int MAX_LOGIN_TRIES = 30;
     private long nextLoginAt;
     private int loginTries;
+    private LoginManager.Refusal lastRefusal;
     private boolean wasLoggedOut;
     private boolean framed;
     private long frameDueAt;
@@ -67,12 +70,45 @@ public final class SessionSetup {
                 LoginManager.getActiveProfile() != null, now >= nextLoginAt);
         if (next == Login.NO_PROFILE) return "logged out, and there is no login profile to log back in with";
         if (next == Login.LOGIN) {
-            if (++loginTries > MAX_LOGIN_TRIES) return "could not log in after " + MAX_LOGIN_TRIES + " tries";
+            if (loginTries >= MAX_LOGIN_TRIES) return "could not log in after " + MAX_LOGIN_TRIES + " tries";
             nextLoginAt = now + 8000 + random.nextInt(7001);
             log.info("Account Starter: at the login screen; logging back in");
-            LoginManager.login();
+            boolean sent = LoginManager.login();
+            LoginManager.Refusal why = sent ? null : LoginManager.lastRefusal();
+            switch (afterLogin(sent, why)) {
+                case STOP:
+                    return "automatic logins are stopped for this account (" + latchReason() + "); log in by hand once it is fixed";
+                case NOT_A_TRY:
+                    // a refusal sends nothing to the server, so it is a wait, not a failed try
+                    if (why != lastRefusal) log.info("Account Starter: login refused ({}); waiting", why);
+                    break;
+                default:
+                    loginTries++;
+            }
+            lastRefusal = why;
         }
         return null;
+    }
+
+    enum AfterLogin { TRY, NOT_A_TRY, STOP }
+
+    /** LATCHED never clears on its own; a refusal that sent nothing (busy, throttled, locked out, input held) costs no try. */
+    static AfterLogin afterLogin(boolean sent, LoginManager.Refusal why) {
+        if (sent || why == null) return AfterLogin.TRY;
+        switch (why) {
+            case LATCHED:
+                return AfterLogin.STOP;
+            case NOT_SUBMITTED:
+                // missing credentials or client: it will not fix itself, so it counts towards the try limit
+                return AfterLogin.TRY;
+            default:
+                return AfterLogin.NOT_A_TRY;
+        }
+    }
+
+    private static String latchReason() {
+        ConfigProfile p = LoginManager.getActiveProfile();
+        return p == null ? "no active profile" : LoginLatch.get(p.getName()).map(Object::toString).orElse("latched");
     }
 
     public boolean busy() {
@@ -103,6 +139,7 @@ public final class SessionSetup {
 
     public boolean backFromLogout() {
         loginTries = 0;
+        lastRefusal = null;
         if (!wasLoggedOut) return false;
         wasLoggedOut = false;
         Global.sleep(1200 + random.nextInt(1401));

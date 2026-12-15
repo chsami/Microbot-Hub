@@ -88,6 +88,7 @@ public class VorkathScript extends Script {
     private WorldPoint acidWalkTarget;
     private WorldPoint lastAcidPlayerLoc;
     private int lastAcidTick = -1;
+    private Projectile dodgedBomb;
     private boolean teleportAwayMissingLogged = false;
     public int vorkathSessionKills = 0;
     public int tempVorkathKills = 0;
@@ -322,10 +323,16 @@ public class VorkathScript extends Script {
                                 return;
                             }
                         }
+                        if (switchToAcidIfStarting()) {
+                            break;
+                        }
 
                         if (!handleRedBall() && !Rs2Combat.inCombat() && vorkath.click("Attack")) {
                             sleepUntil(() -> Rs2Combat.inCombat() || doesProjectileExistById(redProjectileId), 600);
                             handleRedBall();
+                        }
+                        if (switchToAcidIfStarting()) {
+                            break;
                         }
                         if (Microbot.getClient().getLocalPlayer().getLocalLocation().getSceneY() >= 59) {
                             walkToCenter();
@@ -337,10 +344,6 @@ public class VorkathScript extends Script {
                             state = State.ZOMBIE_SPAWN;
                             walkToCenter();
                             Rs2Tab.switchToMagicTab();
-                        }
-                        if ((doesProjectileExistById(acidProjectileId) || doesProjectileExistById(acidRedProjectileId))) {
-                            resetAcidWalk();
-                            state = State.ACID;
                         }
                         if (vorkath.getHealthRatio() < 60 && vorkath.getHealthRatio() != -1) {
                             Rs2Inventory.wield("diamond bolts (e)", "diamond dragon bolts (e)");
@@ -689,10 +692,15 @@ public class VorkathScript extends Script {
     }
 
     private boolean handleRedBall() {
-        if (!doesProjectileExistById(redProjectileId)) {
+        Projectile bomb = undodgedProjectile(Microbot.getClient().getProjectiles(), redProjectileId, dodgedBomb);
+        if (bomb == null) {
             return false;
         }
+        dodgedBomb = bomb;
         redBallWalk();
+        if (isAcidPhaseStarting()) {
+            return true;
+        }
         Rs2NpcModel vorkathNpc = Microbot.getRs2NpcCache().query().withName("Vorkath").firstOnClientThread();
         if (vorkathNpc != null) {
             vorkathNpc.click("Attack");
@@ -730,6 +738,28 @@ public class VorkathScript extends Script {
             }
         }
         return false;
+    }
+
+    private boolean isAcidPhaseStarting() {
+        return doesProjectileExistById(acidProjectileId) || doesProjectileExistById(acidRedProjectileId);
+    }
+
+    boolean switchToAcidIfStarting() {
+        if (!isAcidPhaseStarting()) {
+            return false;
+        }
+        resetAcidWalk();
+        state = State.ACID;
+        return true;
+    }
+
+    static Projectile undodgedProjectile(Iterable<Projectile> projectiles, int id, Projectile dodged) {
+        for (Projectile projectile : projectiles) {
+            if (projectile.getId() == id && projectile != dodged) {
+                return projectile;
+            }
+        }
+        return null;
     }
 
     private boolean isCloseToRelleka() {

@@ -38,6 +38,18 @@ public final class StyleResolver {
         return first;
     }
 
+    /** Short swords and daggers: Stab, Lunge and Block are the stab options (Slash is not); first one that trains no protected skill. */
+    public static int indexForStab(String[] labels, String[] xpTypes, Set<Skill> protectedSkills) {
+        for (String stab : new String[]{"Stab", "Lunge", "Block"}) {
+            for (int i = 0; i < Math.min(4, Math.min(labels.length, xpTypes.length)); i++) {
+                if (labels[i] == null || !stab.equalsIgnoreCase(labels[i].trim())) continue;
+                Set<Skill> trains = skillsOf(xpTypes[i]);
+                if (!trains.isEmpty() && trains.stream().noneMatch(protectedSkills::contains)) return i;
+            }
+        }
+        return -1;
+    }
+
     public static boolean safe(int comMode, int defMode, String[] xpTypes, Action wanted, Set<Skill> protectedSkills) {
         if (!XpGuard.allowed(wanted, protectedSkills)) return false;
         // script4525: COM_MODE 4 is autocast, and defensive autocast is the struct after it

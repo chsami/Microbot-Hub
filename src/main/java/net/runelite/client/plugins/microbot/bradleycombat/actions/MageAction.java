@@ -1,11 +1,14 @@
 package net.runelite.client.plugins.microbot.bradleycombat.actions;
 
+import net.runelite.api.Actor;
+import net.runelite.api.NPC;
 import net.runelite.client.plugins.microbot.bradleycombat.BradleyCombatConfig;
 import net.runelite.client.plugins.microbot.bradleycombat.BradleyCombatPlugin;
 import net.runelite.client.plugins.microbot.bradleycombat.enums.PrayerStyle;
 import net.runelite.client.plugins.microbot.bradleycombat.interfaces.CombatAction;
 import net.runelite.client.plugins.microbot.util.magic.Rs2CombatSpells;
 import net.runelite.client.plugins.microbot.util.magic.Rs2Magic;
+import net.runelite.client.plugins.microbot.util.npc.Rs2NpcModel;
 
 public class MageAction implements CombatAction {
     private final BradleyCombatConfig config;
@@ -40,7 +43,8 @@ public class MageAction implements CombatAction {
         new PrayOffensiveAction(config, PrayerStyle.MAGE).execute();
         new EquipAction(gearIDs).execute();
         if (BradleyCombatPlugin.validTarget()) {
-            Rs2Magic.castOn(spell.getMagicAction(), BradleyCombatPlugin.getTarget());
+            Actor target = BradleyCombatPlugin.getTarget();
+            Rs2Magic.castOn(spell.getMagicAction(), target instanceof NPC ? new Rs2NpcModel((NPC) target) : target);
         }
     }
 }

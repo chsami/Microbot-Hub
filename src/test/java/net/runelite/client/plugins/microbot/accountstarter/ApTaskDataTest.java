@@ -18,6 +18,8 @@ import java.util.Arrays;
 import java.util.List;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.junit.jupiter.api.Assumptions.assumeTrue;
 
 class ApTaskDataTest {
@@ -64,7 +66,7 @@ class ApTaskDataTest {
 
     @Test
     void shape() {
-        assertEquals(18, ApTask.values().length);
+        assertEquals(27, ApTask.values().length);
         assertEquals(Arrays.asList(ApTask.ATTACK_5, ApTask.ATTACK_10, ApTask.ATTACK_20), ApTask.of(Skill.ATTACK));
         assertEquals(13, ApTask.MAGIC_5.focusIndex());
         assertEquals(3, ApTask.MINING_5.focusIndex());
@@ -74,5 +76,27 @@ class ApTaskDataTest {
         assertEquals(10229, ApPath.COMBAT.f2pVarbit());
         assertEquals(15, ApTask.of(ApPath.COMBAT).size());
         assertEquals(3, ApTask.of(ApPath.GATHERER).size());
+    }
+
+    @Test
+    void alternativePathTasks() {
+                assertEquals(Arrays.asList(ApTask.WARRIOR_ATTACK_5), ApTask.alternative(Skill.ATTACK));
+        assertEquals(Arrays.asList(ApTask.WIZARD_MAGIC_5, ApTask.WIZARD_WATER_STRIKE, ApTask.WIZARD_MAGIC_10), ApTask.alternative(Skill.MAGIC));
+        assertEquals(6253, ApTask.WARRIOR_ATTACK_5.f2pVarbit());
+        assertEquals(10475, ApTask.WARRIOR_ATTACK_5.p2pVarbit());
+        assertEquals(2634, ApTask.WARRIOR_ATTACK_5.doneVarbit());
+        assertEquals(10477, ApTask.WARRIOR_STRENGTH_5.f2pVarbit());
+        assertEquals(10478, ApTask.WARRIOR_STRENGTH_5.p2pVarbit());
+        assertEquals(ApTask.Kind.AUTOCAST, ApTask.WIZARD_WATER_STRIKE.kind());
+        assertEquals(ApTask.Kind.EQUIP, ApTask.RANGER_IRON_ARROWS.kind());
+        assertEquals(ApTask.Kind.LEVEL, ApTask.WIZARD_MAGIC_5.kind());
+        assertEquals(10517, ApPath.WARRIOR.selectorVarbit());
+        assertEquals(10519, ApPath.RANGER.selectorVarbit());
+        assertEquals(0, ApPath.COMBAT.selectorVarbit());
+        assertTrue(ApPath.WIZARD.alternative());
+        assertFalse(ApPath.GATHERER.alternative());
+        assertEquals(java.util.Set.of(24130, 24859, 24860, 24861), ApTask.STARTER_KIT_IDS);
+        assertEquals(Skill.MAGIC, ApTask.WIZARD_WATER_STRIKE.skill());
+        assertEquals(Skill.RANGED, ApTask.RANGER_IRON_ARROWS.skill());
     }
 }

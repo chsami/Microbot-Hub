@@ -59,6 +59,8 @@ public class TrialsScript {
             new WorldPoint(3096, 2775, 0));
     private static final int RUM_INTERACTION_DISTANCE = 15;
     private static final int RUM_RETRY_TICKS = 2;
+    private static final int TRIM_RETRY_TICKS = 2;
+    private static final String TRIM_ACTION = "Trim";
     private static final int NO_PROGRESS_TICKS = 15;
     private static final int NO_PROGRESS_SECONDS = NO_PROGRESS_TICKS * 600 / 1000;
     private static final int MAX_RECOVERY_ATTEMPTS = 3;
@@ -123,6 +125,8 @@ public class TrialsScript {
 
     private int boatSpawnedAngle;
     private volatile boolean needsTrim;
+    private volatile int trimClickTick = -1;
+    private volatile boolean missingSailLogged;
     private int windMoteReleasedTick;
     private Directions hoveredHeadingDirection;
     private int boatSpawnedFineX;
@@ -214,6 +218,10 @@ public class TrialsScript {
 
             final WorldPoint hintTarget = target;
             Microbot.getClientThread().invoke(() -> client.setHintArrow(hintTarget));
+
+            if (config.autoNavigate() && needsTrim && currentTick != rumInteractionTick) {
+                trimSails(currentTick);
+            }
 
             if (config.autoNavigate() && currentTick != rumInteractionTick && !holdingRecoveryHeading) {
                 navigateToWaypoint(target);
@@ -329,6 +337,33 @@ public class TrialsScript {
         boat.sailTo(target);
     }
 
+    void trimSails(int currentTick) {
+        if (trimClickTick != -1 && currentTick - trimClickTick < TRIM_RETRY_TICKS) {
+            return;
+        }
+        var sail = findSailToTrim();
+        if (sail == null) {
+            if (!missingSailLogged) {
+                missingSailLogged = true;
+                log.info("Could not find your sails to trim them, click Trim on the sails yourself before the gust ends");
+            }
+            return;
+        }
+        log.info(trimClickTick == -1 ? "Gust of wind, trimming the sails" : "Trying again to trim the sails");
+        trimClickTick = currentTick;
+        if (!sail.click(TRIM_ACTION)) {
+            log.info("Sails not trimmed yet, trying again while the gust lasts");
+        }
+    }
+
+    Rs2TileObjectModel findSailToTrim() {
+        return Microbot.getRs2TileObjectCache().query().fromWorldView().withAction(TRIM_ACTION).firstOnClientThread();
+    }
+
+    boolean needsTrim() {
+        return needsTrim;
+    }
+
     private boolean isHoldingRecoveryHeading(int currentTick) {
         return currentTick < recoveryUntilTick && recoveryUntilTick - currentTick <= RECOVERY_HOLD_TICKS;
     }
@@ -410,6 +445,9 @@ public class TrialsScript {
         lastVisitedIndex = -1;
         navigationWatchdog.reset();
         recoveryUntilTick = -1;
+        needsTrim = false;
+        trimClickTick = -1;
+        missingSailLogged = false;
         Microbot.getClientThread().invoke(() -> client.clearHintArrow());
     }
 
@@ -713,8 +751,14 @@ public class TrialsScript {
         String TRIM_FAIL_TEXT = "the wind dies down";
         if (msg.contains(TRIM_AVAILABLE_TEXT)) {
             needsTrim = true;
+            trimClickTick = -1;
+            missingSailLogged = false;
         } else if (msg.contains(TRIM_SUCCESS_TEXT) || msg.contains(TRIM_FAIL_TEXT)) {
+            if (trimClickTick != -1) {
+                log.info(msg.contains(TRIM_SUCCESS_TEXT) ? "Trimmed the sails" : "The gust ended before the sails were trimmed");
+            }
             needsTrim = false;
+            trimClickTick = -1;
         }
     }
 

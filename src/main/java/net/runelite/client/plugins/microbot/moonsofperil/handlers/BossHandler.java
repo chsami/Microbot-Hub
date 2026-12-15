@@ -2,11 +2,13 @@ package net.runelite.client.plugins.microbot.moonsofperil.handlers;
 
 import net.runelite.api.*;
 import net.runelite.api.coords.WorldPoint;
+import net.runelite.api.gameval.ItemID;
 import net.runelite.api.gameval.ObjectID;
 import net.runelite.api.widgets.WidgetInfo;
 import net.runelite.client.plugins.microbot.Microbot;
 import net.runelite.client.plugins.microbot.moonsofperil.enums.Widgets;
 import net.runelite.client.plugins.microbot.moonsofperil.MoonsOfPerilConfig;
+import net.runelite.client.plugins.microbot.moonsofperil.MoonsOfPerilPlugin;
 import net.runelite.client.plugins.microbot.util.Rs2InventorySetup;
 import net.runelite.client.plugins.microbot.util.camera.Rs2Camera;
 import net.runelite.client.plugins.microbot.util.combat.Rs2Combat;
@@ -29,13 +31,16 @@ public final class BossHandler {
 
     private final int healthPercentage;
     private final int prayerPercentage;
+    private final int cookedBreamMinimum;
     private final boolean debugLogging;
     private static final int EAT_DELAY_TICKS = 3;
     private int nextEatTick;
+    private boolean escapeAnnounced;
 
     public BossHandler(MoonsOfPerilConfig cfg) {
         this.healthPercentage = cfg.healthPercentage();
         this.prayerPercentage = cfg.prayerPercentage();
+        this.cookedBreamMinimum = cfg.cookedBreamMinimum();
         this.debugLogging = cfg.debugLogging();
     }
 
@@ -81,15 +86,15 @@ public final class BossHandler {
 
     /** Interacts with the Boss statue and waits for the player to be teleported into Boss Arena*/
     public void enterBossArena(String bossName, int bossStatueID, WorldPoint bossWorldPoint) {
-        if (!Rs2Player.getWorldLocation().equals(bossWorldPoint)) {
+        if (!bossWorldPoint.equals(Rs2Player.getWorldLocation())) {
             if (Rs2Walker.walkFastCanvas(bossWorldPoint)) {
                 if (debugLogging) {Microbot.log("Walking to statue tile");}
             }
-            sleepUntil(() -> Rs2Player.getWorldLocation().equals(bossWorldPoint));
+            sleepUntil(() -> bossWorldPoint.equals(Rs2Player.getWorldLocation()));
         }
         if (Microbot.getRs2TileObjectCache().query().interact(bossStatueID, "Use")) {
             if (debugLogging) {Microbot.log("Entering " + bossName + " arena");}
-            sleepUntil(() -> !Rs2Player.getWorldLocation().equals(bossWorldPoint),5_000);
+            sleepUntil(() -> !bossWorldPoint.equals(Rs2Player.getWorldLocation()),5_000);
         }
     }
 
@@ -132,6 +137,37 @@ public final class BossHandler {
         if (Rs2Player.eatAt(healthPercentage)) {
             nextEatTick = tick + EAT_DELAY_TICKS;
         }
+    }
+
+    public boolean isOutOfFood() {
+        return Rs2Player.getHealthPercentage() < healthPercentage && Rs2Inventory.getInventoryFood().isEmpty();
+    }
+
+    public boolean escapeIfOutOfFood(String bossName, WorldPoint bailOutLocation) {
+        if (!isOutOfFood()) {
+            return false;
+        }
+        boolean restocks = Rs2Inventory.count(ItemID.BREAM_FISH_COOKED) < cookedBreamMinimum;
+        if (!escapeAnnounced) {
+            Microbot.log("No food left and HP below " + healthPercentage + "%, leaving the " + bossName + " fight" + (restocks ? " to get more food" : ""));
+            escapeAnnounced = true;
+        }
+        String previousStatus = Microbot.status;
+        Microbot.status = "Leaving fight: out of food";
+        boolean escaped = bossBailOut(bailOutLocation);
+        Microbot.status = previousStatus;
+        if (!escaped) {
+            Microbot.log("Could not reach the Quick-escape stairs, trying again");
+            return false;
+        }
+        escapeAnnounced = false;
+        if (!restocks) {
+            String message = "Out of food and Cooked Bream Minimum is " + cookedBreamMinimum + ", so the script cannot restock. Set Cooked Bream Minimum above 0 or bring more food, then start again.";
+            Microbot.log(message);
+            Microbot.showMessage(message, 8_000);
+            Microbot.stopPlugin(MoonsOfPerilPlugin.class);
+        }
+        return true;
     }
 
     /**
@@ -219,6 +255,11 @@ public final class BossHandler {
             eatIfNeeded();
             drinkIfNeeded();
 
+            if (isOutOfFood()) {
+                if (debugLogging) {Microbot.log("Out of food with low hitpoints, stopping the attack");}
+                break;
+            }
+
             if (!dest.equals(Rs2Player.getWorldLocation())) {
                 if (debugLogging) {Microbot.log("Not on the attack tile yet, holding the attack until the walk click lands");}
                 sleep(300);
@@ -243,15 +284,17 @@ public final class BossHandler {
     }
 
     /** Runs the player out of the arena */
-    public void bossBailOut(WorldPoint bailOutLocation) {
+    public boolean bossBailOut(WorldPoint bailOutLocation) {
         int exitStairsGroundObjectID = 53003;
         long endTime = System.currentTimeMillis() + 10_000;
 
         while (System.currentTimeMillis() < endTime) {
             if (Microbot.getRs2TileObjectCache().query().interact(exitStairsGroundObjectID)) {
-                sleepUntil(() -> Rs2Widget.isWidgetVisible(Widgets.BOSS_HEALTH_BAR.getID()),5_000);
-                if (debugLogging) {Microbot.log("Successfully bailed out of the boss arena");}
-                return;
+                if (sleepUntil(() -> !Rs2Widget.isWidgetVisible(Widgets.BOSS_HEALTH_BAR.getID()),5_000)) {
+                    if (debugLogging) {Microbot.log("Successfully bailed out of the boss arena");}
+                    return true;
+                }
+                continue;
             }
 
             if (debugLogging) {Microbot.log("Couldn't interact with the door. Attempting to move closer");}
@@ -259,6 +302,7 @@ public final class BossHandler {
             sleep(600);
         }
         if (debugLogging) {Microbot.log("Timeout: Failed to bail out of the boss arena after 10 seconds.");}
+        return false;
     }
 
     /** If current run energy is less than 80%, recharges run energy at a campfire located on the world canvas */

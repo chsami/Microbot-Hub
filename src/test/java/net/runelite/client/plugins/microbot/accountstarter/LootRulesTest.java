@@ -44,6 +44,17 @@ class LootRulesTest {
     }
 
     @Test
+    void f2pRunesTaken() {
+        assertTrue(LootRules.take(ItemID.MINDRUNE, 5, choices(false), false));
+        assertTrue(LootRules.take(ItemID.DEATHRUNE, 1, choices(false), false));
+    }
+
+    @Test
+    void membersRunesLeft() {
+        assertFalse(LootRules.take(ItemID.BLOODRUNE, 5, choices(false), false));
+    }
+
+    @Test
     void itemsInOnePileEachGetTheirOwnLootKey() {
         WorldPoint tile = new WorldPoint(3254, 3283, 0);
         assertNotEquals(CombatActivity.lootKey(526, tile), CombatActivity.lootKey(1739, tile));

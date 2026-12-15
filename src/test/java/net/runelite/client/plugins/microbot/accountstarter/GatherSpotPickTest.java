@@ -19,7 +19,8 @@ import net.runelite.client.plugins.microbot.accountstarter.run.GatherActivity;
 import org.junit.jupiter.api.Test;
 
 class GatherSpotPickTest {
-    private static final List<Spot> TREES = Spots.usable(ApTask.WOODCUTTING_5, 1, true);
+    // both tree spots: the Mugger filter (castle trees) is covered in SpotsTest
+    private static final List<Spot> TREES = Spots.forTask(ApTask.WOODCUTTING_5);
 
     @Test
     void prefersOneSpotButNotAlways() {
@@ -86,5 +87,14 @@ class GatherSpotPickTest {
     void sidesOnlyNotDiagonals() {
         assertTrue(GatherActivity.adjacent(new WorldPoint(3223, 3147, 0), new WorldPoint(3223, 3148, 0)));
         assertFalse(GatherActivity.adjacent(new WorldPoint(3223, 3147, 0), new WorldPoint(3224, 3148, 0)));
+    }
+
+    @Test
+    void aRestartKeepsTheSpotTheAccountStandsIn() {
+        Spot first = TREES.get(0);
+        net.runelite.api.coords.WorldPoint at = first.getCenter().dx(2);
+        assertEquals(first, GatherActivity.standingIn(TREES, at, Set.of()));
+        assertNull(GatherActivity.standingIn(TREES, at, Set.of(first.getName())));
+        assertNull(GatherActivity.standingIn(TREES, new net.runelite.api.coords.WorldPoint(3000, 3000, 0), Set.of()));
     }
 }

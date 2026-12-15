@@ -16,14 +16,16 @@ import net.runelite.client.plugins.microbot.util.walker.Rs2Walker;
 import net.runelite.client.plugins.microbot.util.widget.Rs2Widget;
 import net.runelite.client.plugins.microbot.api.tileobject.models.Rs2TileObjectModel;
 
+import java.util.Arrays;
 import java.util.Map;
+import java.util.OptionalInt;
 import java.util.concurrent.TimeUnit;
 
 
 public class AutoSmeltingScript extends Script {
 
     static boolean coalBagEmpty;
-    static final int coalBag = 12019;
+    static final int[] COAL_BAGS = {ItemID.COAL_BAG, ItemID.COAL_BAG_OPEN};
     boolean hasBeenFilled = false;
 
     public boolean run(AutoSmeltingConfig config) {
@@ -44,7 +46,7 @@ public class AutoSmeltingScript extends Script {
                 if (currentSmithing < requiredSmithing) {
                     Microbot.log("Smithing " + currentSmithing + " is below the " + requiredSmithing
                             + " required for " + config.SELECTED_BAR_TYPE() + ". Shutting down.");
-                    super.shutdown();
+                    shutdown();
                     return;
                 }
 
@@ -67,22 +69,23 @@ public class AutoSmeltingScript extends Script {
                     sleep(600,1200);
                     if (!Rs2Player.isInMemberWorld()) {
                         Rs2Bank.depositAll();
-                    } else if (Rs2Player.isMember()) Rs2Bank.depositAllExcept(coalBag);
+                    } else if (Rs2Player.isMember()) Rs2Bank.depositAllExcept(ItemID.COAL_BAG, ItemID.COAL_BAG_OPEN);
                     // depositAll fires a menu click and returns before the next game tick
                     // processes it. Wait for slots to free so the upcoming withdrawX isn't
                     // blocked by Rs2Bank's "inventory full of the wrong item" guard.
                     sleepUntil(() -> !Rs2Inventory.isFull(), 3000);
-                    if (config.SELECTED_BAR_TYPE().getId() == ItemID.IRON_BAR && Rs2Bank.hasItem(ItemID.RING_OF_FORGING) && !Rs2Equipment.isWearing(ItemID.RING_OF_FORGING)) {
+                    boolean memberWorld = Rs2Player.isInMemberWorld();
+                    if (memberWorld && config.SELECTED_BAR_TYPE().getId() == ItemID.IRON_BAR && Rs2Bank.hasItem(ItemID.RING_OF_FORGING) && !Rs2Equipment.isWearing(ItemID.RING_OF_FORGING)) {
                         Rs2Bank.withdrawAndEquip(ItemID.RING_OF_FORGING);
                         return;
                     }
                     for (int i : new int[]{ItemID.GOLD_BAR}) {
                         int selectedBar = config.SELECTED_BAR_TYPE().getId();
-                        if (selectedBar == i && Rs2Bank.hasItem(ItemID.GAUNTLETS_OF_GOLDSMITHING) && !Rs2Equipment.isWearing(ItemID.GAUNTLETS_OF_GOLDSMITHING)) {
+                        if (memberWorld && selectedBar == i && Rs2Bank.hasItem(ItemID.GAUNTLETS_OF_GOLDSMITHING) && !Rs2Equipment.isWearing(ItemID.GAUNTLETS_OF_GOLDSMITHING)) {
                             Rs2Bank.withdrawAndEquip(ItemID.GAUNTLETS_OF_GOLDSMITHING);
                             return;
                         }
-                        if (selectedBar != i && (Rs2Bank.hasItem(ItemID.SMITHING_UNIFORM_GLOVES) || Rs2Bank.hasItem(ItemID.SMITHING_UNIFORM_GLOVES_ICE)) && !Rs2Equipment.isWearing(ItemID.SMITHING_UNIFORM_GLOVES_ICE) && !Rs2Equipment.isWearing(ItemID.SMITHING_UNIFORM_GLOVES)) {
+                        if (memberWorld && selectedBar != i && (Rs2Bank.hasItem(ItemID.SMITHING_UNIFORM_GLOVES) || Rs2Bank.hasItem(ItemID.SMITHING_UNIFORM_GLOVES_ICE)) && !Rs2Equipment.isWearing(ItemID.SMITHING_UNIFORM_GLOVES_ICE) && !Rs2Equipment.isWearing(ItemID.SMITHING_UNIFORM_GLOVES)) {
                             if (Rs2Bank.hasItem(ItemID.SMITHING_UNIFORM_GLOVES_ICE)) {
                                 Rs2Bank.withdrawAndEquip(ItemID.SMITHING_UNIFORM_GLOVES_ICE);
                                 return;
@@ -103,16 +106,19 @@ public class AutoSmeltingScript extends Script {
                         }
                     }
 
-                    if (needsCoalBag && Rs2Bank.hasItem(coalBag) && !Rs2Inventory.hasItem(coalBag) && Rs2Player.isInMemberWorld()) {
-                        Rs2Bank.withdrawItem(coalBag);
-                        return;
+                    if (needsCoalBag && !Rs2Inventory.hasItem(COAL_BAGS) && Rs2Player.isInMemberWorld()) {
+                        OptionalInt bankedCoalBag = Arrays.stream(COAL_BAGS).filter(Rs2Bank::hasItem).findFirst();
+                        if (bankedCoalBag.isPresent()) {
+                            Rs2Bank.withdrawItem(bankedCoalBag.getAsInt());
+                            return;
+                        }
                     }
 
-                    if (!needsCoalBag && Rs2Inventory.hasItem(coalBag)) {
-                        Rs2Bank.depositItems(coalBag);
+                    if (!needsCoalBag && Rs2Inventory.hasItem(COAL_BAGS)) {
+                        Rs2Bank.depositItems(COAL_BAGS);
                         return;
                     }
-                    if ((coalBagEmpty || !hasBeenFilled) && Rs2Inventory.hasItem(coalBag) && Rs2Player.isInMemberWorld()) {
+                    if ((coalBagEmpty || !hasBeenFilled) && Rs2Inventory.hasItem(COAL_BAGS) && Rs2Player.isInMemberWorld()) {
                         handleCoalBag();
                     }
                     withdrawRightAmountOfMaterials(config);
@@ -163,7 +169,7 @@ public class AutoSmeltingScript extends Script {
 
     private boolean inventoryHasMaterialsForOneBar(AutoSmeltingConfig config) {
         if (!coalBagEmpty && hasBeenFilled) {
-            Rs2Inventory.interact(coalBag, "Empty");
+            Rs2Inventory.interact(COAL_BAGS, "Empty");
             Rs2Inventory.waitForInventoryChanges(3000);
             return true;
         }
@@ -180,7 +186,7 @@ public class AutoSmeltingScript extends Script {
         for (Map.Entry<Ores, Integer> requiredMaterials : config.SELECTED_BAR_TYPE().getRequiredMaterials().entrySet()) {
             Integer amountForOne = requiredMaterials.getValue();
             String name = requiredMaterials.getKey().toString();
-            int totalAmount = Rs2Inventory.hasItem(coalBag)
+            int totalAmount = Rs2Inventory.hasItem(COAL_BAGS)
                     ? config.SELECTED_BAR_TYPE().getWithdrawalsWithCoalBag(Rs2Inventory.capacity()).get(requiredMaterials.getKey())
                     : config.SELECTED_BAR_TYPE().maxBarsForFullInventory() * amountForOne;
             if (!Rs2Bank.hasBankItem(name, totalAmount, true)) {
@@ -199,7 +205,7 @@ public class AutoSmeltingScript extends Script {
     }
 
     private void handleCoalBag() {
-        boolean fullCoalBag = Rs2Inventory.interact(coalBag, "Fill");
+        boolean fullCoalBag = Rs2Inventory.interact(COAL_BAGS, "Fill");
         if (!fullCoalBag)
             return;
         sleep(300, 1200);

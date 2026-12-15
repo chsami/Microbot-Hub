@@ -1,6 +1,7 @@
 package net.runelite.client.plugins.microbot.accountstarter.run;
 
 import java.awt.event.KeyEvent;
+import java.util.AbstractMap.SimpleImmutableEntry;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collections;
@@ -16,9 +17,14 @@ import java.util.function.Predicate;
 import java.util.function.Supplier;
 import java.util.stream.Collectors;
 import lombok.extern.slf4j.Slf4j;
+import net.runelite.api.Client;
+import net.runelite.api.GameObject;
 import net.runelite.api.NPCComposition;
 import net.runelite.api.Player;
 import net.runelite.api.Skill;
+import net.runelite.api.Tile;
+import net.runelite.api.WorldView;
+import net.runelite.api.coords.LocalPoint;
 import net.runelite.api.coords.WorldArea;
 import net.runelite.api.coords.WorldPoint;
 import net.runelite.client.plugins.microbot.Microbot;
@@ -44,7 +50,6 @@ import net.runelite.client.plugins.microbot.util.dialogues.Rs2Dialogue;
 import net.runelite.client.plugins.microbot.util.inventory.Rs2Inventory;
 import net.runelite.client.plugins.microbot.util.keyboard.Rs2Keyboard;
 import net.runelite.client.plugins.microbot.util.player.Rs2Player;
-import net.runelite.client.plugins.microbot.util.tile.Rs2Tile;
 import net.runelite.client.plugins.microbot.util.walker.Rs2Walker;
 import net.runelite.client.plugins.microbot.util.widget.Rs2Widget;
 
@@ -54,11 +59,13 @@ public final class GatherActivity extends WalkingActivity {
     static final long UNMARKED_MS = 120_000;
     private static final long SEARCH_MS = 10_000;
     private static final int MAX_REPICKS = 3;
+    private static final int MAX_ROTATIONS = 3;
     private static final int MAX_FAILURES = 5;
     private static final int MAX_BANK_VISITS = 8;
     private static final int MAX_COOK_FAILS = 3;
     private static final long SHARE_AFTER_MS = 20_000;
-    private static final int BUSY_GAP_MS = 1800;
+    private static final int BUSY_GAP_MIN_MS = 550;
+    private static final int BUSY_GAP_MAX_MS = 900;
     private static final int COOK_REACH = 6;
     private static final double FAVOURITE_CHANCE = 0.75;
     private static final Set<String> NET_ACTIONS = Set.of("net", "small net");
@@ -88,10 +95,13 @@ public final class GatherActivity extends WalkingActivity {
     private long idleWait;
     private Next side;
     private long allTakenSince;
+    private int rotations;
     private WorldPoint anchor;
     private boolean cookBlocked;
     private int cookFails;
     private int failures;
+    private int clickedId = -1;
+    private WorldPoint clickedTile;
 
     public GatherActivity(ApTask task, Choices choices, Supplier<AccountSnapshot> snapshots, ApPace pace, Random random,
                           Habits habits, long spotSeed) {
@@ -131,7 +141,7 @@ public final class GatherActivity extends WalkingActivity {
             return Outcome.parked(UNMARKED);
         }
         if (!XpGuard.allowed(gatherAction, choices.getProtectedSkills())) {
-            return Outcome.parked(skill.getName() + " is protected");
+            return Outcome.unavailable(skill.getName() + " is protected");
         }
         if (kit != null) {
             Outcome o = whileWalking(null, () -> kit.prepare(Needs.forTask(task, s), keep(s)));
@@ -151,18 +161,26 @@ public final class GatherActivity extends WalkingActivity {
             whileWalking("away from the " + name, () -> Attackers.escape(attacker, pace, random));
             return fail("a " + name + " kept attacking");
         }
-        if (busy()) {
+        // a stump or empty rock: the next pick starts at once (gather() still waits the human reaction time)
+        boolean gone = clickedGone();
+        if (gone) {
+            clickedId = -1;
             idleSince = 0;
-            return Outcome.cont();
+        } else {
+            if (busy()) {
+                idleSince = 0;
+                AntiBan.gathering(skill);
+                return Outcome.cont();
+            }
+            if (idleSince == 0) {
+                idleSince = now;
+                boolean gatherNext = spot != null && side == null && s.getFreeSlots() > Math.max(0, bankAt);
+                idleWait = gatherNext ? pace.reclickMs(random) : pace.reactionMs(random);
+                return Outcome.cont();
+            }
+            if (now - idleSince < idleWait) return Outcome.cont();
+            idleSince = 0;
         }
-        if (idleSince == 0) {
-            idleSince = now;
-            boolean gatherNext = spot != null && side == null && s.getFreeSlots() > Math.max(0, bankAt);
-            idleWait = gatherNext ? pace.reclickMs(random) : pace.reactionMs(random);
-            return Outcome.cont();
-        }
-        if (now - idleSince < idleWait) return Outcome.cont();
-        idleSince = 0;
         if (side != null && sideStillApplies(side, s)) {
             return doSide(side, s);
         }
@@ -175,16 +193,16 @@ public final class GatherActivity extends WalkingActivity {
             side = n;
             return doSide(n, s);
         }
-        return gather(s, now);
+        return gather(s, now, !gone);
     }
 
     /** A rock gives one ore, so never take one another player is mining. */
-    private Rs2TileObjectModel pickRock(List<Rs2TileObjectModel> rocks, WorldPoint me, long now) {
+    private Rs2TileObjectModel pickRock(List<Rs2TileObjectModel> rocks, WorldPoint me, long now, Set<WorldPoint> reach) {
         if (rocks.isEmpty() || me == null) return null;
         List<WorldPoint> miners = otherMiners();
         List<WorldPoint> rockTiles = rocks.stream().map(Rs2TileObjectModel::getWorldLocation).collect(Collectors.toList());
         if (anchor == null || miners.contains(anchor)) {
-            anchor = bestAnchor(rockTiles, t -> Rs2Tile.isWalkable(t), miners, me, random);
+            anchor = bestAnchor(rockTiles, reach::contains, miners, me, random);
         }
         if (anchor != null && !me.equals(anchor)) {
             walkPlace = "a mining spot";
@@ -194,17 +212,25 @@ public final class GatherActivity extends WalkingActivity {
         }
         List<Rs2TileObjectModel> free = rocks.stream().filter(r -> !occupied(r.getWorldLocation(), miners))
                 .filter(r -> anchor == null || adjacent(anchor, r.getWorldLocation()))
-                .sorted(Comparator.comparingInt(r -> r.getWorldLocation().distanceTo(me))).limit(3).collect(Collectors.toList());
+                .map(r -> new SimpleImmutableEntry<>(r, r.getWorldLocation().distanceTo(me)))
+                .sorted(Comparator.comparingInt(SimpleImmutableEntry::getValue)).limit(3).map(SimpleImmutableEntry::getKey)
+                .collect(Collectors.toList());
         if (!free.isEmpty()) {
             allTakenSince = 0;
+            rotations = 0;
             return free.get(random.nextInt(free.size()));
         }
         if (allTakenSince == 0) allTakenSince = now;
-        if (now - allTakenSince > SHARE_AFTER_MS && random.nextDouble() < habits.getLootSkip()) {
+        if (shareDue(now, allTakenSince)) {
             allTakenSince = 0;
             return nearest(rocks, me);
         }
         return null;
+    }
+
+    /** Every rock has been taken for longer than SHARE_AFTER_MS: share the nearest one. */
+    static boolean shareDue(long now, long takenSince) {
+        return takenSince > 0 && now - takenSince > SHARE_AFTER_MS;
     }
 
     public static boolean adjacent(WorldPoint tile, WorldPoint rock) {
@@ -264,11 +290,12 @@ public final class GatherActivity extends WalkingActivity {
         return now - reachedAt > UNMARKED_MS;
     }
 
-    private Outcome gather(AccountSnapshot s, long now) {
+    private Outcome gather(AccountSnapshot s, long now, boolean alreadyWaited) {
         if (Rs2Inventory.isItemSelected()) Rs2Inventory.deselect();
         if (spot == null) {
             List<Spot> usable = Spots.usable(task, s.getLevels().getOrDefault(skill, 1), skiller());
-            spot = pickSpot(usable, spotSeed, random, triedSpots);
+            Spot here = standingIn(usable, s.getLocation(), triedSpots);
+            spot = here != null ? here : pickSpot(usable, spotSeed, random, triedSpots);
             anchor = null; // a tile beside the last spot's rocks would walk back there
             refused.clear();
             searchStart = 0;
@@ -281,25 +308,30 @@ public final class GatherActivity extends WalkingActivity {
         int reach = spot.getRadius() + 4;
         Set<WorldPoint> walkable = Reach.tiles();
         if (skill == Skill.FISHING) {
-            Rs2NpcModel npc = Microbot.getRs2NpcCache().query().withNames(spot.getTargets().toArray(new String[0]))
+            Rs2NpcModel npc = Microbot.getRs2NpcCache().query().fromWorldView().withNames(spot.getTargets().toArray(new String[0]))
                     .where(n -> netAction(n) != null && !refused.contains(n.getWorldLocation())
                             && Reach.touches(new WorldArea(n.getWorldLocation(), 1, 1), walkable))
                     .within(spot.getCenter(), reach).nearestOnClientThread();
             if (npc != null) {
                 String op = Microbot.getClientThread().runOnClientThreadOptional(() -> netAction(npc)).orElse(null);
-                Global.sleep((int) pace.reactionMs(random));
-                return started(op != null && npc.click(op), npc.getWorldLocation(), s);
+                if (!alreadyWaited) Global.sleep((int) pace.reactionMs(random));
+                return started(op != null && HumanClick.npc(npc, op), npc.getWorldLocation(), s);
             }
         } else {
             String op = gatherAction == Action.CHOP ? "Chop down" : "Mine";
-            List<Rs2TileObjectModel> found = Microbot.getRs2TileObjectCache().query().ofType(TileObjectType.GAME)
+            List<Rs2TileObjectModel> found = Microbot.getRs2TileObjectCache().query().fromWorldView().ofType(TileObjectType.GAME)
                     .withNames(spot.getTargets().toArray(new String[0])).withAction(op)
                     .where(o -> !refused.contains(o.getWorldLocation()) && Reach.touches(o.getWorldArea(), walkable))
                     .within(spot.getCenter(), reach).toListOnClientThread();
-            Rs2TileObjectModel obj = gatherAction == Action.MINE ? pickRock(found, s.getLocation(), now) : nearest(found, s.getLocation());
+            Rs2TileObjectModel obj = gatherAction == Action.MINE ? pickRock(found, s.getLocation(), now, walkable) : nearest(found, s.getLocation());
             if (obj != null) {
-                Global.sleep((int) pace.reactionMs(random));
-                return started(obj.click(op), obj.getWorldLocation(), s);
+                if (!alreadyWaited) Global.sleep((int) pace.reactionMs(random));
+                boolean clicked = HumanClick.object(obj, op);
+                if (clicked) {
+                    clickedId = obj.getId();
+                    clickedTile = obj.getWorldLocation(); // scene min tile: a 2x2 tree is registered on all four
+                }
+                return started(clicked, obj.getWorldLocation(), s);
             }
         }
         if (!near) {
@@ -313,8 +345,12 @@ public final class GatherActivity extends WalkingActivity {
         triedSpots.add(spot.getName());
         spot = null;
         if (allTakenSince > 0) {
-            if (triedSpots.size() >= Spots.forTask(task).size()) triedSpots.clear();
-            return Outcome.cont();
+            if (triedSpots.size() >= Spots.forTask(task).size()) {
+                triedSpots.clear();
+                rotations++;
+            }
+            // past the rotations, fall through to the repick park below
+            if (rotations < MAX_ROTATIONS) return Outcome.cont();
         }
         if (++repicks > MAX_REPICKS) {
             return Outcome.parked("found nothing to gather at " + String.join(", ", triedSpots));
@@ -325,17 +361,53 @@ public final class GatherActivity extends WalkingActivity {
     private Outcome started(boolean clicked, WorldPoint at, AccountSnapshot s) {
         searchStart = 0;
         int dist = s.getLocation().distanceTo2D(at);
-        boolean ok = clicked && Global.sleepUntil(this::busy, Math.min(8000, 1800 + 600 * dist));
+        long since = System.currentTimeMillis();
+        // the old node's animation ended under BUSY_GAP_MS ago: only movement or an animation after the click counts
+        boolean ok = clicked && Global.sleepUntil(() -> Rs2Player.isMoving()
+                        || (skill == Skill.FISHING && Rs2Player.isInteracting())
+                        || Rs2Player.isAnimating((int) Math.max(1, System.currentTimeMillis() - since)),
+                Math.min(8000, 1800 + 600 * dist));
         if (ok) {
             failures = 0;
+            repicks = 0;
+            triedSpots.clear();
+            AntiBan.afterAction();
             return Outcome.cont();
         }
+        // another player taking the resource first is ordinary waiting, not a refusal
+        if (clicked && clickedGone()) return Outcome.cont();
         refused.add(at);
         return fail("the " + skill.getName() + " target at " + at + " did not respond");
     }
 
+    /** True when the clicked object id is no longer among the tile's game objects. */
+    static boolean depleted(int clickedId, List<Integer> idsNowOnTile) {
+        return !idsNowOnTile.contains(clickedId);
+    }
+
+    private boolean clickedGone() {
+        if (clickedId < 0 || clickedTile == null) return false;
+        List<Integer> now = Microbot.getClientThread().runOnClientThreadOptional(() -> {
+            Client client = Microbot.getClient();
+            Player me = client.getLocalPlayer();
+            WorldView wv = me == null ? null : me.getWorldView();
+            if (wv == null || wv.getScene() == null || wv.getPlane() != clickedTile.getPlane()) return null;
+            LocalPoint lp = LocalPoint.fromWorld(wv, clickedTile);
+            if (lp == null) return null;
+            Tile t = wv.getScene().getTiles()[wv.getPlane()][lp.getSceneX()][lp.getSceneY()];
+            if (t == null) return null;
+            List<Integer> ids = new ArrayList<>();
+            for (GameObject go : t.getGameObjects()) {
+                if (go != null) ids.add(go.getId());
+            }
+            return ids;
+        }).orElse(null);
+        return now != null && depleted(clickedId, now);
+    }
+
     private boolean busy() {
-        return Rs2Player.isAnimating(BUSY_GAP_MS) || Rs2Player.isMoving()
+        int gap = BUSY_GAP_MIN_MS + random.nextInt(BUSY_GAP_MAX_MS - BUSY_GAP_MIN_MS + 1);
+        return Rs2Player.isAnimating(gap) || Rs2Player.isMoving()
                 || (skill == Skill.FISHING && Rs2Player.isInteracting());
     }
 
@@ -387,15 +459,14 @@ public final class GatherActivity extends WalkingActivity {
         }
         // one fish cooks at once with no menu
         if (Rs2Inventory.itemQuantity(raw) == 1) {
-            return fire.click() && Global.sleepUntil(() -> Rs2Inventory.itemQuantity(raw) == 0, 5000) ? null : "the last fish did not cook";
+            return HumanClick.object(fire, "Use") && Global.sleepUntil(() -> Rs2Inventory.itemQuantity(raw) == 0, 5000) ? null : "the last fish did not cook";
         }
-        if (!fire.click() || !Global.sleepUntil(Rs2Widget::isProductionWidgetOpen, 5000)) {
+        if (!HumanClick.object(fire, "Use") || !Global.sleepUntil(Rs2Widget::isProductionWidgetOpen, 5000)) {
             return "the cook menu did not open";
         }
         Global.sleep((int) pace.reactionMs(random));
         Rs2Keyboard.keyPress(KeyEvent.VK_SPACE);
-        Global.sleepUntil(Rs2Player::isAnimating, 3000);
-        return null;
+        return Global.sleepUntil(Rs2Player::isAnimating, 3000) ? null : "cooking did not start";
     }
 
     private Outcome cookFailed(String reason) {
@@ -426,6 +497,13 @@ public final class GatherActivity extends WalkingActivity {
         return Outcome.cont();
     }
 
+    /** A restart mid-task keeps working where the account stands, as a player would, instead of re-rolling the spot. */
+    public static Spot standingIn(List<Spot> usable, WorldPoint here, Set<String> tried) {
+        if (here == null) return null;
+        return usable.stream().filter(sp -> !tried.contains(sp.getName()) && sp.getCenter().getPlane() == here.getPlane()
+                && sp.getCenter().distanceTo(here) <= sp.getRadius() + 3).findFirst().orElse(null);
+    }
+
     public static Spot pickSpot(List<Spot> usable, long spotSeed, Random r, Set<String> tried) {
         List<Spot> left = usable.stream().filter(sp -> !tried.contains(sp.getName())).collect(Collectors.toList());
         if (left.isEmpty()) return null;
@@ -442,7 +520,7 @@ public final class GatherActivity extends WalkingActivity {
             if (Rs2Walker.walkTo(to, distance)) return Outcome.cont();
             // spot centres can be water or a busy tile: stopping inside the spot's area is arriving
             WorldPoint at = Rs2Player.getWorldLocation();
-            return at != null && at.getPlane() == to.getPlane() && at.distanceTo(to) <= arriveWithin ? Outcome.cont() : fail("could not reach " + place);
+            return at != null && at.getPlane() == to.getPlane() && at.distanceTo(to) <= arriveWithin ? Outcome.cont() : fail("could not reach " + place, true);
         });
     }
 
@@ -461,7 +539,7 @@ public final class GatherActivity extends WalkingActivity {
     }
 
     static Rs2TileObjectModel cookTarget() {
-        return Microbot.getRs2TileObjectCache().query().ofType(TileObjectType.GAME).withNames(COOK_TARGETS)
+        return Microbot.getRs2TileObjectCache().query().fromWorldView().ofType(TileObjectType.GAME).withNames(COOK_TARGETS)
                 .nearestOnClientThread(COOK_REACH);
     }
 
@@ -486,7 +564,11 @@ public final class GatherActivity extends WalkingActivity {
     }
 
     private Outcome fail(String reason) {
+        return fail(reason, false);
+    }
+
+    private Outcome fail(String reason, boolean walk) {
         log.info("Account Starter: gather: {}", reason);
-        return ++failures >= MAX_FAILURES ? Outcome.parked(reason) : Outcome.cont();
+        return ++failures >= MAX_FAILURES ? Outcome.parked(reason) : walk ? Outcome.navigationFailed(reason) : Outcome.interactionFailed(reason);
     }
 }

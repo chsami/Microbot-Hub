@@ -59,7 +59,7 @@ public interface ValeTotemConfig extends Config {
     @ConfigItem(
             keyName = "logType",
             name = "Log Type",
-            description = "Select which logs to use for fletching",
+            description = "Which logs to fletch. Numbers are the Fletching level needed for shortbow/longbow.",
             position = 0
     )
     default LogType logType() {
@@ -139,24 +139,34 @@ public interface ValeTotemConfig extends Config {
             return requiredLevel;
         }
 
+        public int getRequiredLevel(BowType bowType) {
+            return requiredLevel + bowType.getExtraLevel();
+        }
+
         @Override
         public String toString() {
-            return displayName + " (" + requiredLevel + " Fletching)";
+            return displayName + " (" + getRequiredLevel(BowType.SHORTBOW) + "/" + getRequiredLevel(BowType.LONGBOW) + ")";
         }
     }
 
     enum BowType {
-        SHORTBOW("Shortbow"),
-        LONGBOW("Longbow");
+        SHORTBOW("Shortbow", 0),
+        LONGBOW("Longbow", 5);
 
         private final String displayName;
+        private final int extraLevel;
 
-        BowType(String displayName) {
+        BowType(String displayName, int extraLevel) {
             this.displayName = displayName;
+            this.extraLevel = extraLevel;
         }
 
         public String getDisplayName() {
             return displayName;
+        }
+
+        public int getExtraLevel() {
+            return extraLevel;
         }
 
         @Override

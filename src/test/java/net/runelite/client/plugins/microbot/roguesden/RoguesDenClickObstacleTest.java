@@ -5,6 +5,7 @@ import net.runelite.api.gameval.ItemID;
 import net.runelite.client.plugins.microbot.Microbot;
 import net.runelite.client.plugins.microbot.api.tileobject.Rs2TileObjectCache;
 import net.runelite.client.plugins.microbot.api.tileobject.Rs2TileObjectQueryable;
+import net.runelite.client.plugins.microbot.api.tileobject.models.Rs2TileObjectModel;
 import net.runelite.client.plugins.microbot.util.Global;
 import net.runelite.client.plugins.microbot.util.camera.Rs2Camera;
 import net.runelite.client.plugins.microbot.util.inventory.Rs2Inventory;
@@ -21,12 +22,15 @@ import org.mockito.MockedStatic;
 import java.lang.reflect.Method;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.function.BooleanSupplier;
+import java.util.function.Predicate;
 
 import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
+import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.startsWith;
+import static org.mockito.Mockito.RETURNS_SELF;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.mockStatic;
 import static org.mockito.Mockito.never;
@@ -42,6 +46,13 @@ class RoguesDenClickObstacleTest {
     private static final Obstacles.Obstacle WALL_STAND = new Obstacles.Obstacle(2992, 5088, "Stand");
     private static final Obstacles.Obstacle WALL_SEARCH = new Obstacles.Obstacle(2992, 5088, "Search", 7249, 750);
     private static final Obstacles.Obstacle AFTER_WALL = new Obstacles.Obstacle(2993, 5088, "Stand");
+    private static final Obstacles.Obstacle[] GRILL_MAZE = {
+            new Obstacles.Obstacle(3040, 5070, "Stand"),
+            new Obstacles.Obstacle(3039, 5070, "Open", 7255, 0),
+            new Obstacles.Obstacle(3038, 5069, "Stand"),
+            new Obstacles.Obstacle(3038, 5068, "Open", 7255, 0),
+            new Obstacles.Obstacle(3037, 5052, "Run")
+    };
 
     private Obstacles.Obstacle[] previousObstacles;
 
@@ -189,7 +200,7 @@ class RoguesDenClickObstacleTest {
     void logsStuckStandStepOnlyTwicePerTile() throws Exception {
         Obstacles.OBSTACLES = new Obstacles.Obstacle[]{ENTRANCE, WALL_STAND, WALL_SEARCH, AFTER_WALL};
         RoguesDenScript script = new RoguesDenScript();
-        int firings = 4;
+        int firings = RoguesDenScript.STUCK_WALK_REPORTS;
 
         try (MockedStatic<Microbot> microbot = mockStatic(Microbot.class);
              MockedStatic<Rs2Player> player = mockStatic(Rs2Player.class);
@@ -208,6 +219,7 @@ class RoguesDenClickObstacleTest {
             camera.verify(() -> Rs2Camera.angleToTile(WALL_STAND.getTile()), times(firings));
             microbot.verify(() -> Microbot.log(startsWith("Can't reach")), times(1));
             microbot.verify(() -> Microbot.log(startsWith("Still can't reach")), times(1));
+            microbot.verify(() -> Microbot.showMessage(anyString()), never());
 
             player.when(Rs2Player::getWorldLocation).thenReturn(new WorldPoint(2989, 5087, 1));
             for (int i = 0; i <= RoguesDenScript.STUCK_WALK_ATTEMPTS; i++) {
@@ -242,6 +254,156 @@ class RoguesDenClickObstacleTest {
             camera.verifyNoInteractions();
             microbot.verify(() -> Microbot.log(anyString()), never());
         }
+    }
+
+    @Test
+    void stopsWithReasonWhenStandStepStaysUnreachable() throws Exception {
+        Obstacles.OBSTACLES = new Obstacles.Obstacle[]{ENTRANCE, WALL_STAND, WALL_SEARCH, AFTER_WALL};
+        RoguesDenScript script = new RoguesDenScript();
+        int ticks = (RoguesDenScript.STUCK_WALK_ATTEMPTS + 1) * (RoguesDenScript.STUCK_WALK_REPORTS + 1);
+
+        try (MockedStatic<Microbot> microbot = mockStatic(Microbot.class);
+             MockedStatic<Rs2Player> player = mockStatic(Rs2Player.class);
+             MockedStatic<Rs2Random> random = mockStatic(Rs2Random.class);
+             MockedStatic<Rs2Walker> walker = mockStatic(Rs2Walker.class);
+             MockedStatic<Rs2Camera> camera = mockStatic(Rs2Camera.class);
+             MockedStatic<Global> global = mockStatic(Global.class)) {
+            player.when(Rs2Player::getWorldLocation).thenReturn(new WorldPoint(2988, 5087, 1));
+            random.when(() -> Rs2Random.between(1, 10)).thenReturn(1);
+            walker.when(() -> Rs2Walker.walkFastCanvas(WALL_STAND.getTile())).thenReturn(true);
+
+            for (int i = 0; i < ticks - 1; i++) {
+                clickObstacle(script);
+            }
+            microbot.verify(() -> Microbot.showMessage(anyString()), never());
+
+            clickObstacle(script);
+
+            microbot.verify(() -> Microbot.log(
+                    "Can't reach the maze tile marked '1: Stand' on the overlay (2992, 5088)."
+                            + " Turning the camera and trying again."));
+            microbot.verify(() -> Microbot.log(
+                    "Still can't reach the maze tile marked '1: Stand' (2992, 5088)."
+                            + " Click that tile yourself within a few seconds, or the script will stop."));
+            microbot.verify(() -> Microbot.showMessage(
+                    "Rogues' Den stopped: your character couldn't reach the maze tile marked '1: Stand'"
+                            + " on the overlay (2992, 5088). Walk onto that marked tile yourself,"
+                            + " opening any grill or door in the way, then start the script again."));
+            walker.verify(() -> Rs2Walker.walkFastCanvas(WALL_STAND.getTile()), times(ticks - 1));
+            camera.verify(() -> Rs2Camera.angleToTile(WALL_STAND.getTile()), times(RoguesDenScript.STUCK_WALK_REPORTS));
+        }
+    }
+
+    @Test
+    void closestObstacleSkipsPassedGrillOnDistanceTie() {
+        assertEquals(2, RoguesDenScript.closestObstacleIndex(GRILL_MAZE, 0, new WorldPoint(3038, 5070, 1)));
+    }
+
+    @Test
+    void closestObstacleKeepsStandStepBeforeWallSearchOnSameTile() {
+        Obstacles.Obstacle[] obstacles = {ENTRANCE, WALL_STAND, WALL_SEARCH, AFTER_WALL};
+
+        assertEquals(1, RoguesDenScript.closestObstacleIndex(obstacles, 0, WALL_STAND.getTile()));
+    }
+
+    @Test
+    void closestObstacleKeepsFirstWhenPlayerIsOnAnotherPlane() {
+        assertEquals(0, RoguesDenScript.closestObstacleIndex(new Obstacles.Obstacle[]{ENTRANCE, NEXT}, 0, OUTSIDE_ENTRANCE));
+    }
+
+    @Test
+    void walksToStandStepInsteadOfReopeningPassedGrill() throws Exception {
+        Obstacles.OBSTACLES = GRILL_MAZE;
+        RoguesDenScript script = new RoguesDenScript();
+        script.currentObstacleIndex = 1;
+
+        try (MockedStatic<Microbot> microbot = mockStatic(Microbot.class);
+             MockedStatic<Rs2Player> player = mockStatic(Rs2Player.class);
+             MockedStatic<Rs2Random> random = mockStatic(Rs2Random.class);
+             MockedStatic<Rs2Walker> walker = mockStatic(Rs2Walker.class);
+             MockedStatic<Global> global = mockStatic(Global.class)) {
+            player.when(Rs2Player::getWorldLocation).thenReturn(new WorldPoint(3038, 5070, 1));
+            random.when(() -> Rs2Random.between(1, 10)).thenReturn(1);
+            walker.when(() -> Rs2Walker.walkFastCanvas(GRILL_MAZE[2].getTile())).thenReturn(true);
+
+            assertFalse(clickObstacle(script));
+
+            walker.verify(() -> Rs2Walker.walkFastCanvas(GRILL_MAZE[2].getTile()));
+            microbot.verify(Microbot::getRs2TileObjectCache, never());
+        }
+    }
+
+    @Test
+    void opensGrillAtObstacleTileNotNearestGrill() throws Exception {
+        Obstacles.OBSTACLES = GRILL_MAZE;
+        RoguesDenScript script = new RoguesDenScript();
+        script.currentObstacleIndex = 1;
+        Rs2TileObjectQueryable query = mock(Rs2TileObjectQueryable.class, RETURNS_SELF);
+        Rs2TileObjectCache cache = mock(Rs2TileObjectCache.class);
+        when(cache.query()).thenReturn(query);
+
+        try (MockedStatic<Microbot> microbot = mockStatic(Microbot.class);
+             MockedStatic<Rs2Player> player = mockStatic(Rs2Player.class);
+             MockedStatic<Rs2Random> random = mockStatic(Rs2Random.class);
+             MockedStatic<Rs2Walker> walker = mockStatic(Rs2Walker.class);
+             MockedStatic<Global> global = mockStatic(Global.class)) {
+            microbot.when(Microbot::getRs2TileObjectCache).thenReturn(cache);
+            player.when(Rs2Player::getWorldLocation).thenReturn(GRILL_MAZE[2].getTile());
+            random.when(() -> Rs2Random.between(1, 10)).thenReturn(1);
+            when(query.interact()).thenReturn(true);
+
+            assertFalse(clickObstacle(script));
+
+            microbot.verify(() -> Microbot.log(anyString()), never());
+            @SuppressWarnings("unchecked")
+            ArgumentCaptor<Predicate<Rs2TileObjectModel>> filter = ArgumentCaptor.forClass(Predicate.class);
+            verify(query).withId(7255);
+            verify(query).where(filter.capture());
+            verify(query).interact();
+            verify(query, never()).interact(7255);
+            assertTrue(filter.getValue().test(grillAt(new WorldPoint(3038, 5068, 1))));
+            assertFalse(filter.getValue().test(grillAt(new WorldPoint(3037, 5070, 1))));
+            assertFalse(filter.getValue().test(grillAt(new WorldPoint(3039, 5070, 1))));
+            walker.verifyNoInteractions();
+        }
+    }
+
+    @Test
+    void logsOnceWhenGrillAtObstacleTileIsNotFound() throws Exception {
+        Obstacles.OBSTACLES = GRILL_MAZE;
+        RoguesDenScript script = new RoguesDenScript();
+        script.currentObstacleIndex = 1;
+        Rs2TileObjectQueryable query = mock(Rs2TileObjectQueryable.class, RETURNS_SELF);
+        Rs2TileObjectCache cache = mock(Rs2TileObjectCache.class);
+        when(cache.query()).thenReturn(query);
+
+        try (MockedStatic<Microbot> microbot = mockStatic(Microbot.class);
+             MockedStatic<Rs2Player> player = mockStatic(Rs2Player.class);
+             MockedStatic<Rs2Random> random = mockStatic(Rs2Random.class);
+             MockedStatic<Rs2Walker> walker = mockStatic(Rs2Walker.class);
+             MockedStatic<Global> global = mockStatic(Global.class)) {
+            microbot.when(Microbot::getRs2TileObjectCache).thenReturn(cache);
+            player.when(Rs2Player::getWorldLocation).thenReturn(GRILL_MAZE[2].getTile());
+            random.when(() -> Rs2Random.between(1, 10)).thenReturn(1);
+            when(query.interact()).thenReturn(false);
+
+            for (int i = 0; i < 3; i++) {
+                clickObstacle(script);
+            }
+
+            microbot.verify(() -> Microbot.log(anyString()), times(1));
+            microbot.verify(() -> Microbot.log(
+                    "Can't find the grill at 3038, 5068 (overlay step '3: Open')."
+                            + " Open it yourself if the script doesn't continue."));
+            verify(query, times(3)).interact();
+            walker.verifyNoInteractions();
+        }
+    }
+
+    private static Rs2TileObjectModel grillAt(WorldPoint location) {
+        Rs2TileObjectModel grill = mock(Rs2TileObjectModel.class);
+        when(grill.getWorldLocation()).thenReturn(location);
+        return grill;
     }
 
     private static boolean clickObstacle(RoguesDenScript script) throws Exception {
