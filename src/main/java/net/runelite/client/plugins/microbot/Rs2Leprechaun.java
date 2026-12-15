@@ -15,7 +15,7 @@ import java.util.Map;
 
 /**
  * Shared utility for interacting with the Tool Leprechaun's exchange interface.
- * Included in every plugin JAR via the build system, alongside PluginConstants.
+ * A plugin that uses it lists it in its shared-sources.txt so it is compiled and bundled into that plugin's JAR.
  */
 public final class Rs2Leprechaun {
 
