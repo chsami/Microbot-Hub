@@ -37,6 +37,9 @@ public class RoguesDenScript extends Script {
     /** ...and once at the bank, keep drinking until completely full. Kept separate from the
      *  trigger so the few percent spent walking to the maze entrance can never send us back. */
     private static final int RUN_ENERGY_TARGET = 100;
+    static final int MAZE_MIN_RUN_ENERGY = 10;
+    static final int MAZE_RESTED_RUN_ENERGY = 30;
+    private static final int MAX_REST_MS = 120_000;
     private static final List<String> STAMINA_DOSES = dosesLowestFirst(Collections.singletonList(Rs2Potion.getStaminaPotion()));
     private static final List<String> ENERGY_DOSES = dosesLowestFirst(Rs2Potion.getRestoreEnergyPotionsVariants());
     private static final int TRAPPED_WALL_ID = 7249;
@@ -191,6 +194,11 @@ public class RoguesDenScript extends Script {
                     if (storeAllItemsInBank()) return;
                     if (useEnergyPotions()) return;
                     if (useStaminaPotion()) return;
+                    if (!hasEnergyPotionInBank && !hasStaminaPotionInBank && !Rs2Player.hasStaminaActive()
+                            && Rs2Player.getRunEnergy() < RUN_ENERGY_THRESHOLD) {
+                        restForRunEnergy(RUN_ENERGY_THRESHOLD);
+                        return;
+                    }
 
                     enterMinigame();
                     return;
@@ -235,10 +243,9 @@ public class RoguesDenScript extends Script {
             return true;
         }
 
-        if (playerLocation.equals(currentObstacle.getTile())) {
-            // interact with nextObstacle
-            handleObstacle(nextObstacle);
-        } else if (isWallSearchApproach(currentObstacle, nextObstacle, playerLocation)) {
+        if (playerLocation.equals(currentObstacle.getTile())
+                || isWallSearchApproach(currentObstacle, nextObstacle, playerLocation)) {
+            currentObstacleIndex = Math.min(closestIndex + 1, OBSTACLES.length - 2);
             handleObstacle(nextObstacle);
         } else {
             if (currentObstacle.getTile().equals(new WorldPoint(3028, 5056, 0))) { //item requirement before going to obstacle
@@ -259,11 +266,11 @@ public class RoguesDenScript extends Script {
         int closestDistance = Integer.MAX_VALUE;
         for (int i = fromIndex; i < obstacles.length; i++) {
             int distance = playerLocation.distanceTo(obstacles[i].getTile());
-            boolean tiesPassedObject = closest != -1
+            boolean tieGoesForward = closest != -1
                     && distance == closestDistance
                     && distance != Integer.MAX_VALUE
-                    && obstacles[closest].getObjectId() != -1;
-            if (closest == -1 || distance < closestDistance || tiesPassedObject) {
+                    && (obstacles[closest].getObjectId() != -1 || !obstacles[closest].getTile().equals(obstacles[i].getTile()));
+            if (closest == -1 || distance < closestDistance || tieGoesForward) {
                 closest = i;
                 closestDistance = distance;
             }
@@ -451,13 +458,18 @@ public class RoguesDenScript extends Script {
         }
     }
 
+    private void restForRunEnergy(int target) {
+        Microbot.status = "Resting until " + target + "% run energy";
+        Microbot.log("Run energy is low and no potions are left: resting until " + target + "%...");
+        sleepUntil(() -> Rs2Player.getRunEnergy() >= target, MAX_REST_MS);
+    }
+
     private void handleObstacle(Obstacles.Obstacle obstacle) {
         if (obstacle.getHint().equalsIgnoreCase("Crack"))
             mazeRunsCompleted++;
 
-        if ((obstacle != OBSTACLES[OBSTACLES.length - 3]) && (obstacle.getHint().equalsIgnoreCase("run") || obstacle.getHint().equalsIgnoreCase("take")) && Rs2Player.getRunEnergy() < 10) {
-            Microbot.log("Restoring run energy...");
-            sleep(60_000, 120_000);
+        if ((obstacle != OBSTACLES[OBSTACLES.length - 3]) && (obstacle.getHint().equalsIgnoreCase("run") || obstacle.getHint().equalsIgnoreCase("take")) && Rs2Player.getRunEnergy() < MAZE_MIN_RUN_ENERGY) {
+            restForRunEnergy(MAZE_RESTED_RUN_ENERGY);
             return;
         }
         if (Rs2Random.between(1, 10) == 7) {
