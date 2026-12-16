@@ -5,14 +5,21 @@ import java.lang.reflect.Field;
 import java.lang.reflect.Method;
 import java.util.Collections;
 import java.util.List;
+import java.util.function.BooleanSupplier;
 import net.runelite.api.Quest;
 import net.runelite.api.QuestState;
+import net.runelite.client.plugins.microbot.Microbot;
+import net.runelite.client.plugins.microbot.api.npc.Rs2NpcCache;
+import net.runelite.client.plugins.microbot.api.npc.Rs2NpcQueryable;
+import net.runelite.client.plugins.microbot.api.npc.models.Rs2NpcModel;
 import net.runelite.client.plugins.microbot.api.tileobject.models.Rs2TileObjectModel;
 import net.runelite.client.plugins.microbot.inventorysetups.InventorySetup;
+import net.runelite.client.plugins.microbot.util.dialogues.Rs2Dialogue;
 import net.runelite.client.plugins.microbot.util.inventory.Rs2Inventory;
 import net.runelite.client.plugins.microbot.util.inventory.Rs2ItemModel;
 import net.runelite.client.plugins.microbot.util.player.Rs2Player;
 import org.junit.jupiter.api.Test;
+import org.mockito.MockedStatic;
 import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.Mockito.*;
 
@@ -114,6 +121,61 @@ class PyramidPlunderScriptActionsTest {
         try (var inventory = mockStatic(Rs2Inventory.class)) {
             assertEquals(false, survive.invoke(script, view, true));
             inventory.verifyNoInteractions();
+        }
+    }
+
+    private static PyramidPlunderScript lobbyScript(Rs2NpcModel mummy, MockedStatic<Microbot> microbot) throws Exception {
+        PyramidPlunderScript script = new PyramidPlunderScript();
+        set(script, "config", mock(PyramidPlunderConfig.class));
+        BaseProfileDro profile = mock(BaseProfileDro.class);
+        when(profile.performAction(any(), anyBoolean(), any(BooleanSupplier.class)))
+                .thenAnswer(call -> ((BooleanSupplier) call.getArgument(2)).getAsBoolean());
+        set(script, "profile", profile);
+        Rs2NpcCache cache = mock(Rs2NpcCache.class);
+        Rs2NpcQueryable query = mock(Rs2NpcQueryable.class);
+        when(cache.query()).thenReturn(query);
+        when(query.withName(anyString())).thenReturn(query);
+        when(query.within(anyInt())).thenReturn(query);
+        when(query.nearestOnClientThread()).thenReturn(mummy);
+        microbot.when(Microbot::getRs2NpcCache).thenReturn(cache);
+        microbot.when(Microbot::isLoggedIn).thenReturn(true);
+        return script;
+    }
+
+    @Test void lobbyContinuesMummyDialogueInsteadOfRestartingIt() throws Exception {
+        Rs2NpcModel mummy = mock(Rs2NpcModel.class);
+        try (var microbot = mockStatic(Microbot.class); var dialogue = mockStatic(Rs2Dialogue.class)) {
+            PyramidPlunderScript script = lobbyScript(mummy, microbot);
+            dialogue.when(Rs2Dialogue::hasContinue).thenReturn(true);
+            invoke(script, "lobby", nested("View"));
+            dialogue.verify(Rs2Dialogue::clickContinue);
+            verify(mummy, never()).click(anyString());
+        }
+    }
+
+    @Test void lobbyPicksTheStartOptionInsteadOfRestartingTheDialogue() throws Exception {
+        Rs2NpcModel mummy = mock(Rs2NpcModel.class);
+        try (var microbot = mockStatic(Microbot.class); var dialogue = mockStatic(Rs2Dialogue.class)) {
+            PyramidPlunderScript script = lobbyScript(mummy, microbot);
+            dialogue.when(Rs2Dialogue::hasSelectAnOption).thenReturn(true);
+            dialogue.when(() -> Rs2Dialogue.hasDialogueOption(PyramidPlunderScript.MUMMY_START_OPTION)).thenReturn(true);
+            invoke(script, "lobby", nested("View"));
+            dialogue.verify(() -> Rs2Dialogue.clickOption(PyramidPlunderScript.MUMMY_START_OPTION));
+            verify(mummy, never()).click(anyString());
+
+            set(script, "nextPacedClickAt", 0L);
+            invoke(script, "lobby", nested("View"));
+            verify(mummy, never()).click(anyString());
+        }
+    }
+
+    @Test void lobbyStartsTheMinigameWhenNoDialogueIsOpen() throws Exception {
+        Rs2NpcModel mummy = mock(Rs2NpcModel.class);
+        try (var microbot = mockStatic(Microbot.class); var dialogue = mockStatic(Rs2Dialogue.class)) {
+            PyramidPlunderScript script = lobbyScript(mummy, microbot);
+            invoke(script, "lobby", nested("View"));
+            verify(mummy).click("Start-minigame");
+            dialogue.verify(Rs2Dialogue::clickContinue, never());
         }
     }
 
