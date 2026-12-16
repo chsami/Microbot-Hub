@@ -394,12 +394,7 @@ public class MmCavesScript extends Script {
         long now = System.currentTimeMillis();
         int stallLimitMs = route.stallLimitMs(routeWaypointIndex, ROUTE_STALL_MS);
         if (now - lastRouteProgressTime > stallLimitMs) {
-            String obstacle = route.obstacleNameForWaypoint(routeWaypointIndex);
-            String tile = tileText(waypoints.get(routeWaypointIndex));
-            Microbot.log("MM Caves stopped: stuck on " + route + " for " + (stallLimitMs / 1000) + " seconds before "
-                    + (obstacle != null ? "the " + obstacle + " (tile " + tile + ")" : "tile " + tile)
-                    + ". Trying to log out. Get past this spot by hand, or report it with this tile,"
-                    + " then start MM Caves again. [waypoint " + (routeWaypointIndex + 1) + "]");
+            Microbot.log(MmCavesDecisions.routeStallMessage(route, routeWaypointIndex, stallLimitMs));
             stopAndLog();
             return;
         }
@@ -437,7 +432,7 @@ public class MmCavesScript extends Script {
         String name = route.obstacleNameForWaypoint(index);
         if (obstacle == null) {
             if (obstacleWaitLoggedIndex != index) {
-                Microbot.log("Waiting for the " + name + " to load near " + tileText(objectTile));
+                Microbot.log("Waiting for the " + name + " to load near " + MmCavesDecisions.tileText(objectTile));
                 obstacleWaitLoggedIndex = index;
             }
             lastRouteClickTime = System.currentTimeMillis();
@@ -450,17 +445,11 @@ public class MmCavesScript extends Script {
             routeWaypointIndex++;
             lastRouteProgressTime = System.currentTimeMillis();
         } else if (hasFallenOffRoute()) {
-            Microbot.log("MM Caves stopped: you fell off the " + name + " on " + route
-                    + " into the pit below. Trying to log out. When you log back in, leave the pit by hand"
-                    + " or teleport out, go back to the Jungle Grass entrance, then start MM Caves again.");
+            Microbot.log(MmCavesDecisions.leftRouteMessage(route, index));
             stopAndLog();
         } else {
             Microbot.log(name + " crossing did not finish yet, trying again");
         }
-    }
-
-    private static String tileText(WorldPoint point) {
-        return point.getX() + ", " + point.getY();
     }
 
     private boolean hasLandedOnWaypoint(int index) {
@@ -634,7 +623,7 @@ public class MmCavesScript extends Script {
         Rs2Player.logout();
         if (!sleepUntil(() -> !Microbot.isLoggedIn(), 5000)) {
             Microbot.log("Could not log out: the game blocks this for 10 seconds after combat. MM Caves has stopped:"
-                    + " take over now, drink a prayer potion if you need one and get to safety.");
+                    + " take over now, drink a prayer potion if you have one left and get to safety.");
         }
         Plugin PlayerAssistPlugin = Microbot.getPlugin(MmCavesPlugin.class.getName());
         Microbot.stopPlugin(PlayerAssistPlugin);

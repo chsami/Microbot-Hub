@@ -54,7 +54,8 @@ The aggro reset area is highlighted with yellow lines.
    balance itself, and tries each crossing again once if it does not finish.
    If it gets stuck or falls off an obstacle, it stops and tries to log out
    (the game blocks this during combat) instead of carrying on. The log then
-   tells you which obstacle or tile it stopped at. If you fell off into the pit
+   tells you which tile to stand on: get past the obstacle by hand, stand on
+   exactly that tile, then start MM Caves again. If you fell off into the pit
    below, leave the pit by hand or teleport out when you log back in, go back
    to the Jungle Grass entrance, then start MM Caves again. If logging out is
    blocked, the log says so: take over straight away.
@@ -95,7 +96,7 @@ targets apply. Unmapped selections intentionally stop before moving.
 ## Changelog
 ### 1.0.5
 - Hole 2 now crosses the Gap, Rope swing, Vine and Log balance instead of getting stuck before the Gap.
-- If the route gets stuck or you fall off an obstacle, the plugin stops and tries to log out, and the log names the obstacle and tile. If the game blocks the logout during combat, the log tells you to take over.
+- If the route gets stuck or you fall off an obstacle, the plugin stops and tries to log out, and the log names the obstacle and the tile to stand on before you start again. If the game blocks the logout during combat, the log tells you to take over.
 
 ### 1.0.4
 - Kandarin headgear (any tier) and the Abyssal lantern now count as a light source.
