@@ -1,7 +1,9 @@
 package net.runelite.client.plugins.microbot.varrockcleaner;
 
 import com.google.inject.Provides;
+import net.runelite.api.events.ChatMessage;
 import net.runelite.client.config.ConfigManager;
+import net.runelite.client.eventbus.Subscribe;
 import net.runelite.client.plugins.Plugin;
 import net.runelite.client.plugins.PluginDescriptor;
 import net.runelite.client.plugins.microbot.PluginConstants;
@@ -21,7 +23,7 @@ import javax.inject.Inject;
 )
 public class VarrockCleanerPlugin extends Plugin {
 
-    public static final String version = "1.0.6";
+    public static final String version = "1.0.7";
     static final String CONFIG = "varrockmuseum";
 
     @Inject
@@ -40,6 +42,12 @@ public class VarrockCleanerPlugin extends Plugin {
         script.stop();
     }
 
+    @Subscribe
+    public void onChatMessage(ChatMessage chatMessage) {
+        if (VarrockCleanerScript.isKitRefusal(chatMessage.getType(), chatMessage.getMessage())) {
+            script.onKitRefused();
+        }
+    }
 
     @Provides
     VarrockCleanerConfig provideConfig(ConfigManager configManager) {
