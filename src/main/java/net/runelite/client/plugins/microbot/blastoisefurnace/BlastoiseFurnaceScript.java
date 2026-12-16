@@ -385,7 +385,7 @@ public class BlastoiseFurnaceScript extends Script {
     }
 
     private boolean isTakePromptOpen() {
-        return Rs2Widget.hasWidget("What would you like to take?") || Rs2Widget.hasWidget("How many would you like");
+        return Rs2Widget.isProductionWidgetOpen();
     }
 
     private boolean dispenserOffersTake() {

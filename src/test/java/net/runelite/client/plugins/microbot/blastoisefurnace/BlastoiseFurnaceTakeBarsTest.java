@@ -58,7 +58,7 @@ class BlastoiseFurnaceTakeBarsTest {
         previousCache = swapMicrobotField("rs2TileObjectCache", cache);
 
         widgets = mockStatic(Rs2Widget.class);
-        widgets.when(() -> Rs2Widget.hasWidget(anyString())).thenAnswer(invocation -> promptOpen.get());
+        widgets.when(Rs2Widget::isProductionWidgetOpen).thenAnswer(invocation -> promptOpen.get());
         keyboard = mockStatic(Rs2Keyboard.class);
         keyboard.when(() -> Rs2Keyboard.keyPress(KeyEvent.VK_SPACE)).thenAnswer(invocation -> {
             if (presses.incrementAndGet() > pressesDropped) {
@@ -103,6 +103,22 @@ class BlastoiseFurnaceTakeBarsTest {
 
         assertEquals(1, presses.get());
         verify(query, never()).interact(BLAST_FURNACE_DISPENSER, "Take");
+    }
+
+    @Test
+    void clicksTheDispenserWhenPromptTextLingersButTheTakeInterfaceIsClosed() {
+        widgets.when(() -> Rs2Widget.hasWidget(anyString())).thenReturn(true);
+        dispenserOffersTake();
+        when(query.interact(BLAST_FURNACE_DISPENSER, "Take")).thenAnswer(invocation -> {
+            promptOpen.set(true);
+            return true;
+        });
+
+        assertTrue(script().awaitDispenserTake());
+        assertTrue(script().takeBarsFromDispenser());
+
+        assertEquals(1, presses.get());
+        verify(query, times(1)).interact(BLAST_FURNACE_DISPENSER, "Take");
     }
 
     @Test
