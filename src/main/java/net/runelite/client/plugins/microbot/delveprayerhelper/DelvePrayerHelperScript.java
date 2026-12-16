@@ -89,7 +89,7 @@ public class DelvePrayerHelperScript extends Script {
 
         // Find soonest impact
         Map.Entry<Projectile, Integer> next = incomingProjectiles.entrySet().stream()
-                .filter(e -> e.getValue() - currentTick > 1)
+                .filter(e -> e.getValue() > currentTick)
                 .min(Map.Entry.<Projectile, Integer>comparingByValue().thenComparingInt(e -> e.getKey().getEndCycle()))
                 .orElse(null);
 
