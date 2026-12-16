@@ -160,13 +160,29 @@ class VorkathScriptTest {
     void acidPhaseAttacksOnlyFromALongSafeRunInTheLane() {
         VorkathScript script = new VorkathScript(null);
 
-        assertTrue(script.canAttackDuringAcid(VORKATH, new WorldPoint(2270, 4054, 0)));
-        assertFalse(script.canAttackDuringAcid(VORKATH, new WorldPoint(2270, 4056, 0)));
+        assertTrue(script.canAttackDuringAcid(VORKATH, new WorldPoint(2270, 4054, 0), false));
+        assertFalse(script.canAttackDuringAcid(VORKATH, new WorldPoint(2270, 4056, 0), false));
 
         script.getAcidPools().add(new WorldPoint(2273, 4054, 0));
 
-        assertFalse(script.canAttackDuringAcid(VORKATH, new WorldPoint(2270, 4054, 0)));
+        assertFalse(script.canAttackDuringAcid(VORKATH, new WorldPoint(2270, 4054, 0), false));
         assertEquals(3, script.safeRunLength(VORKATH, new WorldPoint(2270, 4054, 0)));
+    }
+
+    @Test
+    void acidPhaseNeverAttacksWhileRapidDragonfireIsInFlight() {
+        VorkathScript script = new VorkathScript(null);
+
+        assertFalse(script.canAttackDuringAcid(VORKATH, new WorldPoint(2270, 4054, 0), true));
+        assertFalse(script.canAttackDuringAcid(VORKATH, new WorldPoint(2274, 4054, 0), true));
+    }
+
+    @Test
+    void acidPhaseEatsOnceAndWaitsForTheFoodDelayBeforeEatingAgain() {
+        assertTrue(VorkathScript.acidEatReady(100, -1));
+        assertFalse(VorkathScript.acidEatReady(101, 100));
+        assertFalse(VorkathScript.acidEatReady(102, 100));
+        assertTrue(VorkathScript.acidEatReady(103, 100));
     }
 
     @Test

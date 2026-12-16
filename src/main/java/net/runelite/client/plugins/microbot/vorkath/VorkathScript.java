@@ -79,6 +79,7 @@ public class VorkathScript extends Script {
     final String ZOMBIFIED_SPAWN = "Zombified Spawn";
     static final String NO_RELLEKKA_TELEPORT_MESSAGE = "Vorkath stopped: you died and there is no Rellekka teleport or Teleport to house tab in your inventory or bank, so the script cannot get back to Torfinn for your items. Get your items back from Torfinn in Rellekka yourself, put Rellekka teleport tabs in your bank (or Teleport to house tabs if your house is in Rellekka and 'POH in Rellekka' is on), then start the script again at a bank.";
     static final int MIN_WOOX_RUN = 4;
+    static final int ACID_EAT_DELAY_TICKS = 3;
     private static final int[] WOOX_ROW_OFFSETS = {0, 2, 3, 4};
     private final int whiteProjectileId = 395;
     private final int redProjectileId = 1481;
@@ -88,6 +89,7 @@ public class VorkathScript extends Script {
     private WorldPoint acidWalkTarget;
     private WorldPoint lastAcidPlayerLoc;
     private int lastAcidTick = -1;
+    private int lastAcidEatTick = -1;
     private Projectile dodgedBomb;
     private boolean teleportAwayMissingLogged = false;
     public int vorkathSessionKills = 0;
@@ -881,8 +883,9 @@ public class VorkathScript extends Script {
         return run[1] - run[0] + 1;
     }
 
-    boolean canAttackDuringAcid(WorldPoint vorkathLoc, WorldPoint playerLoc) {
-        return playerLoc.getY() == vorkathLoc.getY() - 8
+    boolean canAttackDuringAcid(WorldPoint vorkathLoc, WorldPoint playerLoc, boolean rapidFireInFlight) {
+        return !rapidFireInFlight
+                && playerLoc.getY() == vorkathLoc.getY() - 8
                 && isWooxTile(vorkathLoc, playerLoc)
                 && isTileSafe(playerLoc)
                 && safeRunLength(vorkathLoc, playerLoc) >= MIN_WOOX_RUN;
@@ -937,6 +940,11 @@ public class VorkathScript extends Script {
         acidWalkTarget = null;
         lastAcidPlayerLoc = null;
         lastAcidTick = -1;
+        lastAcidEatTick = -1;
+    }
+
+    static boolean acidEatReady(int tick, int lastEatTick) {
+        return lastEatTick < 0 || tick - lastEatTick >= ACID_EAT_DELAY_TICKS;
     }
 
     private void handleAcidWalk() {
@@ -980,14 +988,16 @@ public class VorkathScript extends Script {
         }
         lastAcidTick = tick;
 
-        Rs2Player.eatAt(60);
+        if (acidEatReady(tick, lastAcidEatTick) && Rs2Player.eatAt(60)) {
+            lastAcidEatTick = tick;
+        }
 
         boolean moved = !playerLocation.equals(lastAcidPlayerLoc);
         lastAcidPlayerLoc = playerLocation;
 
         if (playerLocation.equals(acidWalkTarget) && isTileSafe(acidWalkTarget)) {
             acidWalkTarget = null;
-            if (canAttackDuringAcid(vorkathLoc, playerLocation)) {
+            if (canAttackDuringAcid(vorkathLoc, playerLocation, hasRedAcidProj)) {
                 vorkath.click("Attack");
                 return;
             }
@@ -999,7 +1009,7 @@ public class VorkathScript extends Script {
         }
         if (target.equals(playerLocation)) {
             acidWalkTarget = null;
-            if (canAttackDuringAcid(vorkathLoc, playerLocation)) {
+            if (canAttackDuringAcid(vorkathLoc, playerLocation, hasRedAcidProj)) {
                 vorkath.click("Attack");
             }
             return;
