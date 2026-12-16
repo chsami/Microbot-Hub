@@ -46,6 +46,32 @@ class DungeonRouteTest {
     }
 
     @Test
+    void obstaclesHaveReadableNames() {
+        DungeonRoute route = DungeonRoute.HOLE_2;
+        assertEquals("Gap", route.obstacleNameForWaypoint(11));
+        assertEquals("Rope swing", route.obstacleNameForWaypoint(13));
+        assertEquals("Vine", route.obstacleNameForWaypoint(15));
+        assertEquals("Log balance", route.obstacleNameForWaypoint(18));
+        assertEquals("Pressure pad", route.obstacleNameForWaypoint(8));
+        assertEquals("Squeeze hole", route.obstacleNameForWaypoint(10));
+        assertEquals(null, route.obstacleNameForWaypoint(12));
+    }
+
+    @Test
+    void stallLimitLeavesRoomForOneRetryOnEveryAgilityObstacle() {
+        DungeonRoute route = DungeonRoute.HOLE_2;
+        int base = 15000;
+        assertEquals(base, route.stallLimitMs(12, base));
+        assertEquals(base, route.stallLimitMs(8, base));
+        assertEquals(base, route.stallLimitMs(10, base));
+        for (int index : new int[]{11, 13, 15, 18}) {
+            int timeout = route.agilityObstacleForWaypoint(index).landingTimeoutMs;
+            assertTrue(route.stallLimitMs(index, base) > 2 * timeout + 1800,
+                    "Waypoint " + index + " stalls before a second crossing attempt can finish");
+        }
+    }
+
+    @Test
     void routeHasNoWaypointsInsideBalanceObstacles() {
         DungeonRoute route = DungeonRoute.HOLE_2;
         assertFalse(route.waypoints().contains(new WorldPoint(2549, 9159, 1)));

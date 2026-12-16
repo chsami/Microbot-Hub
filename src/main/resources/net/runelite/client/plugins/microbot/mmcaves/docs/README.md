@@ -50,9 +50,14 @@ The aggro reset area is highlighted with yellow lines.
 1. Webwalk to the Jungle Grass entrance at `(2714,2788,0)` and investigate it.
 2. Follow the selected recorded route to its numbered hole. Route 2 was recorded
    on one character; dungeon paths can differ between characters. The plugin
-   crosses the route's pressure pads, holes, gap, vines and log itself. If it
-   gets stuck or falls off an obstacle, it logs out instead of standing in the
-   caves.
+   crosses the route's pressure pads, holes, Gap, Rope swing, Vine and Log
+   balance itself, and tries each crossing again once if it does not finish.
+   If it gets stuck or falls off an obstacle, it stops and tries to log out
+   (the game blocks this during combat) instead of carrying on. The log then
+   tells you which obstacle or tile it stopped at. If you fell off into the pit
+   below, leave the pit by hand or teleport out when you log back in, go back
+   to the Jungle Grass entrance, then start MM Caves again. If logging out is
+   blocked, the log says so: take over straight away.
 3. Check the cavern through the hole; world-hop if occupied, then enter.
 4. Walk to the training area and attack using chinchompas or magic.
 5. Move between the recorded tiles to stack monkeys. If required supplies run
@@ -88,6 +93,10 @@ targets apply. Unmapped selections intentionally stop before moving.
 ---
 
 ## Changelog
+### 1.0.5
+- Hole 2 now crosses the Gap, Rope swing, Vine and Log balance instead of getting stuck before the Gap.
+- If the route gets stuck or you fall off an obstacle, the plugin stops and tries to log out, and the log names the obstacle and tile. If the game blocks the logout during combat, the log tells you to take over.
+
 ### 1.0.4
 - Kandarin headgear (any tier) and the Abyssal lantern now count as a light source.
 - Torches and candles must be lit: an unlit Torch or Candle no longer counts, so light it before you start.

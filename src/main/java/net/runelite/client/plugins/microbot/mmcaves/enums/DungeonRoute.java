@@ -84,6 +84,20 @@ public enum DungeonRoute {
                 || agilityObstacleForWaypoint(index) != null;
     }
 
+    public String obstacleNameForWaypoint(int index) {
+        AgilityObstacle agility = agilityObstacleForWaypoint(index);
+        if (agility != null) return agility.displayName;
+        if (pressurePadForWaypoint(index) != null) return "Pressure pad";
+        if (squeezeHoleForWaypoint(index) != null) return "Squeeze hole";
+        return null;
+    }
+
+    public int stallLimitMs(int index, int baseMs) {
+        AgilityObstacle agility = agilityObstacleForWaypoint(index);
+        if (agility == null) return baseMs;
+        return Math.max(baseMs, 2 * agility.landingTimeoutMs + RETRY_ALLOWANCE_MS);
+    }
+
     public boolean hasLandedOn(int index, WorldPoint location) {
         if (index < 0 || index >= waypoints.size() || location == null) return false;
         WorldPoint landing = waypoints.get(index);
@@ -94,21 +108,25 @@ public enum DungeonRoute {
     }
 
     public enum AgilityObstacle {
-        GAP(28766, "Jump-across", 7000),
-        ROPE_SWING(28754, "Swing", 7000),
-        VINE(28755, "Walk on", 15000),
-        LOG_BALANCE(28763, "Walk-on", 15000);
+        GAP(28766, "Jump-across", "Gap", 7000),
+        ROPE_SWING(28754, "Swing", "Rope swing", 7000),
+        VINE(28755, "Walk on", "Vine", 15000),
+        LOG_BALANCE(28763, "Walk-on", "Log balance", 15000);
 
         public final int objectId;
         public final String action;
+        public final String displayName;
         public final int landingTimeoutMs;
 
-        AgilityObstacle(int objectId, String action, int landingTimeoutMs) {
+        AgilityObstacle(int objectId, String action, String displayName, int landingTimeoutMs) {
             this.objectId = objectId;
             this.action = action;
+            this.displayName = displayName;
             this.landingTimeoutMs = landingTimeoutMs;
         }
     }
+
+    private static final int RETRY_ALLOWANCE_MS = 3000;
 
     @Override
     public String toString() { return label; }
