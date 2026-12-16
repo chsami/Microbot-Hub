@@ -8,15 +8,21 @@ import net.runelite.client.plugins.microbot.Microbot;
 import net.runelite.client.plugins.microbot.Script;
 import net.runelite.client.plugins.microbot.util.dialogues.Rs2Dialogue;
 import net.runelite.client.plugins.microbot.util.equipment.Rs2Equipment;
+import net.runelite.client.plugins.microbot.util.inventory.InteractOrder;
 import net.runelite.client.plugins.microbot.util.inventory.Rs2Inventory;
 import net.runelite.client.plugins.microbot.util.inventory.Rs2ItemModel;
 import net.runelite.client.plugins.microbot.util.keyboard.Rs2Keyboard;
 import org.slf4j.event.Level;
 
 import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.Collection;
+import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Set;
 import java.util.concurrent.TimeUnit;
 import java.util.function.Predicate;
+import java.util.stream.Collectors;
 
 public class VarrockCleanerScript extends Script {
 
@@ -31,7 +37,9 @@ public class VarrockCleanerScript extends Script {
     private static final EquipmentInventorySlot[] WORN_KIT_SLOTS = {EquipmentInventorySlot.GLOVES, EquipmentInventorySlot.BOOTS};
     static final String[] CARRIED_KIT = {"Rock pick", "Trowel", "Specimen brush"};
     static final String KIT_REFUSED_TEXT = "full archaeology kit";
-    static final String KIT_REFUSED_REASON = "Museum Cleaner stopped: the specimen table needs the full archaeology kit. Wear Leather gloves and Leather boots and carry a Rock pick, Trowel and Specimen brush (from the Tools rack), then start again.";
+    static final String KIT_REFUSED_REASON = "Museum Cleaner stopped: the specimen table says you need the full archaeology kit. Check that you are wearing Leather gloves and Leather boots and have a Rock pick, Trowel and Specimen brush in your inventory. If you have them all, take a fresh set from the Tools rack, then start again.";
+    static final String UNCLEANED_FIND = "Uncleaned find";
+    static final String ANTIQUE_LAMP = "Antique lamp";
     static final int MAX_CRATE_ATTEMPTS = 5;
     static final String CRATE_REASON = "Museum Cleaner stopped: your finds did not go into the Storage crate after " + MAX_CRATE_ATTEMPTS + " tries. Add them to the crate yourself, then start again.";
     private static final String[] RARE_ITEMS = {
@@ -50,6 +58,7 @@ public class VarrockCleanerScript extends Script {
     private volatile boolean kitRefused;
     private boolean triedToolsRack;
     private int crateAttempts;
+    private String[] itemsToKeep;
 
     public boolean run(VarrockCleanerConfig config) {
         shutdown();
@@ -57,10 +66,15 @@ public class VarrockCleanerScript extends Script {
         kitRefused = false;
         triedToolsRack = false;
         crateAttempts = 0;
+        itemsToKeep = null;
 
         mainScheduledFuture = scheduledExecutorService.scheduleWithFixedDelay(() -> {
             try {
                 if (!Microbot.isLoggedIn() || !super.run()) return;
+
+                if (itemsToKeep == null) {
+                    itemsToKeep = keptItems(Rs2Inventory.items().map(Rs2ItemModel::getName).collect(Collectors.toList()));
+                }
 
                 switch (currentState) {
                     case TAKE_UNCLEANED:
@@ -91,6 +105,17 @@ public class VarrockCleanerScript extends Script {
             if (!has.test(item)) missing.add(item);
         }
         return missing;
+    }
+
+    static String[] keptItems(Collection<String> brought) {
+        Set<String> kept = new LinkedHashSet<>();
+        for (String name : brought) {
+            if (name != null && !name.equalsIgnoreCase(UNCLEANED_FIND)) kept.add(name);
+        }
+        kept.add(ANTIQUE_LAMP);
+        kept.addAll(Arrays.asList(WORN_KIT));
+        kept.addAll(Arrays.asList(CARRIED_KIT));
+        return kept.toArray(new String[0]);
     }
 
     static boolean isKitRefusal(ChatMessageType type, String message) {
@@ -233,14 +258,13 @@ public class VarrockCleanerScript extends Script {
     }
 
     private void dropUnwantedItems() {
-        String[] itemsToKeep = {"Antique lamp", "Trowel", "Rock pick", "Specimen brush"};
-        if (Rs2Inventory.dropAllExcept(itemsToKeep)) {
+        if (Rs2Inventory.dropAllExcept(true, InteractOrder.STANDARD, itemsToKeep)) {
             currentState = State.TAKE_UNCLEANED;
         }
     }
 
     public void stop() {
-        Microbot.log("Varrack Cleaner plugin stopped.");
+        Microbot.log("Museum Cleaner stopped.");
         currentState = State.TAKE_UNCLEANED;
         super.shutdown();
     }

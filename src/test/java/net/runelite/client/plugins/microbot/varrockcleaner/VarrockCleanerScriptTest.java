@@ -16,6 +16,7 @@ import org.mockito.stubbing.Answer;
 
 import java.util.Arrays;
 import java.util.Collections;
+import java.util.HashSet;
 import java.util.List;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -63,6 +64,14 @@ public class VarrockCleanerScriptTest {
         List<String> carried = Arrays.asList("Trowel", "Specimen brush");
         assertEquals(Collections.singletonList("Rock pick"), VarrockCleanerScript.missingItems(VarrockCleanerScript.CARRIED_KIT, carried::contains));
         assertTrue(VarrockCleanerScript.missingItems(VarrockCleanerScript.WORN_KIT, Arrays.asList("Leather gloves", "Leather boots")::contains).isEmpty());
+    }
+
+    @Test
+    public void keepsTheItemsThePlayerBroughtAndTheKit() {
+        List<String> kept = Arrays.asList(VarrockCleanerScript.keptItems(Arrays.asList("Staff of air", "Hammer", "Rune pickaxe", "Trowel", "Uncleaned find", "Uncleaned find")));
+        assertTrue(kept.containsAll(Arrays.asList("Staff of air", "Hammer", "Rune pickaxe", "Antique lamp", "Leather gloves", "Leather boots", "Rock pick", "Trowel", "Specimen brush")));
+        assertFalse(kept.contains("Uncleaned find"));
+        assertEquals(kept.size(), new HashSet<>(kept).size());
     }
 
     @Test
