@@ -2,12 +2,14 @@ package net.runelite.client.plugins.microbot.varrockcleaner;
 
 
 import net.runelite.api.ChatMessageType;
+import net.runelite.api.EquipmentInventorySlot;
 import net.runelite.api.ObjectID;
 import net.runelite.client.plugins.microbot.Microbot;
 import net.runelite.client.plugins.microbot.Script;
 import net.runelite.client.plugins.microbot.util.dialogues.Rs2Dialogue;
 import net.runelite.client.plugins.microbot.util.equipment.Rs2Equipment;
 import net.runelite.client.plugins.microbot.util.inventory.Rs2Inventory;
+import net.runelite.client.plugins.microbot.util.inventory.Rs2ItemModel;
 import net.runelite.client.plugins.microbot.util.keyboard.Rs2Keyboard;
 import org.slf4j.event.Level;
 
@@ -26,12 +28,12 @@ public class VarrockCleanerScript extends Script {
     }
 
     static final String[] WORN_KIT = {"Leather gloves", "Leather boots"};
+    private static final EquipmentInventorySlot[] WORN_KIT_SLOTS = {EquipmentInventorySlot.GLOVES, EquipmentInventorySlot.BOOTS};
     static final String[] CARRIED_KIT = {"Rock pick", "Trowel", "Specimen brush"};
     static final String KIT_REFUSED_TEXT = "full archaeology kit";
-    static final String WEAR_KIT_REASON = "Museum Cleaner stopped: wear Leather gloves and Leather boots, then start again.";
-    static final String KIT_REFUSED_REASON = "Museum Cleaner stopped: the specimen table needs the full archaeology kit.";
-    static final String CRATE_REASON = "Museum Cleaner stopped: could not add your finds to the Storage crate.";
-    private static final int MAX_CRATE_ATTEMPTS = 5;
+    static final String KIT_REFUSED_REASON = "Museum Cleaner stopped: the specimen table needs the full archaeology kit. Wear Leather gloves and Leather boots and carry a Rock pick, Trowel and Specimen brush (from the Tools rack), then start again.";
+    static final int MAX_CRATE_ATTEMPTS = 5;
+    static final String CRATE_REASON = "Museum Cleaner stopped: your finds did not go into the Storage crate after " + MAX_CRATE_ATTEMPTS + " tries. Add them to the crate yourself, then start again.";
     private static final String[] RARE_ITEMS = {
             "Old symbol",
             "Ancient symbol",
@@ -97,42 +99,80 @@ public class VarrockCleanerScript extends Script {
         return message.toLowerCase().contains(KIT_REFUSED_TEXT);
     }
 
-    static String missingToolsReason(List<String> tools) {
-        return "Museum Cleaner stopped: take " + String.join(", ", tools) + " from the Tools rack, then start again.";
+    static String joinNames(List<String> names) {
+        if (names.size() < 2) return String.join("", names);
+        return String.join(", ", names.subList(0, names.size() - 1)) + " and " + names.get(names.size() - 1);
+    }
+
+    static String missingKitReason(List<String> items) {
+        return "Museum Cleaner stopped: take " + joinNames(items) + " from the Tools rack next to the specimen table, then start again.";
+    }
+
+    static String makeRoomReason(List<String> items) {
+        return "Museum Cleaner stopped: make room in your inventory for " + joinNames(items) + " from the Tools rack, then start again.";
+    }
+
+    static String takeOffReason(String worn, String kitItem) {
+        return "Museum Cleaner stopped: take off your " + worn + " and wear " + kitItem + " instead, then start again.";
+    }
+
+    static String wearFailedReason(String kitItem) {
+        return "Museum Cleaner stopped: could not put on " + kitItem + ". Wear it yourself, then start again.";
     }
 
     void onKitRefused() {
         kitRefused = true;
     }
 
-    private List<String> missingTools() {
-        return missingItems(CARRIED_KIT, item -> Rs2Inventory.contains(item));
+    private List<String> kitNotAtHand() {
+        List<String> missing = missingItems(WORN_KIT, item -> Rs2Equipment.isWearing(item, true) || Rs2Inventory.contains(item));
+        missing.addAll(missingItems(CARRIED_KIT, item -> Rs2Inventory.contains(item)));
+        return missing;
     }
 
-    private boolean prepareKit() {
-        for (String item : missingItems(WORN_KIT, worn -> Rs2Equipment.isWearing(worn, true))) {
-            if (!Rs2Inventory.wield(item) || !sleepUntil(() -> Rs2Equipment.isWearing(item, true), 3000)) {
-                stopWithReason(WEAR_KIT_REASON);
+    boolean prepareKit() {
+        List<String> notAtHand = kitNotAtHand();
+        if (!notAtHand.isEmpty() && !triedToolsRack) {
+            triedToolsRack = true;
+            if (Rs2Inventory.emptySlotCount() < notAtHand.size()) {
+                stopWithReason(makeRoomReason(notAtHand));
                 return false;
             }
-        }
-        if (missingTools().isEmpty()) return true;
-        if (!triedToolsRack) {
-            triedToolsRack = true;
+            Microbot.log("Museum Cleaner: taking " + joinNames(notAtHand) + " from the Tools rack");
             takeToolsFromRack();
-            if (missingTools().isEmpty()) return true;
+            notAtHand = kitNotAtHand();
         }
-        stopWithReason(missingToolsReason(missingTools()));
-        return false;
+        if (!notAtHand.isEmpty()) {
+            stopWithReason(missingKitReason(notAtHand));
+            return false;
+        }
+        for (int i = 0; i < WORN_KIT.length; i++) {
+            if (!Rs2Equipment.isWearing(WORN_KIT[i], true) && !wearKitItem(WORN_KIT[i], WORN_KIT_SLOTS[i])) return false;
+        }
+        return true;
+    }
+
+    private boolean wearKitItem(String item, EquipmentInventorySlot slot) {
+        Rs2ItemModel current = Rs2Equipment.get(slot);
+        if (current != null) {
+            stopWithReason(takeOffReason(current.getName(), item));
+            return false;
+        }
+        Microbot.log("Museum Cleaner: wearing " + item);
+        if (!Rs2Inventory.wield(item) || !sleepUntil(() -> Rs2Equipment.isWearing(item, true), 3000)) {
+            stopWithReason(wearFailedReason(item));
+            return false;
+        }
+        return true;
     }
 
     private void takeToolsFromRack() {
         if (!Microbot.getRs2TileObjectCache().query().interact(ObjectID.TOOLS_24535, "Take")) return;
-        sleepUntil(() -> missingTools().isEmpty() || Rs2Dialogue.hasSelectAnOption(), 10000);
+        sleepUntil(() -> kitNotAtHand().isEmpty() || Rs2Dialogue.hasSelectAnOption(), 10000);
         if (Rs2Dialogue.hasSelectAnOption()) {
             Rs2Dialogue.keyPressForDialogueOption(1);
         }
-        sleepUntil(() -> missingTools().isEmpty(), 5000);
+        sleepUntil(() -> kitNotAtHand().isEmpty(), 5000);
     }
 
     private void stopWithReason(String reason) {
@@ -160,7 +200,7 @@ public class VarrockCleanerScript extends Script {
         }
     }
 
-    private void cleanFinds() {
+    void cleanFinds() {
         if (!prepareKit()) return;
         kitRefused = false;
         if (Rs2Inventory.contains("Uncleaned find") && Microbot.getRs2TileObjectCache().query().interact(ObjectID.SPECIMEN_TABLE_24556, "Clean")) {
