@@ -4514,7 +4514,11 @@ public class DroSlayerScript extends Script {
             DroSlayerPlugin.setState(DroSlayerState.AT_LOCATION);
             return;
         }
-        handleRouteFailureBudget("task travel", () -> DroSlayerTaskRequirements.travelStopMessage(taskLocationName,
+        if (DroSlayerTaskRequirements.needsClimbingBoots(taskLocationName)
+                && Rs2Equipment.isWearing(DroSlayerTaskRequirements.CLIMBING_BOOTS_IDS)) {
+            Microbot.status = "Wearing Climbing boots for Death Plateau";
+        }
+        handleRouteFailureBudget("task travel",() -> DroSlayerTaskRequirements.travelStopMessage(taskLocationName,
                 Rs2Equipment.isWearing(DroSlayerTaskRequirements.CLIMBING_BOOTS_IDS)
                         || Rs2Inventory.hasItem(DroSlayerTaskRequirements.CLIMBING_BOOTS_IDS)));
     }
@@ -4728,6 +4732,7 @@ public class DroSlayerScript extends Script {
         if (handleEmergencyLowHpEscape("at task location")) {
             return;
         }
+        if (restoreSetupBootsAfterClimb()) return;
 
         if (cannonPlacementRejected && cannonBuildStage() == 0) {
             cannonPlacementRejected = false;
@@ -6394,6 +6399,27 @@ public class DroSlayerScript extends Script {
             return true;
         }
         Microbot.status = "Restoring combat weapon after fairy ring.";
+        DroSlayerRuntime.performAction(BaseProfileDro.ActionPhase.SETUP, false,
+                () -> Rs2Inventory.equip(replacement.getId()));
+        return true;
+    }
+
+    private boolean restoreSetupBootsAfterClimb() {
+        traceDroAction("restoreSetupBootsAfterClimb");
+        if (!DroSlayerTaskRequirements.needsClimbingBoots(taskLocationName)
+                || !Rs2Equipment.isWearing(DroSlayerTaskRequirements.CLIMBING_BOOTS_IDS)) return false;
+        var activeSetup = getActiveInventorySetup();
+        int slot = net.runelite.api.EquipmentInventorySlot.BOOTS.getSlotIdx();
+        if (activeSetup == null || activeSetup.getEquipment() == null
+                || activeSetup.getEquipment().size() <= slot) return false;
+        var desired = activeSetup.getEquipment().get(slot);
+        if (desired == null) return false;
+        Rs2ItemModel replacement = Rs2Inventory.get(item -> item.getId() == desired.getId()
+                || (desired.isFuzzy() && item.getName() != null && desired.getName() != null
+                    && item.getName().equalsIgnoreCase(desired.getName())));
+        if (!DroSlayerTaskRequirements.shouldRestoreSetupBoots(taskLocationName, true,
+                desired.getId(), replacement != null)) return false;
+        Microbot.status = "Re-equipping your boots";
         DroSlayerRuntime.performAction(BaseProfileDro.ActionPhase.SETUP, false,
                 () -> Rs2Inventory.equip(replacement.getId()));
         return true;

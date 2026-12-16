@@ -30,9 +30,24 @@ class DroSlayerClimbingBootsTest {
         String missing = DroSlayerTaskRequirements.travelStopMessage("God Wars - Spiritual Creatures", false);
         assertTrue(missing.contains("cannot reach God Wars without Climbing boots"));
         assertTrue(missing.contains("Trollheim Teleport"));
+        assertTrue(missing.contains("Eadgar's Ruse, 61 Magic, standard spellbook"));
+        assertTrue(missing.contains("Use teleportations turned on in [Dro] Efficient Walker"));
         String generic = "[Dro] Slayer 2 could not recover task travel. Logging out safely.";
         assertEquals(generic, DroSlayerTaskRequirements.travelStopMessage("God Wars - Spiritual Creatures", true));
         assertEquals(generic, DroSlayerTaskRequirements.travelStopMessage("Wilderness God Wars Dungeon - Bloodveld", false));
         assertEquals(generic, DroSlayerTaskRequirements.travelStopMessage("Taverley Dungeon", false));
+    }
+
+    @Test
+    void setupBootsGoBackOnOnlyAfterAClimbingBootsGodWarsTrip() {
+        String godWars = "God Wars - Spiritual Creatures";
+        int dragonBoots = 11840;
+        assertTrue(DroSlayerTaskRequirements.shouldRestoreSetupBoots(godWars, true, dragonBoots, true));
+        assertFalse(DroSlayerTaskRequirements.shouldRestoreSetupBoots(godWars, false, dragonBoots, true));
+        assertFalse(DroSlayerTaskRequirements.shouldRestoreSetupBoots(godWars, true, dragonBoots, false));
+        assertFalse(DroSlayerTaskRequirements.shouldRestoreSetupBoots(godWars, true, -1, false));
+        assertFalse(DroSlayerTaskRequirements.shouldRestoreSetupBoots(godWars, true, 3105, true));
+        assertFalse(DroSlayerTaskRequirements.shouldRestoreSetupBoots(godWars, true, 23413, true));
+        assertFalse(DroSlayerTaskRequirements.shouldRestoreSetupBoots("Taverley Dungeon", true, dragonBoots, true));
     }
 }

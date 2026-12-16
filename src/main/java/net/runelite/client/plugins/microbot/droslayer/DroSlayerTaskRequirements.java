@@ -57,10 +57,25 @@ public final class DroSlayerTaskRequirements {
         return Requirement.inventory(GOD_WARS_CLIMBING_BOOTS, "Climbing boots", 1, "Climbing boots");
     }
 
+    public static boolean isClimbingBoots(int itemId) {
+        for (int id : CLIMBING_BOOTS_IDS) {
+            if (id == itemId) return true;
+        }
+        return false;
+    }
+
+    public static boolean shouldRestoreSetupBoots(String locationName, boolean wearingClimbingBoots,
+                                                  int setupBootsId, boolean setupBootsCarried) {
+        return needsClimbingBoots(locationName) && wearingClimbingBoots && setupBootsId > 0
+                && !isClimbingBoots(setupBootsId) && setupBootsCarried;
+    }
+
     public static String travelStopMessage(String locationName, boolean hasClimbingBoots) {
         if (needsClimbingBoots(locationName) && !hasClimbingBoots) {
             return "[Dro] Slayer 2 cannot reach God Wars without Climbing boots. Put Climbing boots in your bank, "
-                    + "or turn on Use teleportations in [Dro] Efficient Walker and carry Trollheim Teleport runes. Logging out safely.";
+                    + "or use Trollheim Teleport instead (needs Eadgar's Ruse, 61 Magic, standard spellbook, "
+                    + "the runes in your inventory, and Use teleportations turned on in [Dro] Efficient Walker). "
+                    + "Logging out safely.";
         }
         return "[Dro] Slayer 2 could not recover task travel. Logging out safely.";
     }
