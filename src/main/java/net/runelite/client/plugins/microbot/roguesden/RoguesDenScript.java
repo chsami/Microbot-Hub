@@ -8,6 +8,7 @@ import net.runelite.api.gameval.NpcID;
 import net.runelite.api.gameval.ObjectID;
 import net.runelite.client.plugins.microbot.Microbot;
 import net.runelite.client.plugins.microbot.Script;
+import net.runelite.client.plugins.microbot.api.tileobject.models.Rs2TileObjectModel;
 import net.runelite.client.plugins.microbot.util.bank.Rs2Bank;
 import net.runelite.client.plugins.microbot.util.camera.Rs2Camera;
 import net.runelite.client.plugins.microbot.util.equipment.Rs2Equipment;
@@ -24,6 +25,7 @@ import net.runelite.client.plugins.microbot.util.widget.Rs2Widget;
 
 import java.util.ArrayList;
 import java.util.Collections;
+import java.util.Comparator;
 import java.util.List;
 import java.util.Objects;
 import java.util.concurrent.TimeUnit;
@@ -44,6 +46,7 @@ public class RoguesDenScript extends Script {
     private static final List<String> ENERGY_DOSES = dosesLowestFirst(Rs2Potion.getRestoreEnergyPotionsVariants());
     private static final int TRAPPED_WALL_ID = 7249;
     private static final int GRILL_ID = 7255;
+    static final int GRILL_SEARCH_RANGE = 1;
     private static final int WALL_SEARCH_RANGE = 2;
     static final int STUCK_WALK_ATTEMPTS = 5;
     static final int STUCK_WALK_REPORTS = 2;
@@ -539,10 +542,11 @@ public class RoguesDenScript extends Script {
     }
 
     private void openGrill(Obstacles.Obstacle obstacle) {
-        boolean clicked = Microbot.getRs2TileObjectCache().query()
+        Rs2TileObjectModel grill = routeGrill(Microbot.getRs2TileObjectCache().query()
                 .withId(GRILL_ID)
-                .where(grill -> obstacle.getTile().equals(grill.getWorldLocation()))
-                .interact();
+                .within(obstacle.getTile(), GRILL_SEARCH_RANGE)
+                .toList(), obstacle.getTile(), Rs2Player.getWorldLocation());
+        boolean clicked = grill != null && grill.click();
         if (clicked) {
             missingGrillObstacle = null;
             return;
@@ -551,6 +555,13 @@ public class RoguesDenScript extends Script {
         missingGrillObstacle = obstacle;
         Microbot.log("Can't find the grill at " + tileText(obstacle.getTile()) + " (overlay step '"
                 + overlayStep(obstacle) + "'). Open it yourself if the script doesn't continue.");
+    }
+
+    static Rs2TileObjectModel routeGrill(List<Rs2TileObjectModel> grills, WorldPoint obstacleTile, WorldPoint playerLocation) {
+        return grills.stream()
+                .min(Comparator.<Rs2TileObjectModel>comparingInt(grill -> grill.getWorldLocation().distanceTo(obstacleTile))
+                        .thenComparingInt(grill -> playerLocation == null ? 0 : grill.getWorldLocation().distanceTo(playerLocation)))
+                .orElse(null);
     }
 
     static String overlayStep(Obstacles.Obstacle obstacle) {
