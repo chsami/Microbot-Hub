@@ -3626,6 +3626,9 @@ public class DroSlayerScript extends Script {
             bankRequirements.add(DroSlayerTaskRequirements.Requirement.inventory(
                     "Brimhaven travel tablet", "Brimhaven teleport", 1, "Brimhaven teleport"));
         }
+        if (DroSlayerTaskRequirements.needsClimbingBoots(taskLocationName)) {
+            bankRequirements.add(DroSlayerTaskRequirements.climbingBoots());
+        }
         return bankRequirements;
     }
 
@@ -3861,6 +3864,9 @@ public class DroSlayerScript extends Script {
         if ("dungeon light source".equals(requirement.getLabel())
                 && (Rs2Equipment.isWearing("Bruma torch", false)
                     || Rs2Equipment.isWearing("Kandarin headgear", false))) return true;
+
+        if (DroSlayerTaskRequirements.GOD_WARS_CLIMBING_BOOTS.equals(requirement.getLabel())
+                && Rs2Equipment.isWearing(DroSlayerTaskRequirements.CLIMBING_BOOTS_IDS)) return true;
 
         // Kourend & Kebos Elite permanently removes Karuulm's protective-boot requirement.
         if (requirement.getLabel() != null
@@ -4508,7 +4514,9 @@ public class DroSlayerScript extends Script {
             DroSlayerPlugin.setState(DroSlayerState.AT_LOCATION);
             return;
         }
-        handleRouteFailureBudget("task travel");
+        handleRouteFailureBudget("task travel", () -> DroSlayerTaskRequirements.travelStopMessage(taskLocationName,
+                Rs2Equipment.isWearing(DroSlayerTaskRequirements.CLIMBING_BOOTS_IDS)
+                        || Rs2Inventory.hasItem(DroSlayerTaskRequirements.CLIMBING_BOOTS_IDS)));
     }
 
     /**
@@ -6844,12 +6852,16 @@ public class DroSlayerScript extends Script {
     // BaseProfileDro owns smart breaks/login recovery; legacy BreakHandler locking was intentionally removed.
 
     private void handleRouteFailureBudget(String context) {
+        handleRouteFailureBudget(context, () -> "[Dro] Slayer 2 could not recover " + context + ". Logging out safely.");
+    }
+
+    private void handleRouteFailureBudget(String context, java.util.function.Supplier<String> stopMessage) {
         traceDroAction("handleRouteFailureBudget");
         int failures = DroSlayerRuntime.routeFailures();
         if (failures < config.maxRecoveryAttempts()) return;
 
         log.error("Route recovery budget exhausted during {} ({} failures)", context, failures);
-        terminalStopMessage = "[Dro] Slayer 2 could not recover " + context + ". Logging out safely.";
+        terminalStopMessage = stopMessage.get();
         DroSlayerRuntime.cancelWalk();
         DroSlayerRuntime.clearRouteFailures();
         stopAndLogout();

@@ -499,7 +499,7 @@ final class TransportCatalog
         }
         if ("CLIMBING_BOOTS".equals(name))
         {
-            return TravelEquipment.isWearing("Climbing boots", true);
+            return TravelEquipment.isWearing(TravelEquipment.CLIMBING_BOOTS_IDS);
         }
         if ("CROSSBOW".equals(name))
         {
@@ -528,7 +528,7 @@ final class TransportCatalog
     {
         if ("CLIMBING_BOOTS".equals(name))
         {
-            return Rs2Inventory.count("Climbing boots", true) > 0;
+            return Rs2Inventory.hasItem(TravelEquipment.CLIMBING_BOOTS_IDS);
         }
         if ("CROSSBOW".equals(name))
         {
@@ -545,7 +545,7 @@ final class TransportCatalog
     {
         if ("CLIMBING_BOOTS".equals(name))
         {
-            return Rs2Inventory.wield("Climbing boots");
+            return Rs2Inventory.wield(TravelEquipment.CLIMBING_BOOTS_IDS);
         }
         if ("CROSSBOW".equals(name))
         {

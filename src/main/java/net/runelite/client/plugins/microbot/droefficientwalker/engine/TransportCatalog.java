@@ -376,7 +376,7 @@ final class TransportCatalog {
          return false;
       }
       if (CatalogText.CLIMBING_BOOTS_REQUIREMENT.value().equals(itemName)) {
-         return TravelEquipment.isWearing(CatalogText.CLIMBING_BOOTS_ITEM.value(), true);
+         return TravelEquipment.isWearing(TravelEquipment.CLIMBING_BOOTS_IDS);
       }
       if (CatalogText.CROSSBOW_REQUIREMENT.value().equals(itemName)) {
          return TravelEquipment.isWearing(CatalogText.CROSSBOW_ITEM.value(), false);
@@ -396,7 +396,7 @@ final class TransportCatalog {
 
    private static boolean hasInventoryEquipmentRequirement(String itemName) {
       if ("CLIMBING_BOOTS".equals(itemName)) {
-         return Rs2Inventory.count("Climbing boots", true) > 0;
+         return Rs2Inventory.hasItem(TravelEquipment.CLIMBING_BOOTS_IDS);
       } else {
          return "CROSSBOW".equals(itemName)
             ? Rs2Inventory.count("crossbow", false) > 0
@@ -407,7 +407,7 @@ final class TransportCatalog {
 
    static boolean equipRequirement(String itemName) {
       if ("CLIMBING_BOOTS".equals(itemName)) {
-         return Rs2Inventory.wield(new String[]{"Climbing boots"});
+         return Rs2Inventory.wield(TravelEquipment.CLIMBING_BOOTS_IDS);
       } else {
          return "CROSSBOW".equals(itemName)
             ? Rs2Inventory.wield(new String[]{"crossbow"})

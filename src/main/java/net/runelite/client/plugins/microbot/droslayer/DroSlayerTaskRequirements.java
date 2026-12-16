@@ -2,6 +2,7 @@ package net.runelite.client.plugins.microbot.droslayer;
 
 import lombok.Getter;
 import lombok.RequiredArgsConstructor;
+import net.runelite.api.gameval.ItemID;
 
 import java.util.ArrayList;
 import java.util.Collections;
@@ -42,6 +43,26 @@ public final class DroSlayerTaskRequirements {
         public static Requirement inventory(String label, String preferredName, int quantity, String... acceptedNames) {
             return new Requirement(label, preferredName, acceptedNames, false, false, Math.max(1, quantity));
         }
+    }
+
+    public static final String GOD_WARS_CLIMBING_BOOTS = "God Wars travel climbing boots";
+    public static final int[] CLIMBING_BOOTS_IDS = {ItemID.DEATH_CLIMBINGBOOTS, ItemID.CLIMBING_BOOTS_G};
+
+    public static boolean needsClimbingBoots(String locationName) {
+        String location = normalize(locationName);
+        return location.contains("god wars") && !location.contains("wilderness");
+    }
+
+    public static Requirement climbingBoots() {
+        return Requirement.inventory(GOD_WARS_CLIMBING_BOOTS, "Climbing boots", 1, "Climbing boots");
+    }
+
+    public static String travelStopMessage(String locationName, boolean hasClimbingBoots) {
+        if (needsClimbingBoots(locationName) && !hasClimbingBoots) {
+            return "[Dro] Slayer 2 cannot reach God Wars without Climbing boots. Put Climbing boots in your bank, "
+                    + "or turn on Use teleportations in [Dro] Efficient Walker and carry Trollheim Teleport runes. Logging out safely.";
+        }
+        return "[Dro] Slayer 2 could not recover task travel. Logging out safely.";
     }
 
     public static List<Requirement> forTask(String taskName, String locationName) {
