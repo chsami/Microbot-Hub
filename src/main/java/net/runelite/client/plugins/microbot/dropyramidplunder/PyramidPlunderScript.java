@@ -90,6 +90,7 @@ public class PyramidPlunderScript extends Script {
     static final Set<String> ARTEFACTS = Set.of("Ivory comb", "Pottery scarab", "Pottery statuette", "Stone seal",
             "Stone scarab", "Stone statuette", "Gold seal", "Golden scarab", "Golden statuette");
     static final String SCEPTRE = "Pharaoh's sceptre";
+    static final String MUMMY_START_OPTION = "I know what I'm doing - let's get on with it.";
 
     /** Room floors by number, from the recording's object positions; rooms never share a tile. */
     static final int[][] ROOMS = {
@@ -452,6 +453,7 @@ public class PyramidPlunderScript extends Script {
             }
             if (survive(view, false)) return;
             status = "Starting the minigame";
+            if (mummyDialogue()) return;
             if (!paced(1700, 2600)) return;
             if (act(BaseProfileDro.ActionPhase.ACTIVE_WORK, false, () -> mummy.click("Start-minigame")))
                 waitForAction(() -> planeNow() == 0);
@@ -470,6 +472,19 @@ public class PyramidPlunderScript extends Script {
         if (exit == null || !paced(1500, 2400)) return;
         if (act(BaseProfileDro.ActionPhase.ACTIVE_WORK, false, () -> exit.click("Leave Tomb")))
             waitForAction(() -> regionNow() != PYRAMID_REGION);
+    }
+
+    private boolean mummyDialogue() {
+        boolean options = Rs2Dialogue.hasSelectAnOption();
+        if (options && !Rs2Dialogue.hasDialogueOption(MUMMY_START_OPTION)) return false;
+        if (!options && !Rs2Dialogue.hasContinue()) return false;
+        if (!paced(900, 1600)) return true;
+        if (options) {
+            act(BaseProfileDro.ActionPhase.ACTIVE_WORK, false, () -> Rs2Dialogue.clickOption(MUMMY_START_OPTION));
+        } else {
+            act(BaseProfileDro.ActionPhase.ACTIVE_WORK, false, () -> { Rs2Dialogue.clickContinue(); return true; });
+        }
+        return true;
     }
 
     private void beginRun(View view) {
