@@ -49,7 +49,10 @@ The aggro reset area is highlighted with yellow lines.
 
 1. Webwalk to the Jungle Grass entrance at `(2714,2788,0)` and investigate it.
 2. Follow the selected recorded route to its numbered hole. Route 2 was recorded
-   on one character; dungeon paths can differ between characters.
+   on one character; dungeon paths can differ between characters. The plugin
+   crosses the route's pressure pads, holes, gap, vines and log itself. If it
+   gets stuck or falls off an obstacle, it logs out instead of standing in the
+   caves.
 3. Check the cavern through the hole; world-hop if occupied, then enter.
 4. Walk to the training area and attack using chinchompas or magic.
 5. Move between the recorded tiles to stack monkeys. If required supplies run
