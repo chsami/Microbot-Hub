@@ -177,6 +177,7 @@ public class ShootingStarScript extends Script
 
 						log.info("Found star @ {}", currentStar.getShootingStarLocation().getLocationName());
 						plugin.updateSelectedStar(currentStar);
+						Microbot.status = starStatus("Walking to star", currentStar);
 
 						state = ShootingStarState.WALKING;
 						break;
@@ -376,7 +377,13 @@ public class ShootingStarScript extends Script
 
 		initialPlayerLocation = Rs2Player.getWorldLocation();
 
+		Microbot.status = starStatus("Mining star", star);
 		state = ShootingStarState.MINING;
+	}
+
+	static String starStatus(String action, Star star)
+	{
+		return action + " at " + star.getShootingStarLocation().getLocationName() + " (world " + star.getWorld() + ")";
 	}
 
 	private static boolean isNearStar(Star star)
@@ -402,8 +409,10 @@ public class ShootingStarScript extends Script
 	{
 		if (star.isMemberWorld() && plugin.isMembersWorldRefused())
 		{
-			log.info("Not hopping to members world {}, the game refused members worlds for this account", star.getWorld());
-			Microbot.status = ShootingStarPlugin.MEMBERS_STAR_CLEARED_STATUS;
+			boolean autoSelectStar = config.useNearestHighTierStar();
+			log.info("Shooting Star: not hopping to members world {} because this account is free-to-play. {}",
+				star.getWorld(), autoSelectStar ? "Finding a free-to-play star." : "Select a free-to-play star.");
+			Microbot.status = ShootingStarPlugin.membersStarClearedStatus(autoSelectStar);
 			star.setSelected(false);
 			plugin.updatePanelList(true);
 			state = ShootingStarState.WAITING_FOR_STAR;

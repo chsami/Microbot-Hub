@@ -46,6 +46,7 @@ class ShootingStarWorldFilterTest
 	private MockedStatic<Microbot> microbot;
 	private Client client;
 	private ShootingStarPlugin plugin;
+	private ShootingStarConfig config;
 	private boolean onClientThread;
 
 	@BeforeEach
@@ -74,7 +75,8 @@ class ShootingStarWorldFilterTest
 		microbot.when(Microbot::getConfigManager).thenReturn(mock(ConfigManager.class));
 
 		plugin = new ShootingStarPlugin();
-		inject("config", mock(ShootingStarConfig.class));
+		config = mock(ShootingStarConfig.class);
+		inject("config", config);
 		inject("shootingStarApiClient", apiClient);
 		inject("shootingStarScript", mock(ShootingStarScript.class));
 		inject("panel", mock(ShootingStarPanel.class));
@@ -254,6 +256,22 @@ class ShootingStarWorldFilterTest
 		verify(f2pStar).setHidden(false);
 		verify(membersStar).setSelected(false);
 		assertEquals(ShootingStarPlugin.MEMBERS_STAR_CLEARED_STATUS, Microbot.status);
+	}
+
+	@Test
+	void membersWorldRefusalWithNearestStarModeSaysTheScriptFindsTheNextStar()
+	{
+		Star membersStar = star(true);
+		plugin.getStarList().add(membersStar);
+		logInTo(MEMBERS_WORLD, EnumSet.of(WorldType.MEMBERS));
+		when(membersStar.isSelected()).thenReturn(true);
+		when(config.useNearestHighTierStar()).thenReturn(true);
+		Microbot.status = "";
+
+		gameMessage(ShootingStarPlugin.MEMBERS_WORLD_REFUSAL);
+
+		verify(membersStar).setSelected(false);
+		assertEquals(ShootingStarPlugin.MEMBERS_STAR_SKIPPED_STATUS, Microbot.status);
 	}
 
 	@Test
