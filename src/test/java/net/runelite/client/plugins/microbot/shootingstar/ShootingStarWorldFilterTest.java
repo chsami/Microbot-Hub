@@ -5,9 +5,11 @@ import java.util.Collections;
 import java.util.EnumSet;
 import java.util.Optional;
 import java.util.concurrent.Callable;
+import net.runelite.api.ChatMessageType;
 import net.runelite.api.Client;
 import net.runelite.api.GameState;
 import net.runelite.api.WorldType;
+import net.runelite.api.events.ChatMessage;
 import net.runelite.api.events.GameStateChanged;
 import net.runelite.api.events.VarbitChanged;
 import net.runelite.api.gameval.VarPlayerID;
@@ -30,6 +32,7 @@ import static org.mockito.ArgumentMatchers.anyInt;
 import static org.mockito.Mockito.doAnswer;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.mockStatic;
+import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
@@ -228,6 +231,96 @@ class ShootingStarWorldFilterTest
 
 		assertDoesNotThrow(plugin::updateHiddenStars);
 		assertFalse(plugin.getStarList().contains(second));
+	}
+
+	@Test
+	void membersWorldRefusalSwitchesAWrongMembersFilterToF2p()
+	{
+		Star membersStar = star(true);
+		Star f2pStar = star(false);
+		plugin.getStarList().add(membersStar);
+		plugin.getStarList().add(f2pStar);
+		logInTo(MEMBERS_WORLD, EnumSet.of(WorldType.MEMBERS));
+		when(membersStar.isSelected()).thenReturn(true);
+
+		gameMessage(ShootingStarPlugin.MEMBERS_WORLD_REFUSAL);
+
+		assertTrue(plugin.isMembersWorldRefused());
+		assertTrue(plugin.isHideMembersWorlds());
+		assertFalse(plugin.isHideF2PWorlds());
+		verify(membersStar).setHidden(true);
+		verify(f2pStar).setHidden(false);
+		verify(membersStar).setSelected(false);
+	}
+
+	@Test
+	void membersWorldRefusalKeepsASelectedF2pStar()
+	{
+		Star f2pStar = star(false);
+		plugin.getStarList().add(f2pStar);
+		logInTo(F2P_WORLD, EnumSet.noneOf(WorldType.class));
+		when(f2pStar.isSelected()).thenReturn(true);
+
+		gameMessage(ShootingStarPlugin.MEMBERS_WORLD_REFUSAL);
+
+		verify(f2pStar, never()).setSelected(anyBoolean());
+	}
+
+	@Test
+	void hopAfterARefusalKeepsTheF2pFilter()
+	{
+		when(client.getVarpValue(VarPlayerID.ACCOUNT_CREDIT)).thenReturn(MEMBERSHIP_DAYS);
+		logInTo(F2P_WORLD, EnumSet.noneOf(WorldType.class));
+		gameMessage(ShootingStarPlugin.MEMBERS_WORLD_REFUSAL);
+
+		fire(GameState.HOPPING);
+		logInTo(F2P_WORLD, EnumSet.noneOf(WorldType.class));
+
+		assertTrue(plugin.isHideMembersWorlds());
+		assertFalse(plugin.isHideF2PWorlds());
+	}
+
+	@Test
+	void accountCreditAfterARefusalSwitchesBackToTheMembersFilter()
+	{
+		logInTo(F2P_WORLD, EnumSet.noneOf(WorldType.class));
+		gameMessage(ShootingStarPlugin.MEMBERS_WORLD_REFUSAL);
+
+		accountCredit(MEMBERSHIP_DAYS);
+
+		assertFalse(plugin.isMembersWorldRefused());
+		assertFalse(plugin.isHideMembersWorlds());
+		assertTrue(plugin.isHideF2PWorlds());
+	}
+
+	@Test
+	void returningToTheLoginScreenForgetsTheRefusal()
+	{
+		logInTo(F2P_WORLD, EnumSet.noneOf(WorldType.class));
+		gameMessage(ShootingStarPlugin.MEMBERS_WORLD_REFUSAL);
+
+		fire(GameState.LOGIN_SCREEN);
+
+		assertFalse(plugin.isMembersWorldRefused());
+	}
+
+	@Test
+	void otherGameMessagesLeaveTheFilterAlone()
+	{
+		logInTo(MEMBERS_WORLD, EnumSet.of(WorldType.MEMBERS));
+
+		gameMessage("You can't log into a members world.");
+
+		assertFalse(plugin.isMembersWorldRefused());
+		assertFalse(plugin.isHideMembersWorlds());
+	}
+
+	private void gameMessage(String message)
+	{
+		ChatMessage event = new ChatMessage();
+		event.setType(ChatMessageType.GAMEMESSAGE);
+		event.setMessage(message);
+		plugin.onChatMessage(event);
 	}
 
 	private void accountCredit(int days)

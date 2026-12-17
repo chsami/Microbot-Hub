@@ -76,7 +76,8 @@ import net.runelite.client.util.ImageUtil;
 public class ShootingStarPlugin extends Plugin
 {
 
-	static final String version = "1.4.14";
+	static final String version = "1.4.15";
+	static final String MEMBERS_WORLD_REFUSAL = "You'd have to be a member to log into that world.";
 
 	@Getter
 	private final CopyOnWriteArrayList<Star> starList = new CopyOnWriteArrayList<>();
@@ -121,6 +122,8 @@ public class ShootingStarPlugin extends Plugin
 	@Getter
 	private volatile boolean hideF2PWorlds;
 	private volatile boolean worldFilterResolved;
+	@Getter
+	private volatile boolean membersWorldRefused;
 
 	private Set<String> blacklistedLocations = new HashSet<>();
 
@@ -149,6 +152,7 @@ public class ShootingStarPlugin extends Plugin
 		starList.clear();
 		lastWorld = -1;
 		worldFilterResolved = false;
+		membersWorldRefused = false;
 		apiTickCounter.set(0);
 		overlayManager.remove(shootingStarOverlay);
 	}
@@ -223,6 +227,7 @@ public class ShootingStarPlugin extends Plugin
 		if (event.getGameState() == GameState.LOGIN_SCREEN)
 		{
 			worldFilterResolved = false;
+			membersWorldRefused = false;
 			return;
 		}
 
@@ -267,6 +272,8 @@ public class ShootingStarPlugin extends Plugin
 			return;
 		}
 
+		log.info("Account credit {} arrived after login, showing members-world stars", event.getValue());
+		membersWorldRefused = false;
 		applyWorldFilter(true);
 		updateHiddenStars();
 		updatePanelList(true);
@@ -276,10 +283,35 @@ public class ShootingStarPlugin extends Plugin
 	public void onChatMessage(ChatMessage event) {
 		if (event.getType() != ChatMessageType.GAMEMESSAGE) return;
 
+		if (event.getMessage().equalsIgnoreCase(MEMBERS_WORLD_REFUSAL)) {
+			onMembersWorldRefused();
+			return;
+		}
+
 		if (event.getMessage().equalsIgnoreCase("oh dear, you are dead!") && config.shutdownOnDeath()) {
 			Rs2Walker.setTarget(null);
 			Microbot.stopPlugin(this);
 		}
+	}
+
+	private void onMembersWorldRefused()
+	{
+		if (!membersWorldRefused)
+		{
+			log.info("The game refused a members world, treating the account as free-to-play and hiding members-world stars");
+		}
+		membersWorldRefused = true;
+		worldFilterResolved = true;
+		applyWorldFilter(false);
+		updateHiddenStars();
+
+		Star selectedStar = getSelectedStar();
+		if (selectedStar != null && selectedStar.isMemberWorld())
+		{
+			selectedStar.setSelected(false);
+			Microbot.status = "Free-to-play account: hiding members-world stars";
+		}
+		updatePanelList(true);
 	}
 
 	private void applyWorldFilter(boolean membersAccount)
@@ -290,7 +322,11 @@ public class ShootingStarPlugin extends Plugin
 
 	private static boolean isMembersAccount()
 	{
-		return Microbot.getClient().getVarpValue(VarPlayerID.ACCOUNT_CREDIT) > 0 || isOnMembersWorld();
+		int accountCredit = Microbot.getClient().getVarpValue(VarPlayerID.ACCOUNT_CREDIT);
+		boolean membersAccount = accountCredit > 0 || isOnMembersWorld();
+		log.info("Shooting Star world filter: members account {} (account credit {}, world {}, world types {})",
+			membersAccount, accountCredit, Microbot.getClient().getWorld(), Microbot.getClient().getWorldType());
+		return membersAccount;
 	}
 
 	static boolean isOnMembersWorld()

@@ -400,6 +400,16 @@ public class ShootingStarScript extends Script
 
 	private void hopToStarWorld(Star star, boolean isNearShootingStar)
 	{
+		if (star.isMemberWorld() && plugin.isMembersWorldRefused())
+		{
+			log.info("Not hopping to members world {}, the game refused members worlds for this account", star.getWorld());
+			Microbot.status = "Free-to-play account: pick a free-to-play star";
+			star.setSelected(false);
+			plugin.updatePanelList(true);
+			state = ShootingStarState.WAITING_FOR_STAR;
+			return;
+		}
+
 		if (isNearShootingStar && !star.isMemberWorld() && Microbot.cantHopWorld)
 		{
 			Microbot.cantHopWorld = false;
