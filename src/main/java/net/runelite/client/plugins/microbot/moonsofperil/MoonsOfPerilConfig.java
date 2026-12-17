@@ -156,9 +156,9 @@ public interface MoonsOfPerilConfig extends Config {
     }
 
     @ConfigItem(
-            keyName  = "enableEclipse",
+            keyName  = "eclipseCloneRandomDelay",
             name     = "Eclipse Clones - Add Random Click Delay",
-            description = "Untick to skip Eclipse Moon runs",
+            description = "Tick to add a short random delay before each Eclipse clone parry click",
             position = 0,
             section  = ExtraOptionSection
     )
@@ -219,7 +219,7 @@ public interface MoonsOfPerilConfig extends Config {
     }
 
     @ConfigItem(
-            keyName  = "enableBlood",
+            keyName  = "bloodDisableGroundCancelClick",
             name     = "Blood Moon - Disable cancel clicks",
             description = "Tick to disable ground clicking to avoid attack cancellations which may not be needed",
             position = 2,
