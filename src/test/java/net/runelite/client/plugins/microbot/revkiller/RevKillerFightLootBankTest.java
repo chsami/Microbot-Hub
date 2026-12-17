@@ -1,5 +1,6 @@
 package net.runelite.client.plugins.microbot.revkiller;
 
+import net.runelite.api.Client;
 import net.runelite.api.ItemID;
 import net.runelite.api.coords.WorldPoint;
 import net.runelite.client.plugins.microbot.Microbot;
@@ -122,20 +123,51 @@ class RevKillerFightLootBankTest {
     }
 
     @Test
-    void stockedDoseSkipsPlaceholdersAndFollowsDoseOrder() {
-        Rs2ItemModel placeholder = item("Stamina potion(4)", ItemID.STAMINA_POTION4 + 10000, 0);
+    void stockedDoseFollowsDoseOrderAndSkipsOneDose() {
         Rs2ItemModel oneDose = item("Stamina potion(1)", ItemID.STAMINA_POTION1, 8);
         Rs2ItemModel twoDose = item("Stamina potion(2)", ItemID.STAMINA_POTION2, 3);
         Rs2ItemModel threeDose = item("Stamina potion(3)", ItemID.STAMINA_POTION3, 5);
 
-        assertSame(threeDose, revKillerScript.firstStockedDose(Stream.of(placeholder, oneDose, twoDose, threeDose), revKillerScript.STAMINA_DOSES));
-        assertSame(twoDose, revKillerScript.firstStockedDose(Stream.of(placeholder, oneDose, twoDose), revKillerScript.STAMINA_DOSES));
-        assertNull(revKillerScript.firstStockedDose(Stream.of(placeholder, oneDose), revKillerScript.STAMINA_DOSES));
+        assertSame(threeDose, revKillerScript.firstStockedDose(Stream.of(oneDose, twoDose, threeDose), revKillerScript.STAMINA_DOSES));
+        assertSame(twoDose, revKillerScript.firstStockedDose(Stream.of(oneDose, twoDose), revKillerScript.STAMINA_DOSES));
+        assertNull(revKillerScript.firstStockedDose(Stream.of(oneDose), revKillerScript.STAMINA_DOSES));
     }
 
     @Test
     @Timeout(10)
     void staminaWithdrawThatNeverHappensStopsAfterThreeTriesInsteadOfSpinning() {
+        List<String> events = staminaBankPasses(false, false);
+
+        assertTrue(events.contains("log:Could not take a Stamina potion(3) out of your bank (you have 5), trying again (1 of 3)"), events.toString());
+        assertTrue(events.contains("log:Could not take a Stamina potion(3) out of your bank (you have 5), trying again (2 of 3)"), events.toString());
+        assertFalse(events.contains("log:Could not take a Stamina potion(3) out of your bank (you have 5), trying again (3 of 3)"), events.toString());
+        assertStoppedWith(events,
+                "Revenant Killer stopped: could not withdraw Stamina potion(3) from your bank after 3 tries. Take a Stamina potion(3) out of your bank by hand and start the plugin again.",
+                "<html>Revenant Killer stopped: could not withdraw Stamina potion(3) from your bank after 3 tries.<br>Take a Stamina potion(3) out of your bank by hand and start the plugin again.</html>");
+    }
+
+    @Test
+    @Timeout(10)
+    void staminaWithdrawThatClicksButNeverArrivesStopsAfterThreeTriesInsteadOfSpinning() {
+        List<String> events = staminaBankPasses(true, false);
+
+        assertTrue(events.contains("log:Could not take a Stamina potion(3) out of your bank (you have 5), trying again (1 of 3)"), events.toString());
+        assertStoppedWith(events,
+                "Revenant Killer stopped: could not withdraw Stamina potion(3) from your bank after 3 tries. Take a Stamina potion(3) out of your bank by hand and start the plugin again.",
+                "<html>Revenant Killer stopped: could not withdraw Stamina potion(3) from your bank after 3 tries.<br>Take a Stamina potion(3) out of your bank by hand and start the plugin again.</html>");
+    }
+
+    @Test
+    @Timeout(10)
+    void fullInventoryWaitsForTheDepositAndSaysSoOnce() {
+        List<String> events = staminaBankPasses(false, true);
+
+        assertFalse(events.contains("stop"), events.toString());
+        assertEquals(1, events.stream().filter("log:Your inventory is full, so the plugin will bank it before taking out a Stamina potion(3)."::equals).count(), events.toString());
+        assertFalse(events.stream().anyMatch(e -> e.startsWith("log:Could not take")), events.toString());
+    }
+
+    private static List<String> staminaBankPasses(boolean withdrawClicks, boolean inventoryFull) {
         List<String> events = new ArrayList<>();
         revKillerScript script = spy(new revKillerScript());
         script.selectedRev = "Revenant imp";
@@ -144,10 +176,10 @@ class RevKillerFightLootBankTest {
         doReturn(false).when(script).isItTimeToGo();
         doReturn(true).when(script).equipChargedGloryAtBank();
         doReturn(true).when(script).equipDuelingRingAtBank();
-        Rs2ItemModel placeholder = item("Stamina potion(4)", ItemID.STAMINA_POTION4 + 10000, 0);
         Rs2ItemModel stamina = item("Stamina potion(3)", ItemID.STAMINA_POTION3, 5);
-        List<Rs2ItemModel> bankItems = List.of(placeholder, stamina);
+        List<Rs2ItemModel> bankItems = List.of(item("Stamina potion(1)", ItemID.STAMINA_POTION1, 8), stamina);
         Rs2ItemModel rangingInInventory = item("Ranging potion(4)", ItemID.RANGING_POTION4, 1);
+        Client client = mock(Client.class);
         try (MockedStatic<Microbot> microbot = mockStatic(Microbot.class);
              MockedStatic<Rs2Bank> bank = mockStatic(Rs2Bank.class);
              MockedStatic<Rs2Inventory> inventory = mockStatic(Rs2Inventory.class);
@@ -165,28 +197,27 @@ class RevKillerFightLootBankTest {
                 events.add("popup:" + i.getArgument(0));
                 return null;
             });
+            microbot.when(Microbot::getClient).thenReturn(client);
             random.when(() -> Rs2Random.nextInt(anyInt(), anyInt(), anyDouble(), anyBoolean())).thenReturn(1);
             bank.when(Rs2Bank::isOpen).thenReturn(true);
             bank.when(() -> Rs2Bank.count(ItemID.RUNE_ARROW)).thenReturn(1000);
             bank.when(Rs2Bank::getAll).thenAnswer(i -> bankItems.stream());
+            bank.when(() -> Rs2Bank.withdrawX(ItemID.STAMINA_POTION3, 1)).thenReturn(withdrawClicks);
             inventory.when(() -> Rs2Inventory.contains(any(Predicate.class)))
                     .thenAnswer(i -> ((Predicate<Rs2ItemModel>) i.getArgument(0)).test(rangingInInventory));
             inventory.when(() -> Rs2Inventory.count(ItemID.SHARK)).thenReturn(10);
+            inventory.when(Rs2Inventory::isFull).thenReturn(inventoryFull);
 
             script.Bankfortrip();
             script.Bankfortrip();
             assertFalse(events.contains("stop"), events.toString());
             script.Bankfortrip();
 
-            bank.verify(() -> Rs2Bank.withdrawX(ItemID.STAMINA_POTION3, 1), times(3));
-            bank.verify(() -> Rs2Bank.withdrawX(eq(ItemID.STAMINA_POTION4 + 10000), anyInt()), never());
+            bank.verify(() -> Rs2Bank.withdrawX(ItemID.STAMINA_POTION3, 1), times(inventoryFull ? 0 : 3));
+            bank.verify(() -> Rs2Bank.withdrawX(eq(ItemID.STAMINA_POTION1), anyInt()), never());
             bank.verify(() -> Rs2Bank.withdrawX(any(Predicate.class), anyInt()), never());
         }
-
-        assertTrue(events.contains("log:Could not withdraw Stamina potion(3) (item id " + ItemID.STAMINA_POTION3 + ", 5 in your bank), try 1 of 3"), events.toString());
-        assertStoppedWith(events,
-                "Revenant Killer stopped: could not withdraw Stamina potion(3) from your bank after 3 tries. Take one out of your bank by hand and start the plugin again.",
-                "<html>Revenant Killer stopped: could not withdraw Stamina potion(3) from your bank after 3 tries.<br>Take one out of your bank by hand and start the plugin again.</html>");
+        return events;
     }
 
     private static Rs2ItemModel item(String name, int id, int quantity) {

@@ -2,6 +2,7 @@ package net.runelite.client.plugins.microbot.revkiller;
 
 import com.google.inject.Inject;
 import com.google.inject.Provides;
+import lombok.extern.slf4j.Slf4j;
 import net.runelite.api.*;
 import net.runelite.api.Point;
 import net.runelite.api.coords.LocalPoint;
@@ -55,6 +56,7 @@ import java.util.function.Predicate;
 import java.util.stream.Collectors;
 import java.util.stream.Stream;
 
+@Slf4j
 public class revKillerScript extends Script {
     static final int MAX_FLEE_TELEPORT_ATTEMPTS = 5;
     static final int MAX_FAILED_POTION_WITHDRAWALS = 3;
@@ -74,6 +76,7 @@ public class revKillerScript extends Script {
     int potsUntilSwap = 0;
     private boolean hoppedWorld = false;
     private int failedPotionWithdrawals = 0;
+    private boolean loggedFullInventory = false;
 
     WorldPoint cave = new WorldPoint(3076, 3652, 0);
 
@@ -108,6 +111,7 @@ public class revKillerScript extends Script {
         lastKnownInTheCaves = false;
         lastKnownWildernessLevel = 0;
         failedPotionWithdrawals = 0;
+        loggedFullInventory = false;
         Microbot.enableAutoRunOn = false;
         mainScheduledFuture = scheduledExecutorService.scheduleWithFixedDelay(() -> {
             try {
@@ -1129,6 +1133,7 @@ public class revKillerScript extends Script {
 
         if(!Rs2Bank.isOpen()){
             failedPotionWithdrawals = 0;
+            loggedFullInventory = false;
             if(WeAreInTheCaves()){
                 Microbot.log("Teleing to bank");
                 WorldPoint safe1 = (new WorldPoint(3199, 10071, 0));
@@ -1364,24 +1369,27 @@ public class revKillerScript extends Script {
             return false;
         }
         if(Rs2Inventory.isFull()){
-            Microbot.log("Inventory is full, cannot withdraw " + dose.getName());
+            if(!loggedFullInventory){
+                loggedFullInventory = true;
+                Microbot.log("Your inventory is full, so the plugin will bank it before taking out a " + dose.getName() + ".");
+            }
             return true;
         }
-        if(Rs2Bank.withdrawX(dose.getId(), amount)){
-            sleepUntil(()-> Rs2Inventory.contains(dose.getId()), generateRandomNumber(5000,15000));
-            return true;
-        }
+        boolean clicked = Rs2Bank.withdrawX(dose.getId(), amount);
+        if(clicked && sleepUntil(()-> Rs2Inventory.contains(dose.getId()), generateRandomNumber(5000,15000))) return true;
         failedPotionWithdrawals++;
-        Microbot.log("Could not withdraw " + dose.getName() + " (item id " + dose.getId() + ", " + dose.getQuantity() + " in your bank), try "
-                + failedPotionWithdrawals + " of " + MAX_FAILED_POTION_WITHDRAWALS);
+        log.debug("Potion withdraw failed: {} id={} bankQuantity={} amount={} clicked={} try={}/{}", dose.getName(), dose.getId(), dose.getQuantity(), amount, clicked,
+                failedPotionWithdrawals, MAX_FAILED_POTION_WITHDRAWALS);
         if(failedPotionWithdrawals >= MAX_FAILED_POTION_WITHDRAWALS){
             failedPotionWithdrawals = 0;
             stopWithReason("Revenant Killer stopped: could not withdraw " + dose.getName() + " from your bank after " + MAX_FAILED_POTION_WITHDRAWALS
-                            + " tries. Take one out of your bank by hand and start the plugin again.",
+                            + " tries. Take a " + dose.getName() + " out of your bank by hand and start the plugin again.",
                     "<html>Revenant Killer stopped: could not withdraw " + dose.getName() + " from your bank after " + MAX_FAILED_POTION_WITHDRAWALS
-                            + " tries.<br>Take one out of your bank by hand and start the plugin again.</html>");
+                            + " tries.<br>Take a " + dose.getName() + " out of your bank by hand and start the plugin again.</html>");
             return false;
         }
+        Microbot.log("Could not take a " + dose.getName() + " out of your bank (you have " + dose.getQuantity() + "), trying again ("
+                + failedPotionWithdrawals + " of " + MAX_FAILED_POTION_WITHDRAWALS + ")");
         return true;
     }
 
