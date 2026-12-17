@@ -24,6 +24,7 @@ import org.junit.jupiter.api.Test;
 import org.mockito.MockedStatic;
 
 import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
+import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
@@ -242,6 +243,7 @@ class ShootingStarWorldFilterTest
 		plugin.getStarList().add(f2pStar);
 		logInTo(MEMBERS_WORLD, EnumSet.of(WorldType.MEMBERS));
 		when(membersStar.isSelected()).thenReturn(true);
+		Microbot.status = "";
 
 		gameMessage(ShootingStarPlugin.MEMBERS_WORLD_REFUSAL);
 
@@ -251,6 +253,7 @@ class ShootingStarWorldFilterTest
 		verify(membersStar).setHidden(true);
 		verify(f2pStar).setHidden(false);
 		verify(membersStar).setSelected(false);
+		assertEquals(ShootingStarPlugin.MEMBERS_STAR_CLEARED_STATUS, Microbot.status);
 	}
 
 	@Test

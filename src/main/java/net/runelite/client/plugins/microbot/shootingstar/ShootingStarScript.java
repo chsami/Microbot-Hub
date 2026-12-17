@@ -403,7 +403,7 @@ public class ShootingStarScript extends Script
 		if (star.isMemberWorld() && plugin.isMembersWorldRefused())
 		{
 			log.info("Not hopping to members world {}, the game refused members worlds for this account", star.getWorld());
-			Microbot.status = "Free-to-play account: pick a free-to-play star";
+			Microbot.status = ShootingStarPlugin.MEMBERS_STAR_CLEARED_STATUS;
 			star.setSelected(false);
 			plugin.updatePanelList(true);
 			state = ShootingStarState.WAITING_FOR_STAR;

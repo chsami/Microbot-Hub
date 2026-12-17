@@ -78,6 +78,7 @@ public class ShootingStarPlugin extends Plugin
 
 	static final String version = "1.4.15";
 	static final String MEMBERS_WORLD_REFUSAL = "You'd have to be a member to log into that world.";
+	static final String MEMBERS_STAR_CLEARED_STATUS = "Free-to-play account: members star cleared, select a free-to-play star";
 
 	@Getter
 	private final CopyOnWriteArrayList<Star> starList = new CopyOnWriteArrayList<>();
@@ -309,7 +310,7 @@ public class ShootingStarPlugin extends Plugin
 		if (selectedStar != null && selectedStar.isMemberWorld())
 		{
 			selectedStar.setSelected(false);
-			Microbot.status = "Free-to-play account: hiding members-world stars";
+			Microbot.status = MEMBERS_STAR_CLEARED_STATUS;
 		}
 		updatePanelList(true);
 	}
@@ -324,8 +325,16 @@ public class ShootingStarPlugin extends Plugin
 	{
 		int accountCredit = Microbot.getClient().getVarpValue(VarPlayerID.ACCOUNT_CREDIT);
 		boolean membersAccount = accountCredit > 0 || isOnMembersWorld();
-		log.info("Shooting Star world filter: members account {} (account credit {}, world {}, world types {})",
-			membersAccount, accountCredit, Microbot.getClient().getWorld(), Microbot.getClient().getWorldType());
+		if (membersAccount)
+		{
+			log.info("Shooting Star: members account detected, free-to-play stars hidden");
+		}
+		else
+		{
+			log.info("Shooting Star: free-to-play account detected, members-world stars hidden");
+		}
+		log.debug("Shooting Star world filter: account credit {}, world {}, world types {}",
+			accountCredit, Microbot.getClient().getWorld(), Microbot.getClient().getWorldType());
 		return membersAccount;
 	}
 

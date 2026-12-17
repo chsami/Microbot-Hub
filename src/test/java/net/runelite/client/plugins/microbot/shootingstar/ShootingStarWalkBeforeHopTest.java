@@ -292,12 +292,14 @@ class ShootingStarWalkBeforeHopTest
 		standAt(FAR_AWAY, false);
 		when(plugin.isMembersWorldRefused()).thenReturn(true);
 		Star star = star(true);
+		Microbot.status = "";
 
 		script.handleWalking(star);
 
 		microbot.verify(() -> Microbot.hopToWorld(anyInt()), never());
 		verify(star).setSelected(false);
 		assertEquals(ShootingStarState.WAITING_FOR_STAR, ShootingStarScript.state);
+		assertEquals(ShootingStarPlugin.MEMBERS_STAR_CLEARED_STATUS, Microbot.status);
 	}
 
 	@Test
