@@ -12,6 +12,8 @@ import net.runelite.client.plugins.microbot.api.tileobject.models.Rs2TileObjectM
 import net.runelite.client.plugins.microbot.globval.enums.InterfaceTab;
 import net.runelite.client.plugins.microbot.statemachine.StateMachineScript;
 import net.runelite.client.plugins.microbot.statemachine.Transition;
+import net.runelite.client.plugins.microbot.breakhandler.BreakHandlerScript;
+import net.runelite.client.plugins.microbot.breakhandler.breakhandlerv2.BreakHandlerV2State;
 import net.runelite.client.plugins.microbot.util.antiban.Rs2Antiban;
 import net.runelite.client.plugins.microbot.util.bank.Rs2Bank;
 import net.runelite.client.plugins.microbot.util.bank.enums.BankLocation;
@@ -645,14 +647,14 @@ public class EmirsArenaScript extends StateMachineScript<EmirsArenaScript.State>
 				return;
 			}
 			act("withdraw ring of dueling");
-			Rs2Bank.withdrawOne("Ring of dueling(", false);
+			withdrawLowestCharge(DUELING_RING);
 			expect("ring of dueling in inventory", () -> Rs2Inventory.get(DUELING_RING) != null, 3000);
 			return;
 		}
 		if (Rs2Inventory.get(WEALTH_RING) == null && Rs2Bank.hasItem("Ring of wealth (", false))
 		{
 			act("withdraw ring of wealth");
-			Rs2Bank.withdrawOne("Ring of wealth (", false);
+			withdrawLowestCharge(WEALTH_RING);
 			expect("ring of wealth in inventory", () -> Rs2Inventory.get(WEALTH_RING) != null, 3000);
 			if (Rs2Inventory.get(WEALTH_RING) != null) return;
 		}
@@ -665,6 +667,55 @@ public class EmirsArenaScript extends StateMachineScript<EmirsArenaScript.State>
 		banked = true;
 	}
 
+	/** Break Handler (either version) has the account on a break. Never log in then. */
+	private static boolean breakActive()
+	{
+		try
+		{
+			return BreakHandlerScript.isBreakActive() || BreakHandlerV2State.isBreakActive();
+		}
+		catch (Throwable t)
+		{
+			return false;
+		}
+	}
+
+	private static final Pattern CHARGES = Pattern.compile("\\((\\d+)\\)\\s*$");
+
+	/** Total of every bank stack that matches (all charge levels), not one stack's size. */
+	private static int bankTotal(Predicate<Rs2ItemModel> ring)
+	{
+		int n = 0;
+		java.util.List<Rs2ItemModel> items = Rs2Bank.bankItems();
+		if (items == null) return 0;
+		for (Rs2ItemModel i : items)
+		{
+			if (ring.test(i)) n += i.getQuantity();
+		}
+		return n;
+	}
+
+	/** Withdraws one ring from the lowest-charge stack, so partly used rings get used up first. */
+	private static boolean withdrawLowestCharge(Predicate<Rs2ItemModel> ring)
+	{
+		Rs2ItemModel best = null;
+		int bestCharges = Integer.MAX_VALUE;
+		java.util.List<Rs2ItemModel> items = Rs2Bank.bankItems();
+		if (items == null) return false;
+		for (Rs2ItemModel i : items)
+		{
+			if (!ring.test(i) || i.getQuantity() <= 0) continue;
+			java.util.regex.Matcher m = CHARGES.matcher(i.getName());
+			int c = m.find() ? Integer.parseInt(m.group(1)) : 0;
+			if (c > 0 && c < bestCharges)
+			{
+				best = i;
+				bestCharges = c;
+			}
+		}
+		return best != null && Rs2Bank.withdrawOne(best.getId());
+	}
+
 	/**
 	 * 0.3.7 ring top-up (operator, 2026-12-16): bank open, deposits done. Count each ring in the bank; if below the
 	 * configured count, buy the difference at the GE: live price plus a margin, under a hard cap, coins checked first,
@@ -675,8 +726,8 @@ public class EmirsArenaScript extends StateMachineScript<EmirsArenaScript.State>
 	{
 		int want = config.ringTopUp();
 		if (want <= 0) return true;
-		int needDuel = Math.max(0, want - Rs2Bank.count("Ring of dueling(", false));
-		int needWealth = Math.max(0, want - Rs2Bank.count("Ring of wealth (", false));
+		int needDuel = Math.max(0, want - bankTotal(DUELING_RING));
+		int needWealth = Math.max(0, want - bankTotal(WEALTH_RING));
 		if (needDuel == 0 && needWealth == 0) return true;
 		runLog.line("STOCK", "rings in bank: dueling " + (want - needDuel) + "/" + want + ", wealth " + (want - needWealth) + "/" + want + " -> topping up");
 
@@ -1602,6 +1653,7 @@ public class EmirsArenaScript extends StateMachineScript<EmirsArenaScript.State>
 		GameState gs = Microbot.getClient() == null ? null : Microbot.getClient().getGameState();
 		if (gs != GameState.LOGIN_SCREEN && gs != GameState.LOGIN_SCREEN_AUTHENTICATOR) return; // hopping / loading: wait
 		if (LoginManager.isLoginAttemptActive() || LoginManager.inputHeld()) return;          // someone is on it
+		if (Microbot.pauseAllScripts.get() || breakActive()) return;                          // paused or on a break: stay out
 		// 0.3.6 (operator, 2026-12-16): read the game's answer to OUR last press. Some answers a retry can never fix:
 		// not a member (membership ran out), wrong password, authenticator, ban, lockout. Stop and say why; never
 		// go looking for a free-to-play world, Emir's Arena is members only.

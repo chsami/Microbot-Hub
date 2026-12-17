@@ -27,7 +27,7 @@ import javax.inject.Inject;
 @Slf4j
 public class EmirsArenaPlugin extends Plugin
 {
-	static final String version = "0.3.10";
+	static final String version = "0.3.11";
 
 	@Inject
 	private EmirsArenaConfig config;
