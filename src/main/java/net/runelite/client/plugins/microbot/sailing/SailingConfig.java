@@ -86,7 +86,7 @@ public interface SailingConfig extends Config {
 	@ConfigItem(
 		keyName = "useCargoHold",
 		name = "Use Cargo Hold",
-		description = "When salvaging, open the cargo hold and use Deposit inventory, then read the hold grid for fullness. When the hold is full or nearly full, the script withdraws and processes salvage (alch/drop/caskets) until salvage stacks in the hold reach zero.",
+		description = "When salvaging, open the cargo hold and use Deposit inventory, then read the hold grid for fullness. When the hold is full or nearly full and your boat has a salvaging station, the script withdraws the salvage and processes it until the hold has no salvage left. Without a salvaging station, salvage stays in the hold and only salvage on your Drop items list is dropped once the hold is full.",
 		position = 3,
 		section = generalSection
 	)
