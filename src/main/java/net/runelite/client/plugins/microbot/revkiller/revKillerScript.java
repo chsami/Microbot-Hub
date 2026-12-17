@@ -53,9 +53,13 @@ import java.util.concurrent.TimeUnit;
 import java.util.function.BooleanSupplier;
 import java.util.function.Predicate;
 import java.util.stream.Collectors;
+import java.util.stream.Stream;
 
 public class revKillerScript extends Script {
     static final int MAX_FLEE_TELEPORT_ATTEMPTS = 5;
+    static final int MAX_FAILED_POTION_WITHDRAWALS = 3;
+    static final List<String> STAMINA_DOSES = List.of("Stamina potion(4)", "Stamina potion(3)", "Stamina potion(2)");
+    static final List<String> RANGING_DOSES = List.of("Ranging potion(4)", "Ranging potion(3)");
     static final String NO_DUELING_RING_MESSAGE = "Revenant Killer stopped: no charged Ring of dueling in your bank. The plugin wears a Ring of dueling to teleport out of the caves. Put Rings of dueling in your bank and start the plugin again.";
     static final String NO_DUELING_RING_POPUP = "<html>Revenant Killer stopped: no charged Ring of dueling in your bank.<br>The plugin wears a Ring of dueling to teleport out of the caves.<br>Put Rings of dueling in your bank and start the plugin again.</html>";
     static final String NO_GLORY_MESSAGE = "Revenant Killer stopped: no charged Amulet of glory in your bank. The plugin wears a charged Amulet of glory to teleport out of the caves. Put charged Amulets of glory in your bank and start the plugin again.";
@@ -69,6 +73,7 @@ public class revKillerScript extends Script {
     int potthresh = generateRandomNumber(3,6);
     int potsUntilSwap = 0;
     private boolean hoppedWorld = false;
+    private int failedPotionWithdrawals = 0;
 
     WorldPoint cave = new WorldPoint(3076, 3652, 0);
 
@@ -102,6 +107,7 @@ public class revKillerScript extends Script {
         this.config = config;
         lastKnownInTheCaves = false;
         lastKnownWildernessLevel = 0;
+        failedPotionWithdrawals = 0;
         Microbot.enableAutoRunOn = false;
         mainScheduledFuture = scheduledExecutorService.scheduleWithFixedDelay(() -> {
             try {
@@ -1122,6 +1128,7 @@ public class revKillerScript extends Script {
         if(weDied) return; // prevent the walker from walking back to the rev cave after a death.
 
         if(!Rs2Bank.isOpen()){
+            failedPotionWithdrawals = 0;
             if(WeAreInTheCaves()){
                 Microbot.log("Teleing to bank");
                 WorldPoint safe1 = (new WorldPoint(3199, 10071, 0));
@@ -1268,16 +1275,7 @@ public class revKillerScript extends Script {
             if(howtobank <= 40){
                 Microbot.log("Withdrawing Stamina potion");
                 if(!Rs2Inventory.contains(it->it!=null&&it.getName().contains("Stamina"))){
-                    if(Rs2Bank.count("Stamina potion(4)") > 0 || Rs2Bank.count("Stamina potion(3)") > 0 || Rs2Bank.count("Stamina potion(2)") > 0){
-                        if(!Rs2Inventory.contains(it->it!=null&&it.getName().contains("Stamina"))){
-                            if(Rs2Bank.withdrawX(it->it!=null && it.getName().contains("Stamina potion") && !it.getName().contains("(1)") , 1)){
-                                sleepUntil(()-> Rs2Inventory.contains(it->it!=null&&it.getName().contains("Stamina")), generateRandomNumber(5000,15000));
-                            }
-                        }
-                    } else {
-                        stopOutOfSupplies("no Stamina potion(4), (3) or (2) in your bank", "Put Stamina potions in your bank");
-                        return;
-                    }
+                    if(!withdrawPotion(1, "no Stamina potion(4), (3) or (2) in your bank", "Put Stamina potions in your bank", STAMINA_DOSES)) return;
                 }
             }
             howtobank = generateRandomNumber(0,100);
@@ -1285,16 +1283,7 @@ public class revKillerScript extends Script {
             if(howtobank <= 40){
                 Microbot.log("Withdrawing Ranging potion");
                 if(!Rs2Inventory.contains(it->it!=null&&it.getName().contains("Ranging"))){
-                    if(Rs2Bank.getBankItem("Ranging potion(4)") != null || Rs2Bank.getBankItem("Ranging potion(3)") != null){
-                        if(!Rs2Inventory.contains(it->it!=null&&it.getName().contains("Ranging"))){
-                            if(Rs2Bank.withdrawX(it->it!=null && it.getName().contains("Ranging potion") && !it.getName().contains("(1)") && !it.getName().contains("(2)"), 2)){
-                                sleepUntil(()-> Rs2Inventory.contains(it->it!=null&&it.getName().contains("Ranging")), generateRandomNumber(5000,15000));
-                            }
-                        }
-                    } else {
-                        stopOutOfSupplies("no Ranging potion(4) or (3) in your bank", "Put Ranging potions in your bank");
-                        return;
-                    }
+                    if(!withdrawPotion(2, "no Ranging potion(4) or (3) in your bank", "Put Ranging potions in your bank", RANGING_DOSES)) return;
                 }
             }
             howtobank = generateRandomNumber(0,100);
@@ -1352,6 +1341,46 @@ public class revKillerScript extends Script {
                 Microbot.log("Swapped your " + wornItem.getName() + " for the " + equippedName(slot) + " from your bank. Your " + wornItem.getName()
                         + " is in your bank. The plugin needs " + requirement + " to teleport out of the caves.");
             }
+        }
+        return true;
+    }
+
+    static Rs2ItemModel firstStockedDose(Stream<Rs2ItemModel> bankItems, List<String> doses){
+        List<Rs2ItemModel> stocked = bankItems
+                .filter(it -> it != null && it.getName() != null && it.getQuantity() > 0)
+                .collect(Collectors.toList());
+        for(String dose : doses){
+            for(Rs2ItemModel item : stocked){
+                if(item.getName().equalsIgnoreCase(dose)) return item;
+            }
+        }
+        return null;
+    }
+
+    private boolean withdrawPotion(int amount, String outOfStockReason, String outOfStockFix, List<String> doses){
+        Rs2ItemModel dose = firstStockedDose(Rs2Bank.getAll(), doses);
+        if(dose == null){
+            stopOutOfSupplies(outOfStockReason, outOfStockFix);
+            return false;
+        }
+        if(Rs2Inventory.isFull()){
+            Microbot.log("Inventory is full, cannot withdraw " + dose.getName());
+            return true;
+        }
+        if(Rs2Bank.withdrawX(dose.getId(), amount)){
+            sleepUntil(()-> Rs2Inventory.contains(dose.getId()), generateRandomNumber(5000,15000));
+            return true;
+        }
+        failedPotionWithdrawals++;
+        Microbot.log("Could not withdraw " + dose.getName() + " (item id " + dose.getId() + ", " + dose.getQuantity() + " in your bank), try "
+                + failedPotionWithdrawals + " of " + MAX_FAILED_POTION_WITHDRAWALS);
+        if(failedPotionWithdrawals >= MAX_FAILED_POTION_WITHDRAWALS){
+            failedPotionWithdrawals = 0;
+            stopWithReason("Revenant Killer stopped: could not withdraw " + dose.getName() + " from your bank after " + MAX_FAILED_POTION_WITHDRAWALS
+                            + " tries. Take one out of your bank by hand and start the plugin again.",
+                    "<html>Revenant Killer stopped: could not withdraw " + dose.getName() + " from your bank after " + MAX_FAILED_POTION_WITHDRAWALS
+                            + " tries.<br>Take one out of your bank by hand and start the plugin again.</html>");
+            return false;
         }
         return true;
     }
