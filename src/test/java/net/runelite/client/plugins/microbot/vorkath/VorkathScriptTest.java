@@ -9,6 +9,8 @@ import net.runelite.api.coords.WorldPoint;
 import net.runelite.client.config.ConfigItem;
 import net.runelite.client.plugins.microbot.Microbot;
 import net.runelite.client.plugins.microbot.api.npc.models.Rs2NpcModel;
+import net.runelite.client.plugins.microbot.inventorysetups.InventorySetupsItem;
+import net.runelite.client.plugins.microbot.inventorysetups.InventorySetupsStackCompareID;
 import net.runelite.client.plugins.microbot.util.magic.Rs2Magic;
 import net.runelite.client.plugins.microbot.vorkath.enums.Teleport;
 import net.runelite.client.plugins.skillcalculator.skills.MagicAction;
@@ -205,6 +207,28 @@ class VorkathScriptTest {
         assertTrue(message.contains("'vorkath' inventory setup"));
         assertTrue(VorkathScript.noTeleportAwayMessage(Teleport.CRAFTING_CAPE).contains("but you do not have a crafting cape, so"));
         assertTrue(VorkathScript.noTeleportAwayMessage(Teleport.JEWELLERY_BOX).contains("40 Magic to cast Teleport to House"));
+    }
+
+    @Test
+    void shortSupplyMessageNamesTheItemAndBothCounts() {
+        String message = VorkathScript.missingSupplyMessage("Nature rune", 7234, 7344);
+
+        assertTrue(message.startsWith("Vorkath stopped: not enough Nature rune in the bank"));
+        assertTrue(message.contains("you have 7234"));
+        assertTrue(message.contains("'vorkath' inventory setup needs 7344"));
+        assertTrue(message.contains("start the script again at a bank"));
+    }
+
+    @Test
+    void setupQuantityAddsEveryRowOfTheShortItem() {
+        List<InventorySetupsItem> setup = List.of(
+                new InventorySetupsItem(561, "Nature rune", 7344, false, InventorySetupsStackCompareID.None, false, 25),
+                new InventorySetupsItem(397, "Sea turtle", 1, false, InventorySetupsStackCompareID.None, false, 3),
+                new InventorySetupsItem(397, "Sea turtle", 1, false, InventorySetupsStackCompareID.None, false, 4));
+
+        assertEquals(7344, VorkathScript.setupQuantity(setup, "Nature rune"));
+        assertEquals(2, VorkathScript.setupQuantity(setup, "sea turtle"));
+        assertEquals(0, VorkathScript.setupQuantity(setup, "Divine rune pouch"));
     }
 
     @Test

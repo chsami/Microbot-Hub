@@ -17,6 +17,7 @@ import net.runelite.client.plugins.microbot.Script;
 import net.runelite.client.plugins.microbot.api.npc.models.Rs2NpcModel;
 import net.runelite.client.plugins.microbot.api.tileobject.models.Rs2TileObjectModel;
 import net.runelite.client.plugins.microbot.globval.enums.InterfaceTab;
+import net.runelite.client.plugins.microbot.inventorysetups.InventorySetupsItem;
 import net.runelite.client.plugins.microbot.util.Rs2InventorySetup;
 import net.runelite.client.plugins.microbot.util.antiban.Rs2AntibanSettings;
 import net.runelite.client.plugins.microbot.util.bank.Rs2Bank;
@@ -173,7 +174,8 @@ public class VorkathScript extends Script {
                 }
 
                 if (init) {
-                    rs2InventorySetup = new Rs2InventorySetup("vorkath", mainScheduledFuture);
+                    rs2InventorySetup = new Rs2InventorySetup("vorkath", mainScheduledFuture)
+                            .withMissingSupplyHandler(this::stopForMissingSupply);
                     if (!rs2InventorySetup.hasSpellBook()) {
                         Microbot.showMessage("Your spellbook is not matching the inventory setup.");
                         sleep(10000);
@@ -631,6 +633,28 @@ public class VorkathScript extends Script {
         return "Vorkath: the 'Teleport' setting is " + mode + " but you do not have " + missingTeleport(mode)
                 + ", so the script cannot leave Vorkath when your food runs out or the trip ends. Add "
                 + teleportToCarry(mode) + " to your 'vorkath' inventory setup or pick another Teleport, then start the script again at a bank.";
+    }
+
+    private void stopForMissingSupply(String itemName) {
+        List<InventorySetupsItem> setupItems = new ArrayList<>(rs2InventorySetup.getInventoryItems());
+        setupItems.addAll(rs2InventorySetup.getEquipmentItems());
+        String message = missingSupplyMessage(itemName, Rs2Bank.count(itemName, true), setupQuantity(setupItems, itemName));
+        log(message, Level.WARN);
+        Microbot.showMessage(message);
+        Microbot.stopPlugin(VorkathPlugin.class);
+    }
+
+    static int setupQuantity(List<InventorySetupsItem> setupItems, String itemName) {
+        return setupItems.stream()
+                .filter(item -> item.getName() != null && item.getName().equalsIgnoreCase(itemName))
+                .mapToInt(InventorySetupsItem::getQuantity)
+                .sum();
+    }
+
+    static String missingSupplyMessage(String itemName, int bankCount, int setupCount) {
+        return "Vorkath stopped: not enough " + itemName + " in the bank (you have " + bankCount
+                + ", your 'vorkath' inventory setup needs " + setupCount + "). Get more " + itemName
+                + " or lower the amount in the setup, then start the script again at a bank.";
     }
 
     static String noTeleportMidFightMessage(Teleport mode) {
