@@ -50,6 +50,8 @@ public class HerbrunScript extends Script {
     private int unreachableWalks = 0;
     private static final int MAX_HERB_CLEAR_ATTEMPTS = 5;
     private int herbClearAttempts = 0;
+    private static final int MAX_HERB_PLANT_ATTEMPTS = 3;
+    private int herbPlantAttempts = 0;
     @Inject
     ClientThread clientThread;
     private boolean initialized = false;
@@ -112,6 +114,7 @@ public class HerbrunScript extends Script {
                 getNextPatch();
                 currentPhase = LocationPhase.HERB;
                 herbClearAttempts = 0;
+                herbPlantAttempts = 0;
             }
             if (currentPatch == null) {
                 HerbrunPlugin.status = "Finishing up";
@@ -337,10 +340,23 @@ public class HerbrunScript extends Script {
             Rs2Inventory.use(seedInInventory.getItemId());
             obj.click("Plant");
             Rs2Player.waitForWalking();
-            sleepUntil(() -> getHerbPatchState(obj).equals("Growing"), 10000);
+            if (!sleepUntil(() -> getHerbPatchState(obj).equals("Growing"), 10000)) return giveUpPlantingHerbPatch();
             return false;
         }
 
+        return true;
+    }
+
+    boolean giveUpPlantingHerbPatch() {
+        if (++herbPlantAttempts < MAX_HERB_PLANT_ATTEMPTS) {
+            return false;
+        }
+        String hint = Objects.equals(currentPatch.getRegionName(), "Weiss")
+                ? " At Weiss, build and light the fire pit next to the patch first, or turn off '" + currentPatch.getToggleName() + "'."
+                : "";
+        log("Could not plant the " + currentPatch.getDisplayName() + " herb patch after " + MAX_HERB_PLANT_ATTEMPTS
+                + " tries. Skipping it and continuing the run." + hint);
+        herbPlantAttempts = 0;
         return true;
     }
 
@@ -640,7 +656,7 @@ public class HerbrunScript extends Script {
 
     // --- Shared compost application ---
 
-    private boolean applyCompost(Rs2TileObjectModel obj) {
+    boolean applyCompost(Rs2TileObjectModel obj) {
         CompostType compost = config.compostType();
         if (compost == CompostType.NONE) return true;
 
@@ -652,8 +668,10 @@ public class HerbrunScript extends Script {
         } else {
             if (!Rs2Inventory.hasItem(compost.getItemId())) {
                 if (!Rs2Leprechaun.withdrawCompost(compost.getItemId())) {
-                    log("Failed to withdraw " + compost.getCompostName() + " from leprechaun");
-                    return false;
+                    log("Could not get " + compost.getCompostName() + " from a Tool Leprechaun at " + currentPatch.getDisplayName()
+                            + ". Planting without compost. Keep " + compost.getCompostName()
+                            + " in your inventory for patches without a leprechaun, such as Weiss.");
+                    return true;
                 }
                 return false;
             }
@@ -1004,6 +1022,7 @@ public class HerbrunScript extends Script {
         currentPatch = null;
         unreachableWalks = 0;
         herbClearAttempts = 0;
+        herbPlantAttempts = 0;
         allotmentsByRegion.clear();
         flowerByRegion.clear();
         currentPhase = LocationPhase.HERB;
