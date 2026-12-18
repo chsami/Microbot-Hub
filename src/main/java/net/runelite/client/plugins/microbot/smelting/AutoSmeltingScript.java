@@ -69,11 +69,15 @@ public class AutoSmeltingScript extends Script {
                     sleep(600,1200);
                     if (!Rs2Player.isInMemberWorld()) {
                         Rs2Bank.depositAll();
-                    } else if (Rs2Player.isMember()) Rs2Bank.depositAllExcept(ItemID.COAL_BAG, ItemID.COAL_BAG_OPEN);
-                    // depositAll fires a menu click and returns before the next game tick
-                    // processes it. Wait for slots to free so the upcoming withdrawX isn't
-                    // blocked by Rs2Bank's "inventory full of the wrong item" guard.
-                    sleepUntil(() -> !Rs2Inventory.isFull(), 3000);
+                    } else {
+                        Rs2Bank.depositAllExcept(ItemID.COAL_BAG, ItemID.COAL_BAG_OPEN);
+                    }
+                    int smeltedBar = config.SELECTED_BAR_TYPE().getId();
+                    sleepUntil(() -> !Rs2Inventory.hasItem(smeltedBar), 3000);
+                    if (Rs2Inventory.hasItem(smeltedBar)) {
+                        Microbot.log("Smelted bars are still in the inventory after depositing; retrying next tick.");
+                        return;
+                    }
                     boolean memberWorld = Rs2Player.isInMemberWorld();
                     if (memberWorld && config.SELECTED_BAR_TYPE().getId() == ItemID.IRON_BAR && Rs2Bank.hasItem(ItemID.RING_OF_FORGING) && !Rs2Equipment.isWearing(ItemID.RING_OF_FORGING)) {
                         Rs2Bank.withdrawAndEquip(ItemID.RING_OF_FORGING);
