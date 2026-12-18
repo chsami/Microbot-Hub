@@ -33,7 +33,7 @@ import java.awt.*;
 )
 
 public class AutoFarmerPlugin extends Plugin {
-    public static final String version = "1.10.44";
+    public static final String version = "1.10.45";
     @Inject
     private AutoFarmerConfig config;
 
