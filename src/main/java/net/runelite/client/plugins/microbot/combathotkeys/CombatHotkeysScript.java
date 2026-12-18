@@ -1,5 +1,6 @@
 package net.runelite.client.plugins.microbot.combathotkeys;
 
+import net.runelite.api.coords.WorldPoint;
 import net.runelite.client.plugins.microbot.Microbot;
 import net.runelite.client.plugins.microbot.Script;
 import net.runelite.client.plugins.microbot.util.Global;
@@ -8,6 +9,7 @@ import net.runelite.client.plugins.microbot.util.player.Rs2Player;
 import net.runelite.client.plugins.microbot.util.walker.Rs2Walker;
 
 import java.util.ArrayList;
+import java.util.Objects;
 import java.util.concurrent.TimeUnit;
 
 
@@ -22,17 +24,19 @@ public class CombatHotkeysScript extends Script {
                 if (!super.run()) return;
 
                 if (dance) {
-                    if(Rs2Player.getWorldLocation().equals(config.tile1())){
+                    WorldPoint location = Rs2Player.getWorldLocation();
+                    if (location == null) return;
+                    if(location.equals(config.tile1())){
                         Rs2Walker.walkFastCanvas(config.tile2());
-                        Global.sleepUntil(() -> Rs2Player.getWorldLocation().equals(config.tile2()), 1000);
+                        Global.sleepUntil(() -> Objects.equals(config.tile2(), Rs2Player.getWorldLocation()), 1000);
                     }
-                    else if(Rs2Player.getWorldLocation().equals(config.tile2())){
+                    else if(location.equals(config.tile2())){
                         Rs2Walker.walkFastCanvas(config.tile1());
-                        Global.sleepUntil(() -> Rs2Player.getWorldLocation().equals(config.tile1()), 1000);
+                        Global.sleepUntil(() -> Objects.equals(config.tile1(), Rs2Player.getWorldLocation()), 1000);
                     }
                     else{
                         Rs2Walker.walkFastCanvas(config.tile1());
-                        Global.sleepUntil(() -> Rs2Player.getWorldLocation().equals(config.tile1()), 1000);
+                        Global.sleepUntil(() -> Objects.equals(config.tile1(), Rs2Player.getWorldLocation()), 1000);
                     }
                 }
             } catch (Exception ex) {
