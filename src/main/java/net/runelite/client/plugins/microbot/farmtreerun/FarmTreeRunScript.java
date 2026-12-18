@@ -687,9 +687,9 @@ public class FarmTreeRunScript extends Script {
             if (priffEnabled)
                 items.add(new FarmingItem(ItemID.CRYSTAL_SAPLING, 1));
 
-            if (priffEnabled && config.enableTrees() && Arrays.stream(AXES).noneMatch(axe -> Rs2Equipment.isWearing(axe[0]))) {
-                Integer axe = chooseAxe(Rs2Player.getRealSkillLevel(Skill.WOODCUTTING),
-                        id -> Rs2Inventory.hasItem(id) || Rs2Bank.hasItem(id));
+            int woodcuttingLevel = Rs2Player.getRealSkillLevel(Skill.WOODCUTTING);
+            if (priffEnabled && config.enableTrees() && chooseAxe(woodcuttingLevel, id -> Rs2Equipment.isWearing(id)) == null) {
+                Integer axe = chooseAxe(woodcuttingLevel, id -> Rs2Inventory.hasItem(id) || Rs2Bank.hasItem(id));
                 if (axe == null) {
                     Microbot.showMessage(NO_AXE_STOP_REASON);
                     shutdown();
@@ -1109,7 +1109,14 @@ public class FarmTreeRunScript extends Script {
     }
 
     private void handleChoppingTree(Rs2TileObjectModel treePatch, String exactAction) {
-        if (exactAction == null || !treePatch.click(exactAction)) return;
+        if (exactAction == null) return;
+        if (chooseAxe(Rs2Player.getRealSkillLevel(Skill.WOODCUTTING), id -> Rs2Inventory.hasItem(id) || Rs2Equipment.isWearing(id)) == null) {
+            Microbot.log(NO_AXE_STOP_REASON);
+            SwingUtilities.invokeLater(() -> Microbot.showMessage(NO_AXE_STOP_REASON));
+            shutdown();
+            return;
+        }
+        if (!treePatch.click(exactAction)) return;
         sleepUntil(Rs2Player::isAnimating, 5000);
         sleepUntil(() -> !hasAction(treePatch.getId(), exactAction) || !Rs2Player.isAnimating(3000), 60000);
     }
@@ -1166,15 +1173,36 @@ public class FarmTreeRunScript extends Script {
 
     private static final int[][] AXES = {
             {ItemID.CRYSTAL_AXE, 71},
+            {ItemID.CRYSTAL_AXE_INACTIVE, 71},
+            {ItemID.CRYSTAL_FELLING_AXE, 71},
+            {ItemID.CRYSTAL_FELLING_AXE_INACTIVE, 71},
+            {ItemID._3RD_AGE_AXE, 61},
+            {ItemID._3RD_AGE_FELLING_AXE, 61},
             {ItemID.INFERNAL_AXE, 61},
+            {ItemID.INFERNAL_AXE_OR, 61},
+            {ItemID.INFERNAL_AXE_OR_30347, 61},
+            {ItemID.INFERNAL_AXE_UNCHARGED, 61},
+            {ItemID.INFERNAL_AXE_UNCHARGED_25371, 61},
+            {ItemID.INFERNAL_AXE_UNCHARGED_30348, 61},
             {ItemID.DRAGON_AXE, 61},
+            {ItemID.DRAGON_AXE_OR, 61},
+            {ItemID.DRAGON_AXE_OR_30352, 61},
+            {ItemID.DRAGON_FELLING_AXE, 61},
+            {ItemID.GILDED_AXE, 41},
             {ItemID.RUNE_AXE, 41},
+            {ItemID.RUNE_FELLING_AXE, 41},
             {ItemID.ADAMANT_AXE, 31},
+            {ItemID.ADAMANT_FELLING_AXE, 31},
             {ItemID.MITHRIL_AXE, 21},
+            {ItemID.MITHRIL_FELLING_AXE, 21},
             {ItemID.BLACK_AXE, 11},
+            {ItemID.BLACK_FELLING_AXE, 11},
             {ItemID.STEEL_AXE, 6},
+            {ItemID.STEEL_FELLING_AXE, 6},
             {ItemID.IRON_AXE, 1},
-            {ItemID.BRONZE_AXE, 1}
+            {ItemID.IRON_FELLING_AXE, 1},
+            {ItemID.BRONZE_AXE, 1},
+            {ItemID.BRONZE_FELLING_AXE, 1}
     };
 
     static Integer chooseAxe(int woodcuttingLevel, IntPredicate owned) {
@@ -1185,7 +1213,7 @@ public class FarmTreeRunScript extends Script {
     }
 
     static final String NO_AXE_STOP_REASON = "Prifddinas crystal tree needs an axe to chop. "
-            + "Put an axe you can use in the bank, wear one, or disable the Prifddinas patch, then start again. Shut down.";
+            + "Bring, bank or wear any woodcutting axe you have the Woodcutting level for, or disable 'Prifddinas (Crystal)', then start again. Shut down.";
 
     private boolean isTreePatch(Patch patch) {
         return patch.kind == TreeKind.TREE;
@@ -1292,7 +1320,8 @@ public class FarmTreeRunScript extends Script {
         if (config.compostType() == CompostType.NONE)
             return false;
 
-        if (config.enableTrees() && config.priffddinasCrystalTreePatch())
+        if (config.enableTrees() && config.priffddinasCrystalTreePatch()
+                && Rs2Player.getSkillRequirement(Skill.FARMING, Patch.PRIFFDDINAS_CRYSTAL_TREE_PATCH.farmingLevel))
             return true;
 
         if (!getSelectedTreePatches(config).isEmpty() && !config.protectTrees())

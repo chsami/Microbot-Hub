@@ -1,6 +1,8 @@
 package net.runelite.client.plugins.microbot.farmtreerun;
 
+import net.runelite.api.ItemID;
 import net.runelite.api.ObjectComposition;
+import net.runelite.api.Skill;
 import net.runelite.client.callback.ClientThread;
 import net.runelite.client.plugins.microbot.Microbot;
 import net.runelite.client.plugins.microbot.Script;
@@ -8,7 +10,10 @@ import net.runelite.client.plugins.microbot.api.tileobject.Rs2TileObjectCache;
 import net.runelite.client.plugins.microbot.api.tileobject.Rs2TileObjectQueryable;
 import net.runelite.client.plugins.microbot.api.tileobject.models.Rs2TileObjectModel;
 import net.runelite.client.plugins.microbot.farmtreerun.enums.CompostType;
+import net.runelite.client.plugins.microbot.util.equipment.Rs2Equipment;
+import net.runelite.client.plugins.microbot.util.inventory.Rs2Inventory;
 import net.runelite.client.plugins.microbot.util.npc.Rs2Npc;
+import net.runelite.client.plugins.microbot.util.player.Rs2Player;
 import org.junit.jupiter.api.Test;
 import org.mockito.MockedStatic;
 
@@ -134,10 +139,15 @@ class FarmTreeRunHandlePatchTest {
         ClientThread clientThread = mock(ClientThread.class);
         when(clientThread.runOnClientThreadOptional(any())).thenReturn(Optional.of(composition));
         try (MockedStatic<Microbot> microbot = mockStatic(Microbot.class);
-             MockedStatic<Rs2Npc> npc = mockStatic(Rs2Npc.class)) {
+             MockedStatic<Rs2Npc> npc = mockStatic(Rs2Npc.class);
+             MockedStatic<Rs2Player> player = mockStatic(Rs2Player.class);
+             MockedStatic<Rs2Inventory> inventory = mockStatic(Rs2Inventory.class);
+             MockedStatic<Rs2Equipment> equipment = mockStatic(Rs2Equipment.class)) {
             microbot.when(Microbot::isLoggedIn).thenReturn(true);
             microbot.when(Microbot::getRs2TileObjectCache).thenReturn(cache);
             microbot.when(Microbot::getClientThread).thenReturn(clientThread);
+            player.when(() -> Rs2Player.getRealSkillLevel(Skill.WOODCUTTING)).thenReturn(78);
+            equipment.when(() -> Rs2Equipment.isWearing(ItemID.DRAGON_AXE_OR)).thenReturn(true);
 
             Method handlePatch = FarmTreeRunScript.class.getDeclaredMethod("handlePatch", FarmTreeRunConfig.class, FarmTreeRunScript.Patch.class);
             handlePatch.setAccessible(true);
@@ -146,6 +156,25 @@ class FarmTreeRunHandlePatchTest {
             verify(crystalTree).click("Chop-down");
             npc.verify(() -> Rs2Npc.getNearestNpcWithAction(anyString()), never());
             microbot.verify(Microbot::getRs2NpcCache, never());
+        }
+    }
+
+    @Test
+    void crystalTreeWithoutAnyAxeStopsWithReasonInsteadOfClicking() throws Exception {
+        FarmTreeRunScript script = new FarmTreeRunScript(mock(FarmTreeRunPlugin.class), mock(FarmTreeRunConfig.class));
+        Rs2TileObjectModel crystalTree = mock(Rs2TileObjectModel.class);
+        try (MockedStatic<Microbot> microbot = mockStatic(Microbot.class);
+             MockedStatic<Rs2Player> player = mockStatic(Rs2Player.class);
+             MockedStatic<Rs2Inventory> inventory = mockStatic(Rs2Inventory.class);
+             MockedStatic<Rs2Equipment> equipment = mockStatic(Rs2Equipment.class)) {
+            player.when(() -> Rs2Player.getRealSkillLevel(Skill.WOODCUTTING)).thenReturn(99);
+
+            Method chop = FarmTreeRunScript.class.getDeclaredMethod("handleChoppingTree", Rs2TileObjectModel.class, String.class);
+            chop.setAccessible(true);
+            chop.invoke(script, crystalTree, "Chop-down");
+
+            verify(crystalTree, never()).click(anyString());
+            microbot.verify(() -> Microbot.log(FarmTreeRunScript.NO_AXE_STOP_REASON));
         }
     }
 
