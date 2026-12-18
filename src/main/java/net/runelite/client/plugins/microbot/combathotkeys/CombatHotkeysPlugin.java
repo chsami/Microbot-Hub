@@ -51,7 +51,7 @@ public class CombatHotkeysPlugin extends Plugin implements KeyListener {
     //          task is still running on the shared ClientThread executor) with a
     //          dedicated single-thread ExecutorService owned by this plugin.
     //          Added debug logging + on-screen overlay panel to trace hotkey dispatch.
-    public static final String version = "1.1.3";
+    public static final String version = "1.1.4";
 
     // -------------------------------------------------------------------------
     // DEBUG STATE — read by CombatHotkeysOverlay to render the debug panel
