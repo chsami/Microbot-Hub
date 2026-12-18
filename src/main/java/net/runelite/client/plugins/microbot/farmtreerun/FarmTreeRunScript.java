@@ -33,6 +33,7 @@ import javax.swing.SwingUtilities;
 import java.util.*;
 import java.util.concurrent.TimeUnit;
 import java.util.function.BooleanSupplier;
+import java.util.function.IntPredicate;
 import java.util.stream.Collectors;
 
 
@@ -686,6 +687,17 @@ public class FarmTreeRunScript extends Script {
             if (priffEnabled)
                 items.add(new FarmingItem(ItemID.CRYSTAL_SAPLING, 1));
 
+            if (priffEnabled && config.enableTrees() && Arrays.stream(AXES).noneMatch(axe -> Rs2Equipment.isWearing(axe[0]))) {
+                Integer axe = chooseAxe(Rs2Player.getRealSkillLevel(Skill.WOODCUTTING),
+                        id -> Rs2Inventory.hasItem(id) || Rs2Bank.hasItem(id));
+                if (axe == null) {
+                    Microbot.showMessage(NO_AXE_STOP_REASON);
+                    shutdown();
+                    return;
+                }
+                items.add(new FarmingItem(axe, 1));
+            }
+
             if (fruitTreeSaplingsCount > 0)
                 items.add(new FarmingItem(selectedFruitTree.getSaplingId(), fruitTreeSaplingsCount));
 
@@ -924,7 +936,10 @@ public class FarmTreeRunScript extends Script {
                 handleCheckHealth(treePatch);
                 break;
             case "Chop":
-                handlePayment(config, patch, PaymentKind.CLEAR);
+                if (hasGardener(patch))
+                    handlePayment(config, patch, PaymentKind.CLEAR);
+                else
+                    handleChoppingTree(treePatch, exactAction);
                 break;
             case "Pick":
                 handlePickingFruit(treePatch, patch, exactAction);
@@ -983,6 +998,9 @@ public class FarmTreeRunScript extends Script {
      * @return {@code true} if payment was successful, else {@code false}
      */
     private boolean handlePayment(FarmTreeRunConfig config, Patch patch, PaymentKind action) {
+        if (!hasGardener(patch))
+            return action == PaymentKind.PROTECT;
+
         if (isTreePatch(patch) && !shouldProtectTree(config) && action != PaymentKind.CLEAR)
             return true;
 
@@ -1090,6 +1108,12 @@ public class FarmTreeRunScript extends Script {
         }
     }
 
+    private void handleChoppingTree(Rs2TileObjectModel treePatch, String exactAction) {
+        if (exactAction == null || !treePatch.click(exactAction)) return;
+        sleepUntil(Rs2Player::isAnimating, 5000);
+        sleepUntil(() -> !hasAction(treePatch.getId(), exactAction) || !Rs2Player.isAnimating(3000), 60000);
+    }
+
     private void handleClearAction(Rs2TileObjectModel treePatch) {
         System.out.println("Clearing dead tree...");
 
@@ -1136,6 +1160,33 @@ public class FarmTreeRunScript extends Script {
         return config.protectFruitTrees();
     }
 
+    static boolean hasGardener(Patch patch) {
+        return patch != Patch.PRIFFDDINAS_CRYSTAL_TREE_PATCH;
+    }
+
+    private static final int[][] AXES = {
+            {ItemID.CRYSTAL_AXE, 71},
+            {ItemID.INFERNAL_AXE, 61},
+            {ItemID.DRAGON_AXE, 61},
+            {ItemID.RUNE_AXE, 41},
+            {ItemID.ADAMANT_AXE, 31},
+            {ItemID.MITHRIL_AXE, 21},
+            {ItemID.BLACK_AXE, 11},
+            {ItemID.STEEL_AXE, 6},
+            {ItemID.IRON_AXE, 1},
+            {ItemID.BRONZE_AXE, 1}
+    };
+
+    static Integer chooseAxe(int woodcuttingLevel, IntPredicate owned) {
+        for (int[] axe : AXES) {
+            if (woodcuttingLevel >= axe[1] && owned.test(axe[0])) return axe[0];
+        }
+        return null;
+    }
+
+    static final String NO_AXE_STOP_REASON = "Prifddinas crystal tree needs an axe to chop. "
+            + "Put an axe you can use in the bank, wear one, or disable the Prifddinas patch, then start again. Shut down.";
+
     private boolean isTreePatch(Patch patch) {
         return patch.kind == TreeKind.TREE;
     }
@@ -1165,6 +1216,9 @@ public class FarmTreeRunScript extends Script {
     private boolean useCompostOnPatch(FarmTreeRunConfig config, Patch patch) {
         if (config.compostType() == CompostType.NONE || compostItemId == null)
             return false;
+
+        if (!hasGardener(patch))
+            return true;
 
         if (!config.protectTrees() && patch.kind == TreeKind.TREE)
             return true;
@@ -1237,6 +1291,9 @@ public class FarmTreeRunScript extends Script {
     private boolean isCompostEnabled(FarmTreeRunConfig config) {
         if (config.compostType() == CompostType.NONE)
             return false;
+
+        if (config.enableTrees() && config.priffddinasCrystalTreePatch())
+            return true;
 
         if (!getSelectedTreePatches(config).isEmpty() && !config.protectTrees())
             return true;

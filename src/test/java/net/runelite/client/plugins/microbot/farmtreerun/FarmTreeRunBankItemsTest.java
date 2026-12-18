@@ -1,5 +1,6 @@
 package net.runelite.client.plugins.microbot.farmtreerun;
 
+import net.runelite.api.ItemID;
 import org.junit.jupiter.api.Test;
 
 import java.lang.reflect.Field;
@@ -7,10 +8,12 @@ import java.lang.reflect.Modifier;
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.List;
+import java.util.Set;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotSame;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class FarmTreeRunBankItemsTest {
@@ -46,5 +49,15 @@ class FarmTreeRunBankItemsTest {
         assertEquals(100, merged.get(2).getQuantity());
         assertFalse(merged.get(3).isNoted());
         assertEquals(50, merged.get(3).getQuantity());
+    }
+
+    @Test
+    void crystalTreeAxeIsBestOwnedAxeThePlayerCanUse() {
+        Set<Integer> owned = Set.of(ItemID.DRAGON_AXE, ItemID.RUNE_AXE, ItemID.BRONZE_AXE);
+
+        assertEquals(ItemID.DRAGON_AXE, FarmTreeRunScript.chooseAxe(78, owned::contains));
+        assertEquals(ItemID.RUNE_AXE, FarmTreeRunScript.chooseAxe(50, owned::contains));
+        assertEquals(ItemID.BRONZE_AXE, FarmTreeRunScript.chooseAxe(1, owned::contains));
+        assertNull(FarmTreeRunScript.chooseAxe(99, id -> false));
     }
 }

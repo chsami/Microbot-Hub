@@ -7,6 +7,7 @@ import net.runelite.client.plugins.microbot.Script;
 import net.runelite.client.plugins.microbot.api.tileobject.Rs2TileObjectCache;
 import net.runelite.client.plugins.microbot.api.tileobject.Rs2TileObjectQueryable;
 import net.runelite.client.plugins.microbot.api.tileobject.models.Rs2TileObjectModel;
+import net.runelite.client.plugins.microbot.farmtreerun.enums.CompostType;
 import net.runelite.client.plugins.microbot.util.npc.Rs2Npc;
 import org.junit.jupiter.api.Test;
 import org.mockito.MockedStatic;
@@ -23,6 +24,7 @@ import static org.mockito.Mockito.RETURNS_SELF;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.mockStatic;
 import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 class FarmTreeRunHandlePatchTest {
@@ -102,6 +104,85 @@ class FarmTreeRunHandlePatchTest {
             assertEquals(Boolean.TRUE, result);
             microbot.verify(Microbot::getClientThread, never());
             npc.verify(() -> Rs2Npc.getNearestNpcWithAction(anyString()), never());
+        }
+    }
+
+    private static Object paymentKind(String name) throws Exception {
+        Class<?> paymentKind = Class.forName(FarmTreeRunScript.class.getName() + "$PaymentKind");
+        return java.util.Arrays.stream(paymentKind.getEnumConstants()).filter(k -> k.toString().equals(name)).findFirst().orElseThrow();
+    }
+
+    @Test
+    void grownCrystalTreeIsChoppedInsteadOfPayingGardener() throws Exception {
+        FarmTreeRunConfig config = mock(FarmTreeRunConfig.class);
+        FarmTreeRunScript script = runningScript(config);
+        ObjectComposition composition = mock(ObjectComposition.class);
+        when(composition.getActions()).thenReturn(new String[]{"Check-health", null, "Chop-down", "Inspect", null});
+        when(composition.getImpostorIds()).thenReturn(null);
+        Rs2TileObjectModel crystalTree = mock(Rs2TileObjectModel.class);
+        when(crystalTree.getId()).thenReturn(34906);
+        when(crystalTree.click(anyString())).thenReturn(false);
+        Rs2TileObjectQueryable query = mock(Rs2TileObjectQueryable.class, RETURNS_SELF);
+        Rs2TileObjectQueryable noMatch = mock(Rs2TileObjectQueryable.class, RETURNS_SELF);
+        Rs2TileObjectQueryable chopMatch = mock(Rs2TileObjectQueryable.class, RETURNS_SELF);
+        when(query.withActionContains(anyString())).thenReturn(noMatch);
+        when(query.withActionContains("Chop")).thenReturn(chopMatch);
+        when(noMatch.nearest()).thenReturn(null);
+        when(chopMatch.nearest()).thenReturn(crystalTree);
+        Rs2TileObjectCache cache = mock(Rs2TileObjectCache.class);
+        when(cache.query()).thenReturn(query);
+        ClientThread clientThread = mock(ClientThread.class);
+        when(clientThread.runOnClientThreadOptional(any())).thenReturn(Optional.of(composition));
+        try (MockedStatic<Microbot> microbot = mockStatic(Microbot.class);
+             MockedStatic<Rs2Npc> npc = mockStatic(Rs2Npc.class)) {
+            microbot.when(Microbot::isLoggedIn).thenReturn(true);
+            microbot.when(Microbot::getRs2TileObjectCache).thenReturn(cache);
+            microbot.when(Microbot::getClientThread).thenReturn(clientThread);
+
+            Method handlePatch = FarmTreeRunScript.class.getDeclaredMethod("handlePatch", FarmTreeRunConfig.class, FarmTreeRunScript.Patch.class);
+            handlePatch.setAccessible(true);
+            handlePatch.invoke(script, config, FarmTreeRunScript.Patch.PRIFFDDINAS_CRYSTAL_TREE_PATCH);
+
+            verify(crystalTree).click("Chop-down");
+            npc.verify(() -> Rs2Npc.getNearestNpcWithAction(anyString()), never());
+            microbot.verify(Microbot::getRs2NpcCache, never());
+        }
+    }
+
+    @Test
+    void crystalTreeNeedsNoGardenerPaymentWhenTreesAreProtected() throws Exception {
+        FarmTreeRunConfig config = mock(FarmTreeRunConfig.class);
+        when(config.protectTrees()).thenReturn(true);
+        FarmTreeRunScript script = runningScript(config);
+        try (MockedStatic<Microbot> microbot = mockStatic(Microbot.class);
+             MockedStatic<Rs2Npc> npc = mockStatic(Rs2Npc.class)) {
+            Class<?> kind = Class.forName(FarmTreeRunScript.class.getName() + "$PaymentKind");
+            Method handlePayment = FarmTreeRunScript.class.getDeclaredMethod("handlePayment", FarmTreeRunConfig.class, FarmTreeRunScript.Patch.class, kind);
+            handlePayment.setAccessible(true);
+
+            assertEquals(Boolean.TRUE, handlePayment.invoke(script, config, FarmTreeRunScript.Patch.PRIFFDDINAS_CRYSTAL_TREE_PATCH, paymentKind("PROTECT")));
+            assertEquals(Boolean.FALSE, handlePayment.invoke(script, config, FarmTreeRunScript.Patch.PRIFFDDINAS_CRYSTAL_TREE_PATCH, paymentKind("CLEAR")));
+            npc.verify(() -> Rs2Npc.getNearestNpcWithAction(anyString()), never());
+            microbot.verify(Microbot::getRs2NpcCache, never());
+        }
+    }
+
+    @Test
+    void crystalTreeGetsCompostWhileTreesAreProtected() throws Exception {
+        FarmTreeRunConfig config = mock(FarmTreeRunConfig.class);
+        when(config.protectTrees()).thenReturn(true);
+        when(config.compostType()).thenReturn(CompostType.ULTRACOMPOST);
+        FarmTreeRunScript script = runningScript(config);
+        Integer previous = FarmTreeRunScript.compostItemId;
+        FarmTreeRunScript.compostItemId = CompostType.ULTRACOMPOST.getItemId();
+        try {
+            Method useCompost = FarmTreeRunScript.class.getDeclaredMethod("useCompostOnPatch", FarmTreeRunConfig.class, FarmTreeRunScript.Patch.class);
+            useCompost.setAccessible(true);
+
+            assertEquals(Boolean.TRUE, useCompost.invoke(script, config, FarmTreeRunScript.Patch.PRIFFDDINAS_CRYSTAL_TREE_PATCH));
+            assertEquals(Boolean.FALSE, useCompost.invoke(script, config, FarmTreeRunScript.Patch.GNOME_STRONGHOLD_TREE_PATCH));
+        } finally {
+            FarmTreeRunScript.compostItemId = previous;
         }
     }
 }
