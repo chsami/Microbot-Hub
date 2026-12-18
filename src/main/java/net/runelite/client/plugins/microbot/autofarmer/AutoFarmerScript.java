@@ -2449,6 +2449,16 @@ public class AutoFarmerScript extends Script {
         return false;
     }
 
+    private boolean restockSeedsIfEmpty() {
+        if(!config.buySeedsWhenEmpty())return true;
+        if(eventYielded)return false;
+        failureDetail="Could not reach or open the bank to prepare supplies";
+        if(!openSupplyBank())return false;
+        AutoFarmerPlugin.status="Checking seed stock / GE restock";
+        seedRestocker.restockWhenEmpty(config.herbSeedType(),Microbot.getClient().getRealSkillLevel(Skill.FARMING));
+        return true;
+    }
+
     private boolean setupAutoInventory() {
         failureDetail="Could not reach or open the bank to prepare supplies";
         AutoFarmerPlugin.status="Banking: "+inventoryReadinessReason;
@@ -2496,10 +2506,7 @@ public class AutoFarmerScript extends Script {
         // Teleports are optional: the walker can walk to ordinary patches.
         if(!topUpTeleportRunes())return false;
 
-        if(config.buySeedsWhenEmpty()) {
-            AutoFarmerPlugin.status="Checking seed stock / GE restock";
-            seedRestocker.restockWhenEmpty(config.herbSeedType(),Microbot.getClient().getRealSkillLevel(Skill.FARMING));
-        }
+        if(!restockSeedsIfEmpty())return false;
         topUpTravelCoins();
         topUpFortisTablets();
         if(!preferBestBankedHerb())return false;
