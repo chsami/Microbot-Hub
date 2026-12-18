@@ -29,7 +29,7 @@ import java.awt.*;
 )
 @Slf4j
 public class AutoSmeltingPlugin extends Plugin {
-    public static final String version = "1.0.6";
+    public static final String version = "1.0.7";
     @Inject
     private AutoSmeltingConfig config;
     @Provides

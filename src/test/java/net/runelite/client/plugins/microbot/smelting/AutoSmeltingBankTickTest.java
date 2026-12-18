@@ -211,6 +211,32 @@ class AutoSmeltingBankTickTest {
     }
 
     @Test
+    void memberWorldDepositsTheBarsWhenTheMembershipVarIsZero() throws Exception {
+        selectBar(Bars.STEEL);
+        memberWorld(true);
+        player.when(Rs2Player::isMember).thenReturn(false);
+
+        startLoop().run();
+
+        bank.verify(() -> Rs2Bank.depositAllExcept(ItemID.COAL_BAG, ItemID.COAL_BAG_OPEN), times(1));
+        bank.verify(() -> Rs2Bank.withdrawX(eq("iron ore"), eq(9), eq(true)), times(1));
+        bank.verify(() -> Rs2Bank.withdrawX(eq("coal"), eq(18), eq(true)), times(1));
+    }
+
+    @Test
+    void barsLeftInTheInventoryAfterDepositingSkipTheOreWithdraw() throws Exception {
+        selectBar(Bars.STEEL);
+        memberWorld(true);
+        inventory.when(() -> Rs2Inventory.hasItem(ItemID.STEEL_BAR)).thenReturn(true);
+
+        startLoop().run();
+
+        bank.verify(() -> Rs2Bank.depositAllExcept(ItemID.COAL_BAG, ItemID.COAL_BAG_OPEN), times(1));
+        bank.verify(() -> Rs2Bank.withdrawX(anyString(), anyInt(), anyBoolean()), never());
+        bank.verify(() -> Rs2Bank.withdrawItem(anyInt()), never());
+    }
+
+    @Test
     void stoppingForALowSmithingLevelResetsTheAntibanSettings() throws Exception {
         selectBar(Bars.STEEL);
         player.when(() -> Rs2Player.getRealSkillLevel(Skill.SMITHING)).thenReturn(20);
@@ -229,7 +255,6 @@ class AutoSmeltingBankTickTest {
 
     private void memberWorld(boolean members) {
         player.when(Rs2Player::isInMemberWorld).thenReturn(members);
-        player.when(Rs2Player::isMember).thenReturn(members);
     }
 
     private Runnable startLoop() throws Exception {
