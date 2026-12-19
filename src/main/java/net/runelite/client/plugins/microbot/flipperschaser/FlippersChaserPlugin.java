@@ -3,15 +3,15 @@ package net.runelite.client.plugins.microbot.flipperschaser;
 
 import com.google.inject.Provides;
 import lombok.extern.slf4j.Slf4j;
+import net.runelite.api.ChatMessageType;
 import net.runelite.api.Client;
-import net.runelite.api.InventoryID;
-import net.runelite.api.ItemID;
 import net.runelite.api.NPC;
-import net.runelite.api.events.GameTick;
-import net.runelite.api.events.ItemContainerChanged;
+import net.runelite.api.Player;
+import net.runelite.api.events.ChatMessage;
+import net.runelite.api.events.NpcDespawned;
 import net.runelite.api.events.NpcSpawned;
 import net.runelite.api.events.PlayerDespawned;
-import net.runelite.client.callback.ClientThread;
+import net.runelite.api.gameval.ItemID;
 import net.runelite.client.config.ConfigManager;
 import net.runelite.client.eventbus.Subscribe;
 import net.runelite.client.events.NpcLootReceived;
@@ -21,10 +21,7 @@ import net.runelite.client.plugins.PluginDescriptor;
 import net.runelite.client.plugins.microbot.PluginConstants;
 import net.runelite.client.plugins.microbot.util.inventory.Rs2Inventory;
 import net.runelite.client.plugins.microbot.Microbot;
-import net.runelite.client.plugins.microbot.api.npc.models.Rs2NpcModel;
 import net.runelite.client.plugins.microbot.util.player.Rs2Player;
-import net.runelite.client.plugins.microbot.util.prayer.Rs2Prayer;
-import net.runelite.client.plugins.microbot.util.prayer.Rs2PrayerEnum;
 import net.runelite.client.ui.overlay.OverlayManager;
 
 import javax.inject.Inject;
@@ -48,13 +45,10 @@ import java.nio.charset.StandardCharsets;
 )
 @Slf4j
 public class FlippersChaserPlugin extends Plugin {
-    public static final String version = "1.0.2";
+    public static final String version = "1.0.3";
 
     @Inject
     private Client client;
-
-    @Inject
-    private ClientThread clientThread;
 
     @Inject
     private OverlayManager overlayManager;
@@ -62,8 +56,12 @@ public class FlippersChaserPlugin extends Plugin {
     @Inject
     public FlippersChaserConfig config;
 
-    private boolean inCombat;
-    private boolean flippersObtained;
+    @Inject
+    private FlippersChaserScript script;
+
+    private FlippersChaserOverlay overlay;
+    private volatile NPC mogre;
+    private volatile boolean flippersObtained;
 
     @Provides
     FlippersChaserConfig provideConfig(ConfigManager configManager) {
@@ -73,78 +71,72 @@ public class FlippersChaserPlugin extends Plugin {
     @Override
     protected void startUp() throws Exception {
         log.info("Flippers Chaser started!");
-        overlayManager.add(new FlippersChaserOverlay(this));
-        inCombat = false;
+        overlay = new FlippersChaserOverlay(this);
+        overlayManager.add(overlay);
+        mogre = null;
         flippersObtained = false;
+        script.run(this);
     }
 
     @Override
     protected void shutDown() throws Exception {
         log.info("Flippers Chaser stopped!");
-        overlayManager.remove(new FlippersChaserOverlay(this));
+        script.shutdown();
+        overlayManager.remove(overlay);
     }
 
-    @Subscribe
-    public void onGameTick(GameTick event) {
-        if (flippersObtained) {
-            return;
-        }
+    NPC getMogre() {
+        return mogre;
+    }
 
-        Rs2Player.drinkPrayerPotionAt(5);
-        Rs2Player.eatAt(20);
+    boolean isFlippersObtained() {
+        return flippersObtained;
+    }
 
-        if (!inCombat) {
-            useFishingExplosive();
-        }
+    void stop() {
+        Microbot.stopPlugin(this);
     }
 
     @Subscribe
     public void onNpcSpawned(NpcSpawned event) {
         NPC npc = event.getNpc();
-        if (npc.getName().equals("Mogre")) {
-            inCombat = true;
-            var rs2Npc = Microbot.getRs2NpcCache().query().where(n -> n.getNpc().equals(npc)).nearest();
-            if (rs2Npc != null) clientThread.invoke(() -> attackNpc(rs2Npc));
+        if ("Mogre".equals(npc.getName())) {
+            mogre = npc;
+        }
+    }
+
+    @Subscribe
+    public void onNpcDespawned(NpcDespawned event) {
+        if (event.getNpc() == mogre) {
+            mogre = null;
+        }
+    }
+
+    @Subscribe
+    public void onChatMessage(ChatMessage event) {
+        if (event.getType() == ChatMessageType.GAMEMESSAGE) {
+            script.onGameMessage(event.getMessage());
         }
     }
 
     @Subscribe
     public void onNpcLootReceived(NpcLootReceived event) {
         for (ItemStack item : event.getItems()) {
-            if (item.getId() == ItemID.FLIPPERS) {
+            if (item.getId() == ItemID.MUDSKIPPER_FLIPPERS) {
                 flippersObtained = true;
-                handleSuccess();
                 break;
             }
         }
     }
 
-    private void useFishingExplosive() {
-        Rs2NpcModel fishingSpot = findFishingSpot();
-        if (fishingSpot != null) {
-            Rs2Inventory.useItemOnNpc(ItemID.FISHING_EXPLOSIVE, fishingSpot.getNpc());
-        }
-    }
-
-    private Rs2NpcModel findFishingSpot() {
-        return Microbot.getRs2NpcCache().query().withName("Ominous Fishing Spot").nearestOnClientThread();
-    }
-
-    private void attackNpc(Rs2NpcModel npc) {
-        npc.click("Attack");
-        if (Rs2Player.hasPrayerPoints()) {
-            Rs2Prayer.toggle(Rs2PrayerEnum.PROTECT_MELEE);
-        }
-    }
-
-    private void handleSuccess() {
+    void handleSuccess() {
         if (config.useDiscordWebhook()) {
             sendDiscordNotification(true);
         }
         teleportOrLogout();
     }
 
-    private void handleFailure() {
+    void handleFailure() {
         if (config.useDiscordWebhook()) {
             sendDiscordNotification(false);
         }
@@ -152,8 +144,8 @@ public class FlippersChaserPlugin extends Plugin {
     }
 
     private void teleportOrLogout() {
-        if (Rs2Inventory.hasItem(ItemID.TELEPORT_TO_HOUSE)) {
-            Rs2Inventory.use(ItemID.TELEPORT_TO_HOUSE);
+        if (Rs2Inventory.hasItem(ItemID.POH_TABLET_TELEPORTTOHOUSE)) {
+            Rs2Inventory.use(ItemID.POH_TABLET_TELEPORTTOHOUSE);
         } else {
             logOut();
         }
@@ -182,14 +174,8 @@ public class FlippersChaserPlugin extends Plugin {
 
     @Subscribe
     public void onPlayerDespawned(PlayerDespawned event) {
-        if (event.getPlayer().getName().equals(client.getLocalPlayer().getName())) {
-            handleFailure();
-        }
-    }
-
-    @Subscribe
-    public void onItemContainerChanged(ItemContainerChanged event) {
-        if (event.getContainerId() == InventoryID.INVENTORY.getId() && Rs2Inventory.getInventoryFood().isEmpty()) {
+        Player localPlayer = client.getLocalPlayer();
+        if (localPlayer != null && event.getPlayer() == localPlayer) {
             handleFailure();
         }
     }

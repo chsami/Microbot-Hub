@@ -1,5 +1,6 @@
 package net.runelite.client.plugins.microbot.flipperschaser;
 
+import net.runelite.client.plugins.microbot.Microbot;
 import net.runelite.client.ui.overlay.OverlayPanel;
 import net.runelite.client.ui.overlay.OverlayPosition;
 import net.runelite.client.ui.overlay.components.LineComponent;
@@ -23,6 +24,11 @@ public class FlippersChaserOverlay extends OverlayPanel {
         panelComponent.getChildren().add(TitleComponent.builder()
             .text("Flippers Chaser")
             .color(Color.GREEN)
+            .build());
+
+        panelComponent.getChildren().add(LineComponent.builder()
+            .left("Status")
+            .right(Microbot.status)
             .build());
 
         panelComponent.getChildren().add(LineComponent.builder()
