@@ -56,6 +56,7 @@ public class DroElfScript extends Script {
     private static final long MIN_REST_DURATION_MS = TimeUnit.SECONDS.toMillis(1);
     private static final long MAX_REST_DURATION_MS = TimeUnit.SECONDS.toMillis(7);
     private static final Set<String> ROUTE_DOOR_ACTIONS = Set.of("Open", "Close");
+    private static final List<String> BANKED_LOOT = List.of("coins", "Crystal shard");
 
     private final DroElfConfig config;
     private final DroElfAdaptiveBehavior adaptiveBehavior;
@@ -852,7 +853,7 @@ public class DroElfScript extends Script {
         }
         if (!Rs2Bank.isOpen()) return;
 
-        final List<String> keep = inventoryKeepItems();
+        final List<String> keep = bankKeepItems(inventoryKeepItems(), userKeepItems());
         pauseBeforeAction();
         Rs2Bank.depositAllExcept(keep);
         sleep(50, 250);
@@ -886,6 +887,11 @@ public class DroElfScript extends Script {
         sleep(50, 250);
         if (!missing.isEmpty()) {
             stopWithMessage("Out of supplies in the bank: " + String.join(", ", missing) + ".");
+            return;
+        }
+        if (Rs2Inventory.emptySlotCount() < 2) {
+            stopWithMessage("Fewer than 2 free inventory slots after banking."
+                    + " Lower \"Food amount\" or \"Dodgy necklaces\", or shorten \"Keep items\".");
             return;
         }
         followLockedRoute(false);
@@ -1029,11 +1035,22 @@ public class DroElfScript extends Script {
                 "Lava battlestaff", "Earth rune", "Fire rune", "Cosmic rune",
                 "Crystal shard", "Enhanced crystal teleport seed");
         if (config.useFood()) keep.add(config.food().getName());
-        if (config.keepItems() != null && !config.keepItems().isBlank()) {
-            Arrays.stream(config.keepItems().split(","))
-                    .map(String::strip).filter(item -> !item.isBlank()).forEach(keep::add);
-        }
+        keep.addAll(userKeepItems());
         return keep;
+    }
+
+    private List<String> userKeepItems() {
+        if (config.keepItems() == null || config.keepItems().isBlank()) return Collections.emptyList();
+        return Arrays.stream(config.keepItems().split(","))
+                .map(String::strip).filter(item -> !item.isBlank())
+                .collect(java.util.stream.Collectors.toList());
+    }
+
+    static List<String> bankKeepItems(List<String> keep, List<String> userKeep) {
+        return keep.stream()
+                .filter(item -> BANKED_LOOT.stream().noneMatch(item::equalsIgnoreCase)
+                        || userKeep.stream().anyMatch(item::equalsIgnoreCase))
+                .collect(java.util.stream.Collectors.toList());
     }
 
     /**
