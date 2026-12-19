@@ -35,7 +35,7 @@ import java.util.regex.Pattern;
 @Slf4j
 public class PestControlPlugin extends Plugin {
 
-	static final String version = "2.5.9";
+	static final String version = "2.5.10";
 
     @Inject
     PestControlScript pestControlScript;
