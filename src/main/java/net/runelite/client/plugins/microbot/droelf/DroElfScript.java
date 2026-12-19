@@ -890,8 +890,9 @@ public class DroElfScript extends Script {
             return;
         }
         if (Rs2Inventory.emptySlotCount() < 2) {
-            stopWithMessage("Fewer than 2 free inventory slots after banking."
-                    + " Lower \"Food amount\" or \"Dodgy necklaces\", or shorten \"Keep items\".");
+            stopWithMessage("Fewer than 2 free inventory slots after banking (pickpocketing needs 2)."
+                    + " If your bank is full, make room in it. Otherwise lower \"Food amount\" or"
+                    + " \"Dodgy necklaces\", turn off \"Shadow Veil\", or remove items from \"Keep items\".");
             return;
         }
         followLockedRoute(false);
