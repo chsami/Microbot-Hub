@@ -1,9 +1,9 @@
 package net.runelite.client.plugins.microbot.droefficientwalker;
 
-import it.unimi.dsi.fastutil.ints.Int2IntOpenHashMap;
-import it.unimi.dsi.fastutil.ints.Int2ObjectOpenHashMap;
-import it.unimi.dsi.fastutil.ints.IntArrayFIFOQueue;
-import it.unimi.dsi.fastutil.ints.IntOpenHashSet;
+import net.runelite.client.plugins.microbot.droefficientwalker.IntCollections.IntIntMap;
+import net.runelite.client.plugins.microbot.droefficientwalker.IntCollections.IntObjectMap;
+import net.runelite.client.plugins.microbot.droefficientwalker.IntCollections.IntQueue;
+import net.runelite.client.plugins.microbot.droefficientwalker.IntCollections.IntSet;
 import net.runelite.api.coords.WorldPoint;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -25,14 +25,14 @@ final class CollisionRoutePlanner
     private static final int[] DELTA_X = {-1, 1, 0, 0, -1, 1, -1, 1};
     private static final int[] DELTA_Y = {0, 0, -1, 1, -1, -1, 1, 1};
 
-    private final Int2ObjectOpenHashMap<long[]> collisionRegions;
-    private final Int2ObjectOpenHashMap<List<TransportCatalog.TransportEdge>> doorEdgesByOrigin = new Int2ObjectOpenHashMap<>();
-    private final Int2ObjectOpenHashMap<List<TransportCatalog.TransportEdge>> transportsByOrigin = new Int2ObjectOpenHashMap<>();
-    private final Int2ObjectOpenHashMap<List<TransportCatalog.TransportEdge>> transportsByDestination = new Int2ObjectOpenHashMap<>();
-    private final IntOpenHashSet transportEndpoints = new IntOpenHashSet();
+    private final IntObjectMap<long[]> collisionRegions;
+    private final IntObjectMap<List<TransportCatalog.TransportEdge>> doorEdgesByOrigin = new IntObjectMap<>();
+    private final IntObjectMap<List<TransportCatalog.TransportEdge>> transportsByOrigin = new IntObjectMap<>();
+    private final IntObjectMap<List<TransportCatalog.TransportEdge>> transportsByDestination = new IntObjectMap<>();
+    private final IntSet transportEndpoints = new IntSet();
     private final Predicate<TransportCatalog.TransportEdge> transportPredicate;
 
-    private CollisionRoutePlanner(Int2ObjectOpenHashMap<long[]> collisionMap, List<TransportCatalog.TransportEdge> transports, Predicate<TransportCatalog.TransportEdge> transportPredicate)
+    private CollisionRoutePlanner(IntObjectMap<long[]> collisionMap, List<TransportCatalog.TransportEdge> transports, Predicate<TransportCatalog.TransportEdge> transportPredicate)
     {
         this.collisionRegions = collisionMap;
         this.transportPredicate = transportPredicate;
@@ -66,13 +66,13 @@ final class CollisionRoutePlanner
         catch (IOException | RuntimeException ex)
         {
             log.warn("Failed to load Efficient Walker collision map", ex);
-            return new CollisionRoutePlanner(new Int2ObjectOpenHashMap<>(), transports, transportPredicate);
+            return new CollisionRoutePlanner(new IntObjectMap<>(), transports, transportPredicate);
         }
     }
 
     private static CollisionRoutePlanner loadCollisionMap(InputStream input, List<TransportCatalog.TransportEdge> transports, Predicate<TransportCatalog.TransportEdge> transportPredicate) throws IOException
     {
-        Int2ObjectOpenHashMap<long[]> map = new Int2ObjectOpenHashMap<>();
+        IntObjectMap<long[]> map = new IntObjectMap<>();
         try (ZipInputStream zip = new ZipInputStream(input))
         {
             ZipEntry entry;
@@ -199,7 +199,7 @@ final class CollisionRoutePlanner
                 }
             }
 
-            Int2ObjectOpenHashMap<List<TransportCatalog.TransportEdge>> transportMap = reverse ? this.transportsByDestination : this.transportsByOrigin;
+            IntObjectMap<List<TransportCatalog.TransportEdge>> transportMap = reverse ? this.transportsByDestination : this.transportsByOrigin;
             List<TransportCatalog.TransportEdge> transports = transportMap.get(current);
             if (transports != null)
             {
@@ -248,8 +248,8 @@ final class CollisionRoutePlanner
     }
 
     private static boolean relaxSearchNode(int node, int parent, int distance,
-                                    Int2IntOpenHashMap parents, Int2IntOpenHashMap distances,
-                                    IntArrayFIFOQueue[] queues)
+                                    IntIntMap parents, IntIntMap distances,
+                                    IntQueue[] queues)
     {
         if (distance >= distances.get(node))
         {
@@ -407,7 +407,7 @@ final class CollisionRoutePlanner
         return ((words[wordIndex] >>> (bitIndex & 63)) & 1L) != 0L;
     }
 
-    private static List<WorldPoint> reconstructPath(int packed, Int2IntOpenHashMap parents)
+    private static List<WorldPoint> reconstructPath(int packed, IntIntMap parents)
     {
         List<WorldPoint> path = new ArrayList<>();
         int current = packed;
@@ -515,9 +515,9 @@ final class CollisionRoutePlanner
 
     private static final class SearchFrontier
     {
-        private final Int2IntOpenHashMap parents = new Int2IntOpenHashMap();
-        private final Int2IntOpenHashMap distances = new Int2IntOpenHashMap();
-        private final IntArrayFIFOQueue[] distanceBuckets = new IntArrayFIFOQueue[5];
+        private final IntIntMap parents = new IntIntMap();
+        private final IntIntMap distances = new IntIntMap();
+        private final IntQueue[] distanceBuckets = new IntQueue[5];
         private int queuedCount;
         private int currentDistance;
 
@@ -526,7 +526,7 @@ final class CollisionRoutePlanner
             this.distances.defaultReturnValue(Integer.MAX_VALUE);
             for (int i = 0; i < this.distanceBuckets.length; i++)
             {
-                this.distanceBuckets[i] = new IntArrayFIFOQueue();
+                this.distanceBuckets[i] = new IntQueue();
             }
             for (WorldPoint point : points)
             {
@@ -549,7 +549,7 @@ final class CollisionRoutePlanner
         {
             while (this.queuedCount > 0)
             {
-                IntArrayFIFOQueue queue = this.distanceBuckets[this.currentDistance % 5];
+                IntQueue queue = this.distanceBuckets[this.currentDistance % 5];
                 if (queue.isEmpty())
                 {
                     this.currentDistance++;

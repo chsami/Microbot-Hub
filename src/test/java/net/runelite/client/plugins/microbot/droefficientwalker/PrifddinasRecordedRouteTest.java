@@ -84,8 +84,8 @@ class PrifddinasRecordedRouteTest
     @Test void northernCollisionChangesExactlyTheIndependentlyCapturedClearEdges() throws Exception
     {
         byte[] before = null;
-        try (ZipInputStream zip = new ZipInputStream(getClass().getResourceAsStream(
-            "/net/runelite/client/plugins/microbot/shortestpath/collision-map.zip")))
+        try (ZipInputStream zip = new ZipInputStream(
+            net.runelite.client.plugins.microbot.droefficientwalker.support.TransportResources.openClientResource("collision-map.zip")))
         {
             java.util.zip.ZipEntry entry;
             while ((entry = zip.getNextEntry()) != null)

@@ -93,10 +93,9 @@ class MotherlodeRouteTest
             assertTrue(catalogue.get(t.getOrigin()).stream().anyMatch(edge -> edge.getObjectId() == t.getObjectId()
                 && edge.getDestination().equals(t.getDestination())));
         }
-        String resource = "/net/runelite/client/plugins/microbot/shortestpath/collision-map.zip";
-        Map<String, byte[]> before = entries(getClass().getResourceAsStream(resource));
+        Map<String, byte[]> before = entries(net.runelite.client.plugins.microbot.droefficientwalker.support.TransportResources.openClientResource("collision-map.zip"));
         Map<String, byte[]> after = entries(new java.io.ByteArrayInputStream(
-            MotherlodeCollisionMap.patch(getClass().getResourceAsStream(resource))));
+            MotherlodeCollisionMap.patch(net.runelite.client.plugins.microbot.droefficientwalker.support.TransportResources.openClientResource("collision-map.zip"))));
         assertEquals(before.keySet(), after.keySet());
         Map<String, Integer> changedBits = new HashMap<>();
         for (String region : before.keySet()) {
