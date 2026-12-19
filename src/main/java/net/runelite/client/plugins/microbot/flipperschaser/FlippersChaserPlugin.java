@@ -129,48 +129,44 @@ public class FlippersChaserPlugin extends Plugin {
         }
     }
 
-    boolean handleSuccess() {
+    void handleSuccess() {
         if (config.useDiscordWebhook()) {
-            sendDiscordNotification(true);
+            sendDiscordNotification("[Success]", "has obtained Flippers successfully!", "#B4E380");
         }
-        return teleportHome();
     }
 
     void handleFailure() {
-        if (config.useDiscordWebhook()) {
-            sendDiscordNotification(false);
-        }
+        notifyFailure("has no food in inventory, trying to log out.");
         logOut();
     }
 
-    private boolean teleportHome() {
-        return Rs2Inventory.hasItem(ItemID.POH_TABLET_TELEPORTTOHOUSE)
-                && Rs2Inventory.interact(ItemID.POH_TABLET_TELEPORTTOHOUSE, "Break");
+    void notifyFailure(String description) {
+        if (config.useDiscordWebhook()) {
+            sendDiscordNotification("[Failure]", description, "#FF4C4C");
+        }
+    }
+
+    boolean teleportHome() {
+        return Rs2Inventory.interact(ItemID.POH_TABLET_TELEPORTTOHOUSE, "Break");
     }
 
     void logOut() {
         Rs2Player.logout();
     }
 
-    private void sendDiscordNotification(boolean success) {
+    private void sendDiscordNotification(String title, String description, String color) {
         String url = config.discordWebhookUrl();
         DiscordWebhook webhook = new DiscordWebhook(url);
-        if (success) {
-            webhook.addEmbed(new DiscordWebhook.EmbedObject()
-                .setTitle("[Success]")
-                .setDescription(client.getLocalPlayer().getName() + " has obtained Flippers successfully!")
-                .setColor("#B4E380"));
-        } else {
-            webhook.addEmbed(new DiscordWebhook.EmbedObject()
-                .setTitle("[Failure]")
-                .setDescription(client.getLocalPlayer().getName() + " has no food in inventory, logging out.")
-                .setColor("#FF4C4C"));
-        }
+        webhook.addEmbed(new DiscordWebhook.EmbedObject()
+            .setTitle(title)
+            .setDescription(client.getLocalPlayer().getName() + " " + description)
+            .setColor(color));
         webhook.execute();
     }
 
     @Subscribe
     public void onPlayerDespawned(PlayerDespawned event) {
+        if (flippersObtained || script.isLoggingOut()) return;
         Player localPlayer = client.getLocalPlayer();
         if (localPlayer != null && event.getPlayer() == localPlayer) {
             handleFailure();

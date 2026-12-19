@@ -7,6 +7,7 @@ import net.runelite.api.gameval.ObjectID;
 import net.runelite.client.plugins.microbot.Microbot;
 import net.runelite.client.plugins.microbot.Script;
 import net.runelite.client.plugins.microbot.api.npc.models.Rs2NpcModel;
+import net.runelite.client.plugins.microbot.api.tileitem.models.Rs2TileItemModel;
 import net.runelite.client.plugins.microbot.api.tileobject.models.Rs2TileObjectModel;
 import net.runelite.client.plugins.microbot.util.inventory.Rs2Inventory;
 import net.runelite.client.plugins.microbot.util.inventory.Rs2ItemModel;
@@ -28,24 +29,33 @@ public class FlippersChaserScript extends Script {
             ObjectID.OMINOUS_FISHING_SPOT_C
     };
     static final long LOGOUT_TIMEOUT_MS = 120_000;
+    static final long FLIPPERS_PICKUP_TIMEOUT_MS = 15_000;
     static final String MINIQUEST_MISSING_MESSAGE = "why would I want to explode it?";
     static final String MINIQUEST_MISSING_REASON = "Flippers Chaser stopped: finish the Skippy and the Mogres miniquest first, then start the plugin again.";
-    static final String NO_EXPLOSIVES_REASON = "Flippers Chaser stopped: no Fishing explosives left. Buy more from a Slayer master and start the plugin again.";
+    static final String NO_EXPLOSIVES_REASON = "Flippers Chaser stopped: no Fishing explosives in your inventory. Buy some from a Slayer master and start the plugin again.";
     static final String NO_FOOD_REASON = "Flippers Chaser stopped: no food in your inventory. Bring food and start the plugin again.";
     static final String OUT_OF_FOOD_LOGGED_OUT_REASON = "Flippers Chaser stopped: ran out of food, so you were logged out to stay safe. Bring more food and start the plugin again.";
     static final String OUT_OF_FOOD_LOGOUT_FAILED_REASON = "Flippers Chaser stopped: ran out of food during a fight and could not log out. Check your character now.";
+    static final String OUT_OF_FOOD_LOGOUT_FAILED_DISCORD = "ran out of food and could not log out - check the character now.";
+    static final String FLIPPERS_PICKUP_FAILED_REASON = "Flippers Chaser stopped: Flippers dropped but could not be picked up. Pick them up from the ground now.";
+    static final String FLIPPERS_PICKUP_FAILED_DISCORD = "got a Flippers drop but could not pick it up - pick it up from the ground now.";
     static final String FLIPPERS_TELEPORTED_REASON = "Flippers Chaser stopped: Flippers obtained! Teleported to your house.";
     static final String FLIPPERS_LOGGED_OUT_REASON = "Flippers Chaser stopped: Flippers obtained! Logged out (no house teleport tablet in inventory).";
+    static final String FLIPPERS_TABLET_FAILED_LOGGED_OUT_REASON = "Flippers Chaser stopped: Flippers obtained! Logged out (the house teleport tablet could not be broken).";
     static final String FLIPPERS_LOGOUT_FAILED_REASON = "Flippers Chaser stopped: Flippers obtained, but could not log out. Check your character now.";
-    static final String WAITING_FOR_SPOT_STATUS = "Waiting for an Ominous Fishing Spot - stand next to one at Mudskipper Point";
+    static final String FLIPPERS_LOGOUT_FAILED_DISCORD = "obtained Flippers but could not log out - check the character now.";
+    static final String WAITING_FOR_SPOT_STATUS = "Go to an Ominous Fishing Spot (Mudskipper Point)";
+    static final String PICKING_UP_FLIPPERS_STATUS = "Picking up Flippers";
 
     private FlippersChaserPlugin plugin;
     private volatile boolean miniquestMissing;
     private boolean hadFood;
     private volatile boolean stopping;
-    private long logoutStartedAt;
+    private volatile long logoutStartedAt;
+    private long flippersDroppedAt;
     private String loggedOutReason;
     private String logoutFailedReason;
+    private String logoutFailedDiscord;
 
     public boolean run(FlippersChaserPlugin plugin) {
         bind(plugin);
@@ -53,6 +63,7 @@ public class FlippersChaserScript extends Script {
         hadFood = false;
         stopping = false;
         logoutStartedAt = 0;
+        flippersDroppedAt = 0;
         Microbot.status = "Starting";
         mainScheduledFuture = scheduledExecutorService.scheduleWithFixedDelay(() -> {
             try {
@@ -80,6 +91,10 @@ public class FlippersChaserScript extends Script {
         }
     }
 
+    boolean isLoggingOut() {
+        return stopping || logoutStartedAt != 0;
+    }
+
     boolean finishedLoggingOut() {
         if (stopping) return true;
         if (logoutStartedAt == 0 || Microbot.isLoggedIn()) return false;
@@ -96,12 +111,9 @@ public class FlippersChaserScript extends Script {
         }
 
         if (plugin.isFlippersObtained()) {
-            if (plugin.handleSuccess()) {
-                stop(FLIPPERS_TELEPORTED_REASON);
-                return;
+            if (pickUpFlippers()) {
+                leaveWithFlippers();
             }
-            plugin.logOut();
-            startLogout(FLIPPERS_LOGGED_OUT_REASON, FLIPPERS_LOGOUT_FAILED_REASON);
             return;
         }
 
@@ -116,7 +128,7 @@ public class FlippersChaserScript extends Script {
                 return;
             }
             plugin.handleFailure();
-            startLogout(OUT_OF_FOOD_LOGGED_OUT_REASON, OUT_OF_FOOD_LOGOUT_FAILED_REASON);
+            startLogout(OUT_OF_FOOD_LOGGED_OUT_REASON, OUT_OF_FOOD_LOGOUT_FAILED_REASON, OUT_OF_FOOD_LOGOUT_FAILED_DISCORD);
             return;
         }
         hadFood = true;
@@ -155,9 +167,35 @@ public class FlippersChaserScript extends Script {
         return false;
     }
 
-    private void startLogout(String loggedOut, String failed) {
+    boolean pickUpFlippers() {
+        if (Rs2Inventory.hasItem(ItemID.MUDSKIPPER_FLIPPERS)) return true;
+        if (flippersDroppedAt == 0) flippersDroppedAt = now();
+        if (Rs2Inventory.isFull() || now() - flippersDroppedAt > FLIPPERS_PICKUP_TIMEOUT_MS) {
+            stopUrgently(FLIPPERS_PICKUP_FAILED_REASON, FLIPPERS_PICKUP_FAILED_DISCORD);
+            return false;
+        }
+        Microbot.status = PICKING_UP_FLIPPERS_STATUS;
+        Rs2TileItemModel flippers = Microbot.getRs2TileItemCache().query().withId(ItemID.MUDSKIPPER_FLIPPERS).nearest();
+        if (flippers == null || !flippers.pickup()) return false;
+        return sleepUntil(() -> Rs2Inventory.hasItem(ItemID.MUDSKIPPER_FLIPPERS), 5000);
+    }
+
+    private void leaveWithFlippers() {
+        plugin.handleSuccess();
+        boolean hasTablet = Rs2Inventory.hasItem(ItemID.POH_TABLET_TELEPORTTOHOUSE);
+        if (hasTablet && plugin.teleportHome()) {
+            stop(FLIPPERS_TELEPORTED_REASON);
+            return;
+        }
+        plugin.logOut();
+        startLogout(hasTablet ? FLIPPERS_TABLET_FAILED_LOGGED_OUT_REASON : FLIPPERS_LOGGED_OUT_REASON,
+                FLIPPERS_LOGOUT_FAILED_REASON, FLIPPERS_LOGOUT_FAILED_DISCORD);
+    }
+
+    private void startLogout(String loggedOut, String failed, String failedDiscord) {
         loggedOutReason = loggedOut;
         logoutFailedReason = failed;
+        logoutFailedDiscord = failedDiscord;
         logoutStartedAt = now();
         Microbot.status = "Logging out";
         sleepUntil(() -> !Microbot.isLoggedIn(), 3000);
@@ -165,7 +203,7 @@ public class FlippersChaserScript extends Script {
 
     private void keepLoggingOut() {
         if (now() - logoutStartedAt > LOGOUT_TIMEOUT_MS) {
-            stop(logoutFailedReason);
+            stopUrgently(logoutFailedReason, logoutFailedDiscord);
             return;
         }
         Rs2Player.drinkPrayerPotionAt(5);
@@ -195,6 +233,15 @@ public class FlippersChaserScript extends Script {
         Microbot.status = reason;
         Microbot.log(reason);
         Microbot.showMessage(reason, 8000);
+        plugin.stop();
+    }
+
+    private void stopUrgently(String reason, String discordText) {
+        stopping = true;
+        Microbot.status = reason;
+        Microbot.log(reason);
+        plugin.notifyFailure(discordText);
+        Microbot.showMessage(reason);
         plugin.stop();
     }
 }

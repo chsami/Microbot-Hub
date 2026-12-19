@@ -3,10 +3,16 @@ package net.runelite.client.plugins.microbot.flipperschaser;
 import net.runelite.api.ChatMessageType;
 import net.runelite.api.Client;
 import net.runelite.api.NPC;
+import net.runelite.api.Player;
 import net.runelite.api.events.ChatMessage;
 import net.runelite.api.events.NpcDespawned;
 import net.runelite.api.events.NpcSpawned;
+import net.runelite.api.events.PlayerDespawned;
+import net.runelite.api.gameval.ItemID;
 import net.runelite.client.plugins.microbot.Microbot;
+import net.runelite.client.plugins.microbot.api.tileitem.Rs2TileItemCache;
+import net.runelite.client.plugins.microbot.api.tileitem.Rs2TileItemQueryable;
+import net.runelite.client.plugins.microbot.api.tileitem.models.Rs2TileItemModel;
 import net.runelite.client.plugins.microbot.api.tileobject.Rs2TileObjectCache;
 import net.runelite.client.plugins.microbot.api.tileobject.Rs2TileObjectQueryable;
 import net.runelite.client.plugins.microbot.api.tileobject.models.Rs2TileObjectModel;
@@ -14,6 +20,7 @@ import net.runelite.client.plugins.microbot.util.inventory.Rs2Inventory;
 import net.runelite.client.plugins.microbot.util.inventory.Rs2ItemModel;
 import net.runelite.client.plugins.microbot.util.player.Rs2Player;
 import org.junit.jupiter.api.Test;
+import org.mockito.InOrder;
 import org.mockito.MockedStatic;
 
 import java.lang.reflect.Field;
@@ -26,7 +33,9 @@ import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyInt;
 import static org.mockito.Mockito.RETURNS_SELF;
+import static org.mockito.Mockito.inOrder;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.mockStatic;
 import static org.mockito.Mockito.never;
@@ -193,22 +202,89 @@ class FlippersChaserScriptTest {
             script.tick();
 
             verify(plugin, times(1)).stop();
-            microbot.verify(() -> Microbot.showMessage(FlippersChaserScript.OUT_OF_FOOD_LOGOUT_FAILED_REASON, 8000), times(1));
+            verify(plugin, times(1)).notifyFailure(FlippersChaserScript.OUT_OF_FOOD_LOGOUT_FAILED_DISCORD);
+            microbot.verify(() -> Microbot.showMessage(FlippersChaserScript.OUT_OF_FOOD_LOGOUT_FAILED_REASON), times(1));
+            microbot.verify(() -> Microbot.showMessage(any(String.class), anyInt()), never());
         }
     }
 
     @Test
-    void flippersWithHouseTabletSaysTeleported() {
+    void flippersOnTheGroundArePickedUpBeforeTeleporting() {
         FlippersChaserPlugin plugin = mock(FlippersChaserPlugin.class);
         when(plugin.isFlippersObtained()).thenReturn(true);
-        when(plugin.handleSuccess()).thenReturn(true);
-        try (MockedStatic<Microbot> microbot = mockStatic(Microbot.class)) {
+        when(plugin.teleportHome()).thenReturn(true);
+        Rs2TileItemModel flippers = mock(Rs2TileItemModel.class);
+        when(flippers.pickup()).thenReturn(true);
+        try (MockedStatic<Microbot> microbot = mockStatic(Microbot.class);
+             MockedStatic<Rs2Inventory> inventory = mockStatic(Rs2Inventory.class)) {
+            microbot.when(Microbot::getClient).thenReturn(mock(Client.class));
+            Rs2TileItemQueryable query = stubGroundItemQuery(microbot, flippers);
+            inventory.when(() -> Rs2Inventory.hasItem(6666)).thenReturn(false, true);
+            inventory.when(() -> Rs2Inventory.hasItem(ItemID.POH_TABLET_TELEPORTTOHOUSE)).thenReturn(true);
+
             FlippersChaserScript script = new FlippersChaserScript();
             script.bind(plugin);
             script.tick();
 
+            verify(query).withId(6666);
+            InOrder order = inOrder(flippers, plugin);
+            order.verify(flippers).pickup();
+            order.verify(plugin).handleSuccess();
+            order.verify(plugin).teleportHome();
             verify(plugin, never()).logOut();
             microbot.verify(() -> Microbot.showMessage(FlippersChaserScript.FLIPPERS_TELEPORTED_REASON, 8000), times(1));
+        }
+    }
+
+    @Test
+    void flippersThatCannotBePickedUpStopWithoutLeaving() {
+        FlippersChaserPlugin plugin = mock(FlippersChaserPlugin.class);
+        when(plugin.isFlippersObtained()).thenReturn(true);
+        try (MockedStatic<Microbot> microbot = mockStatic(Microbot.class);
+             MockedStatic<Rs2Inventory> inventory = mockStatic(Rs2Inventory.class)) {
+            inventory.when(() -> Rs2Inventory.hasItem(6666)).thenReturn(false);
+            inventory.when(Rs2Inventory::isFull).thenReturn(true);
+
+            FlippersChaserScript script = new FlippersChaserScript();
+            script.bind(plugin);
+            script.tick();
+            script.tick();
+
+            verify(plugin, never()).handleSuccess();
+            verify(plugin, never()).teleportHome();
+            verify(plugin, never()).logOut();
+            verify(plugin, times(1)).stop();
+            verify(plugin, times(1)).notifyFailure(FlippersChaserScript.FLIPPERS_PICKUP_FAILED_DISCORD);
+            microbot.verify(() -> Microbot.showMessage(FlippersChaserScript.FLIPPERS_PICKUP_FAILED_REASON), times(1));
+        }
+    }
+
+    @Test
+    void flippersPickupGivesUpAfterTimeout() {
+        FlippersChaserPlugin plugin = mock(FlippersChaserPlugin.class);
+        when(plugin.isFlippersObtained()).thenReturn(true);
+        long[] clock = {1000};
+        try (MockedStatic<Microbot> microbot = mockStatic(Microbot.class);
+             MockedStatic<Rs2Inventory> inventory = mockStatic(Rs2Inventory.class)) {
+            stubGroundItemQuery(microbot, null);
+            inventory.when(() -> Rs2Inventory.hasItem(6666)).thenReturn(false);
+
+            FlippersChaserScript script = new FlippersChaserScript() {
+                @Override
+                long now() {
+                    return clock[0];
+                }
+            };
+            script.bind(plugin);
+            script.tick();
+            verify(plugin, never()).stop();
+
+            clock[0] += FlippersChaserScript.FLIPPERS_PICKUP_TIMEOUT_MS + 1;
+            script.tick();
+
+            verify(plugin, never()).handleSuccess();
+            verify(plugin, times(1)).stop();
+            microbot.verify(() -> Microbot.showMessage(FlippersChaserScript.FLIPPERS_PICKUP_FAILED_REASON), times(1));
         }
     }
 
@@ -216,17 +292,54 @@ class FlippersChaserScriptTest {
     void flippersWithoutHouseTabletSaysLoggedOutOnceLoggedOut() {
         FlippersChaserPlugin plugin = mock(FlippersChaserPlugin.class);
         when(plugin.isFlippersObtained()).thenReturn(true);
-        try (MockedStatic<Microbot> microbot = mockStatic(Microbot.class)) {
+        try (MockedStatic<Microbot> microbot = mockStatic(Microbot.class);
+             MockedStatic<Rs2Inventory> inventory = mockStatic(Rs2Inventory.class)) {
             microbot.when(Microbot::getClient).thenReturn(mock(Client.class));
+            inventory.when(() -> Rs2Inventory.hasItem(6666)).thenReturn(true);
             FlippersChaserScript script = new FlippersChaserScript();
             script.bind(plugin);
             script.tick();
 
+            verify(plugin, times(1)).handleSuccess();
+            verify(plugin, never()).teleportHome();
             verify(plugin, times(1)).logOut();
             verify(plugin, never()).stop();
 
             assertTrue(script.finishedLoggingOut());
             microbot.verify(() -> Microbot.showMessage(FlippersChaserScript.FLIPPERS_LOGGED_OUT_REASON, 8000), times(1));
+        }
+    }
+
+    @Test
+    void flippersWithTabletThatFailsToBreakSaysWhyItLoggedOut() {
+        FlippersChaserPlugin plugin = mock(FlippersChaserPlugin.class);
+        when(plugin.isFlippersObtained()).thenReturn(true);
+        try (MockedStatic<Microbot> microbot = mockStatic(Microbot.class);
+             MockedStatic<Rs2Inventory> inventory = mockStatic(Rs2Inventory.class)) {
+            microbot.when(Microbot::getClient).thenReturn(mock(Client.class));
+            inventory.when(() -> Rs2Inventory.hasItem(6666)).thenReturn(true);
+            inventory.when(() -> Rs2Inventory.hasItem(ItemID.POH_TABLET_TELEPORTTOHOUSE)).thenReturn(true);
+            FlippersChaserScript script = new FlippersChaserScript();
+            script.bind(plugin);
+            script.tick();
+
+            verify(plugin, times(1)).teleportHome();
+            verify(plugin, times(1)).logOut();
+            assertTrue(script.finishedLoggingOut());
+            microbot.verify(() -> Microbot.showMessage(FlippersChaserScript.FLIPPERS_TABLET_FAILED_LOGGED_OUT_REASON, 8000), times(1));
+        }
+    }
+
+    @Test
+    void localPlayerDespawnWhileLoggingOutSendsNoSecondFailure() throws Exception {
+        FlippersChaserPlugin plugin = new FlippersChaserPlugin();
+        FlippersChaserScript script = mock(FlippersChaserScript.class);
+        when(script.isLoggingOut()).thenReturn(true);
+        injectScript(plugin, script);
+        try (MockedStatic<Rs2Player> player = mockStatic(Rs2Player.class)) {
+            plugin.onPlayerDespawned(new PlayerDespawned(mock(Player.class)));
+
+            player.verify(Rs2Player::logout, never());
         }
     }
 
@@ -281,6 +394,15 @@ class FlippersChaserScriptTest {
         Rs2TileObjectCache cache = mock(Rs2TileObjectCache.class);
         when(cache.query()).thenReturn(query);
         microbot.when(Microbot::getRs2TileObjectCache).thenReturn(cache);
+        return query;
+    }
+
+    private static Rs2TileItemQueryable stubGroundItemQuery(MockedStatic<Microbot> microbot, Rs2TileItemModel result) {
+        Rs2TileItemQueryable query = mock(Rs2TileItemQueryable.class, RETURNS_SELF);
+        when(query.nearest()).thenReturn(result);
+        Rs2TileItemCache cache = mock(Rs2TileItemCache.class);
+        when(cache.query()).thenReturn(query);
+        microbot.when(Microbot::getRs2TileItemCache).thenReturn(cache);
         return query;
     }
 
