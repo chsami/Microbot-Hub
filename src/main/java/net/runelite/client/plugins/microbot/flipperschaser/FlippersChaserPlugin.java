@@ -114,7 +114,7 @@ public class FlippersChaserPlugin extends Plugin {
 
     @Subscribe
     public void onChatMessage(ChatMessage event) {
-        if (event.getType() == ChatMessageType.GAMEMESSAGE) {
+        if (event.getType() == ChatMessageType.GAMEMESSAGE || event.getType() == ChatMessageType.DIALOG) {
             script.onGameMessage(event.getMessage());
         }
     }
@@ -129,11 +129,11 @@ public class FlippersChaserPlugin extends Plugin {
         }
     }
 
-    void handleSuccess() {
+    boolean handleSuccess() {
         if (config.useDiscordWebhook()) {
             sendDiscordNotification(true);
         }
-        teleportOrLogout();
+        return teleportHome();
     }
 
     void handleFailure() {
@@ -143,15 +143,12 @@ public class FlippersChaserPlugin extends Plugin {
         logOut();
     }
 
-    private void teleportOrLogout() {
-        if (Rs2Inventory.hasItem(ItemID.POH_TABLET_TELEPORTTOHOUSE)) {
-            Rs2Inventory.use(ItemID.POH_TABLET_TELEPORTTOHOUSE);
-        } else {
-            logOut();
-        }
+    private boolean teleportHome() {
+        return Rs2Inventory.hasItem(ItemID.POH_TABLET_TELEPORTTOHOUSE)
+                && Rs2Inventory.interact(ItemID.POH_TABLET_TELEPORTTOHOUSE, "Break");
     }
 
-    private void logOut() {
+    void logOut() {
         Rs2Player.logout();
     }
 
