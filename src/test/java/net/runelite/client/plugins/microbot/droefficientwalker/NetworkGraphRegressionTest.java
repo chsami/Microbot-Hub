@@ -139,7 +139,7 @@ public class NetworkGraphRegressionTest
         assertEquals(spell.getDestination(), field(anchored, "destination"));
         assertNull(spell.getOrigin(), "Do not mutate the shared catalogue");
         Object planner = buildPlanner.invoke(null, edges, (Predicate<Object>) edge -> true);
-        assertTrue(((Map<?, ?>) field(planner, "collisionRegions")).size() > 100, "Real collision map loaded");
+        assertTrue(((IntCollections.IntObjectMap<?>) field(planner, "collisionRegions")).size() > 100, "Real collision map loaded");
         Method plan = WalkerTestReflection.declaredMethod(planner.getClass(), "planRoute", WorldPoint.class,
             Collection.class, Set.class, Set.class, Set.class);
         plan.setAccessible(true);

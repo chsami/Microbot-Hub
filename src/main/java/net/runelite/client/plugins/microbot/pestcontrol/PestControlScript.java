@@ -2237,9 +2237,7 @@ public class PestControlScript extends Script {
             int flankDistance = engagementDistance > MELEE_ENGAGEMENT_DISTANCE
                     ? Math.max(2, engagementDistance - 1)
                     : 1;
-            Set<Integer> reachableTiles = new HashSet<>();
-            Rs2Reachable.getReachableTiles(playerLocation).forEach((int packed) ->
-                    reachableTiles.add(packed));
+            Set<Integer> reachableTiles = reachableTiles(playerLocation);
 
             WorldPoint flank = perimeterTiles(portalArea, flankDistance).stream()
                     .filter(candidate -> !isSouthwestNoGoTile(candidate))
@@ -2454,9 +2452,7 @@ public class PestControlScript extends Script {
                     new CompassFlank("west", new WorldPoint(west, centerY, plane)),
                     new CompassFlank("north-west", new WorldPoint(west, north, plane)));
 
-            Set<Integer> reachableTiles = new HashSet<>();
-            Rs2Reachable.getReachableTiles(playerLocation).forEach((int packed) ->
-                    reachableTiles.add(packed));
+            Set<Integer> reachableTiles = reachableTiles(playerLocation);
             List<WorldArea> obstacle = Collections.singletonList(area);
             return candidates.stream()
                     .filter(candidate -> !attemptedMovementBrawlerFlanks.contains(candidate.direction))
@@ -3520,5 +3516,17 @@ public class PestControlScript extends Script {
         stateEnteredAt = System.currentTimeMillis();
         publishOverlaySnapshot();
         super.shutdown();
+    }
+
+    // ponytail: reflective so one jar runs on clients before and after 2.6.75, where getReachableTiles
+    // changed from fastutil IntSet to Set<Integer>; call it directly once minClientVersion >= 2.6.75.
+    @SuppressWarnings("unchecked")
+    private static Set<Integer> reachableTiles(WorldPoint from) {
+        try {
+            return new HashSet<>((java.util.Collection<Integer>) Rs2Reachable.class
+                    .getMethod("getReachableTiles", WorldPoint.class).invoke(null, from));
+        } catch (ReflectiveOperationException e) {
+            throw new IllegalStateException("Rs2Reachable.getReachableTiles unavailable", e);
+        }
     }
 }

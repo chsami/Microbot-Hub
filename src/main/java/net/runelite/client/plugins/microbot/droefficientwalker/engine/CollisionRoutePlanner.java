@@ -1,10 +1,9 @@
 package net.runelite.client.plugins.microbot.droefficientwalker.engine;
 
-import it.unimi.dsi.fastutil.ints.Int2IntOpenHashMap;
-import it.unimi.dsi.fastutil.ints.Int2ObjectFunction;
-import it.unimi.dsi.fastutil.ints.Int2ObjectOpenHashMap;
-import it.unimi.dsi.fastutil.ints.IntArrayFIFOQueue;
-import it.unimi.dsi.fastutil.ints.IntOpenHashSet;
+import net.runelite.client.plugins.microbot.droefficientwalker.IntCollections.IntIntMap;
+import net.runelite.client.plugins.microbot.droefficientwalker.IntCollections.IntObjectMap;
+import net.runelite.client.plugins.microbot.droefficientwalker.IntCollections.IntQueue;
+import net.runelite.client.plugins.microbot.droefficientwalker.IntCollections.IntSet;
 import java.io.IOException;
 import java.io.InputStream;
 import java.nio.charset.StandardCharsets;
@@ -33,11 +32,11 @@ final class CollisionRoutePlanner {
    private static final Logger log;
    private static final int[] DELTA_X;
    private static final int[] DELTA_Y;
-   private final Int2ObjectOpenHashMap<long[]> collisionRegions;
-   private final Int2ObjectOpenHashMap<List<TransportCatalog.TransportEdge>> doorEdgesByOrigin;
-   private final Int2ObjectOpenHashMap<List<TransportCatalog.TransportEdge>> transportsByOrigin;
-   private final Int2ObjectOpenHashMap<List<TransportCatalog.TransportEdge>> transportsByDestination;
-   private final IntOpenHashSet transportEndpoints;
+   private final IntObjectMap<long[]> collisionRegions;
+   private final IntObjectMap<List<TransportCatalog.TransportEdge>> doorEdgesByOrigin;
+   private final IntObjectMap<List<TransportCatalog.TransportEdge>> transportsByOrigin;
+   private final IntObjectMap<List<TransportCatalog.TransportEdge>> transportsByDestination;
+   private final IntSet transportEndpoints;
    private final Predicate<TransportCatalog.TransportEdge> transportPredicate;
 
    private static final LegacyLiteral ENTRY_SEPARATOR = new LegacyLiteral("_", 0, 1437776481, -2059239631);
@@ -65,24 +64,24 @@ final class CollisionRoutePlanner {
     */
    static final int DANGEROUS_RING_STEP_COST = 27;
 
-   private CollisionRoutePlanner(Int2ObjectOpenHashMap<long[]> collisionRegions,
+   private CollisionRoutePlanner(IntObjectMap<long[]> collisionRegions,
       List<TransportCatalog.TransportEdge> transports, Predicate<TransportCatalog.TransportEdge> transportPredicate) {
-      this.doorEdgesByOrigin = new Int2ObjectOpenHashMap<>();
-      this.transportsByOrigin = new Int2ObjectOpenHashMap<>();
-      this.transportsByDestination = new Int2ObjectOpenHashMap<>();
-      this.transportEndpoints = new IntOpenHashSet();
+      this.doorEdgesByOrigin = new IntObjectMap<>();
+      this.transportsByOrigin = new IntObjectMap<>();
+      this.transportsByDestination = new IntObjectMap<>();
+      this.transportEndpoints = new IntSet();
       this.collisionRegions = collisionRegions;
       this.transportPredicate = transportPredicate;
       for (TransportCatalog.TransportEdge transport : transports) {
          if (transport.isUnrestrictedDoor()) {
             this.doorEdgesByOrigin.computeIfAbsent(packWorldPoint(transport.origin),
-               (Int2ObjectFunction<List<TransportCatalog.TransportEdge>>) ignored -> new ArrayList<>()).add(transport);
+               ignored -> new ArrayList<>()).add(transport);
             this.registerTransportEndpoints(transport);
          } else {
             this.transportsByOrigin.computeIfAbsent(packWorldPoint(transport.origin),
-               (Int2ObjectFunction<List<TransportCatalog.TransportEdge>>) ignored -> new ArrayList<>()).add(transport);
+               ignored -> new ArrayList<>()).add(transport);
             this.transportsByDestination.computeIfAbsent(packWorldPoint(transport.destination),
-               (Int2ObjectFunction<List<TransportCatalog.TransportEdge>>) ignored -> new ArrayList<>()).add(transport);
+               ignored -> new ArrayList<>()).add(transport);
             this.registerTransportEndpoints(transport);
          }
       }
@@ -99,13 +98,13 @@ final class CollisionRoutePlanner {
          return loadCollisionMap(input, transports, transportPredicate);
       } catch (IOException | RuntimeException failure) {
          log.warn("Could not load the collision map; using local route fallback", failure);
-         return new CollisionRoutePlanner(new Int2ObjectOpenHashMap<>(), transports, transportPredicate);
+         return new CollisionRoutePlanner(new IntObjectMap<>(), transports, transportPredicate);
       }
    }
 
    private static CollisionRoutePlanner loadCollisionMap(InputStream input,
       List<TransportCatalog.TransportEdge> transports, Predicate<TransportCatalog.TransportEdge> transportPredicate) throws IOException {
-      Int2ObjectOpenHashMap<long[]> regions = new Int2ObjectOpenHashMap<>();
+      IntObjectMap<long[]> regions = new IntObjectMap<>();
       // The previous catch-state switch had identical arms. Standard resource
       // handling retains close timing and suppressed exceptions, including errors.
       try (ZipInputStream archive = new ZipInputStream(input)) {
@@ -185,7 +184,7 @@ final class CollisionRoutePlanner {
       Predicate<TransportCatalog.TransportEdge> canUseTransport, long budgetNanos, int nodeLimit) {
       SearchFrontier forward = new SearchFrontier(starts);
       SearchFrontier reverse = new SearchFrontier(targets);
-      IntOpenHashSet targetTiles = new IntOpenHashSet();
+      IntSet targetTiles = new IntSet();
       for (WorldPoint target : targets) if (target != null) targetTiles.add(packWorldPoint(target));
       long deadline = System.nanoTime() + budgetNanos;
       int bestDistance = Integer.MAX_VALUE;
@@ -265,14 +264,14 @@ final class CollisionRoutePlanner {
    }
 
    /** Targets are exempt so a destination next to a hazard stays reachable at plain cost. */
-   static int dangerousRingCost(int packedTile, IntOpenHashSet targetTiles) {
+   static int dangerousRingCost(int packedTile, IntSet targetTiles) {
       return net.runelite.client.plugins.microbot.droefficientwalker.support.pathfinder.PathfinderConfig.isDangerousRingTile(
             unpackX(packedTile), unpackY(packedTile), unpackPlane(packedTile))
          && !targetTiles.contains(packedTile) ? DANGEROUS_RING_STEP_COST : 0;
    }
 
-   private static boolean relaxSearchNode(int tile, int parent, int distance, Int2IntOpenHashMap parents,
-      Int2IntOpenHashMap distances, IntArrayFIFOQueue[] distanceBuckets) {
+   private static boolean relaxSearchNode(int tile, int parent, int distance, IntIntMap parents,
+      IntIntMap distances, IntQueue[] distanceBuckets) {
       if (distance >= distances.get(tile)) return false;
       parents.put(tile, parent);
       distances.put(tile, distance);
@@ -360,7 +359,7 @@ final class CollisionRoutePlanner {
       return wordIndex < words.length && (words[wordIndex] >>> (bitIndex & 63) & 1L) != 0;
    }
 
-   private static List<WorldPoint> reconstructPath(int tile, Int2IntOpenHashMap parents) {
+   private static List<WorldPoint> reconstructPath(int tile, IntIntMap parents) {
       List<WorldPoint> path = new ArrayList<>();
       while (tile != -1) {
          path.add(new WorldPoint(unpackX(tile), unpackY(tile), unpackPlane(tile)));
@@ -484,18 +483,18 @@ final class CollisionRoutePlanner {
    }
 
    private static final class SearchFrontier {
-      private final Int2IntOpenHashMap parents;
-      private final Int2IntOpenHashMap distances;
-      private final IntArrayFIFOQueue[] distanceBuckets;
+      private final IntIntMap parents;
+      private final IntIntMap distances;
+      private final IntQueue[] distanceBuckets;
       private int queuedCount;
       private int currentDistance;
 
       private SearchFrontier(Collection<WorldPoint> starts) {
-         this.parents = new Int2IntOpenHashMap();
-         this.distances = new Int2IntOpenHashMap();
-         this.distanceBuckets = new IntArrayFIFOQueue[29];
+         this.parents = new IntIntMap();
+         this.distances = new IntIntMap();
+         this.distanceBuckets = new IntQueue[29];
          this.distances.defaultReturnValue(Integer.MAX_VALUE);
-         for (int index = 0; index < this.distanceBuckets.length; index++) this.distanceBuckets[index] = new IntArrayFIFOQueue();
+         for (int index = 0; index < this.distanceBuckets.length; index++) this.distanceBuckets[index] = new IntQueue();
          for (WorldPoint start : starts) {
             if (start != null && !CollisionRoutePlanner.isWildernessBlocked(start)) this.enqueueIfShorter(CollisionRoutePlanner.packWorldPoint(start), -1, 0);
          }
@@ -507,7 +506,7 @@ final class CollisionRoutePlanner {
 
       private int peekDistance() {
          while (this.queuedCount > 0) {
-            IntArrayFIFOQueue bucket = this.distanceBuckets[this.currentDistance % this.distanceBuckets.length];
+            IntQueue bucket = this.distanceBuckets[this.currentDistance % this.distanceBuckets.length];
             if (bucket.isEmpty()) {
                this.currentDistance++;
             } else {
