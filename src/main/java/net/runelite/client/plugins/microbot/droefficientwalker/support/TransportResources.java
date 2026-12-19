@@ -17,10 +17,16 @@ public class TransportResources {
         if ("charter_ships.tsv".equals(name))
             return net.runelite.client.plugins.microbot.droefficientwalker.CharterTransportCatalog.open();
         java.io.InputStream local = TransportResources.class.getResourceAsStream(name);
-        if (local == null) local = TransportResources.class.getResourceAsStream(
-                "/net/runelite/client/plugins/microbot/shortestpath/" + name);
+        if (local == null) local = openClientResource(name);
         return "collision-map.zip".equals(name)
             ? net.runelite.client.plugins.microbot.droefficientwalker.MotherlodeCollisionMap.open(local) : local;
+    }
+
+    /** The client's own copy of a shortest-path resource; client 2.6.75+ ships its collision map at the jar root. */
+    public static java.io.InputStream openClientResource(String name) {
+        java.io.InputStream client = TransportResources.class.getResourceAsStream(
+                "/net/runelite/client/plugins/microbot/shortestpath/" + name);
+        return client != null ? client : TransportResources.class.getResourceAsStream("/" + name);
     }
 
     // Haunted Woods (ALQ): hostile area; never route into or out of it.
