@@ -15,7 +15,7 @@ import net.runelite.client.ui.overlay.OverlayManager;
 import javax.inject.Inject;
 
 @PluginDescriptor(
-	name = PluginConstants.DWARF + "Emir's Arena",
+	name = "<html>[<font color=#a8713b><b>\u2692 Dwarf</b></font>] " + "Emir's Arena",
 	description = "Fast imbues: ranked 1v1 duels at Emir's Arena for Arena Reward Points. Start at the Grand Exchange or Emir's Arena, set a points goal, it logs out when done.",
 	tags = {"emir", "arena", "pvp", "duel", "imbue", "points"},
 	authors = {"Dwarf"},
@@ -27,7 +27,7 @@ import javax.inject.Inject;
 @Slf4j
 public class EmirsArenaPlugin extends Plugin
 {
-	static final String version = "0.3.11";
+	static final String version = "0.3.12";
 
 	@Inject
 	private EmirsArenaConfig config;
