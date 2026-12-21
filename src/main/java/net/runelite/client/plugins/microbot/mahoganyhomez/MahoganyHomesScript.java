@@ -8,6 +8,7 @@ import net.runelite.api.gameval.InterfaceID;
 import net.runelite.api.widgets.Widget;
 import net.runelite.client.plugins.microbot.Microbot;
 import net.runelite.client.plugins.microbot.Script;
+import net.runelite.client.plugins.microbot.api.tileobject.models.Rs2TileObjectModel;
 import net.runelite.client.plugins.microbot.shortestpath.ShortestPathPlugin;
 import net.runelite.client.plugins.microbot.util.Global;
 import net.runelite.client.plugins.microbot.util.bank.Rs2Bank;
@@ -35,6 +36,8 @@ import java.awt.Rectangle;
 import java.util.*;
 import java.util.Arrays;
 import java.util.concurrent.TimeUnit;
+import java.util.function.Predicate;
+import java.util.function.ToIntFunction;
 import java.util.stream.Collectors;
 
 @Slf4j
@@ -318,30 +321,45 @@ public class MahoganyHomesScript extends Script {
         WorldPoint playerLocation = Rs2Player.getWorldLocation();
         if (playerLocation == null) return;
         int plane = playerLocation.getPlane();
-        var closestLadder = Microbot.getRs2TileObjectCache().query()
-                .withIds(Arrays.stream(home.getLadders()).mapToInt(Integer::intValue).toArray())
-                .where(obj -> obj.getWorldLocation().getPlane() == plane).nearest();
+        Rs2TileObjectModel closestLadder = pickLadder(laddersOnPlane(home, plane),
+                MahoganyHomesScript::isLadderReachable,
+                obj -> obj.getWorldLocation().distanceTo(playerLocation));
         if (closestLadder == null) return;
 
-        GameObject ladder = closestLadder.getTileObject() instanceof GameObject
-                ? (GameObject) closestLadder.getTileObject()
-                : null;
-        if (ladder == null) return;
+        GameObject ladder = (GameObject) closestLadder.getTileObject();
         Rs2WorldPoint approach = Rs2Tile.getNearestWalkableTile(ladder);
         if (approach == null) return;
 
         // Geometric proximity can put us behind the house, across a closed door.
-        if (approach.distanceToPath(playerLocation) > 2) {
+        if (!isLadderReachable(closestLadder) && approach.distanceToPath(playerLocation) > 2) {
             log("Reaching ladder entrance before climbing: " + approach.getWorldPoint());
-            if (!openDoorToObject(ladder, approach)) {
-                Rs2Walker.walkWithState(approach.getWorldPoint(), 0);
+            if (openDoorToObject(ladder, approach)
+                    || Rs2Walker.walkWithState(approach.getWorldPoint(), 0) != WalkerState.UNREACHABLE) {
+                return;
             }
-            return;
+            log("Ladder entrance is unreachable, clicking the ladder instead.");
         }
         if (closestLadder.click()) {
             sleepUntil(() -> hasLeftPlane(Rs2Player.getWorldLocation(), plane), 5000);
             sleep(200, 600);
         }
+    }
+
+    private List<Rs2TileObjectModel> laddersOnPlane(Home home, int plane) {
+        return Microbot.getRs2TileObjectCache().query()
+                .withIds(Arrays.stream(home.getLadders()).mapToInt(Integer::intValue).toArray())
+                .where(obj -> obj.getWorldLocation().getPlane() == plane && obj.getTileObject() instanceof GameObject)
+                .toList();
+    }
+
+    private static boolean isLadderReachable(Rs2TileObjectModel ladder) {
+        return Rs2Tile.isGameObjectInteractableFromReachableTile((GameObject) ladder.getTileObject());
+    }
+
+    static <T> T pickLadder(List<T> ladders, Predicate<T> reachable, ToIntFunction<T> distance) {
+        Comparator<T> byDistance = Comparator.comparingInt(distance);
+        return ladders.stream().filter(reachable).min(byDistance)
+                .orElseGet(() -> ladders.stream().min(byDistance).orElse(null));
     }
 
     static boolean hasLeftPlane(WorldPoint location, int plane) {
@@ -375,14 +393,9 @@ public class MahoganyHomesScript extends Script {
                 log("We are on the wrong floor, Trying to find ladder to go down");
                 int playerPlane = playerLocation.getPlane();
 
-                var ladders = Microbot.getRs2TileObjectCache().query()
-                        .withIds(Arrays.stream(home.getLadders()).mapToInt(Integer::intValue).toArray())
-                        .where(obj -> obj.getWorldLocation().getPlane() == playerPlane)
-                        .toList();
-                var closestLadder2 = ladders.stream()
-                        .min(Comparator.comparingInt(obj ->
-                                obj.getWorldLocation().distanceTo(playerLocation)))
-                        .orElse(null);
+                var closestLadder2 = pickLadder(laddersOnPlane(home, playerPlane),
+                        MahoganyHomesScript::isLadderReachable,
+                        obj -> obj.getWorldLocation().distanceTo(playerLocation));
                     if (closestLadder2 != null && closestLadder2.click()) {
                             sleepUntil(
                                     () -> isOnPlane(Rs2Player.getWorldLocation(), 0)
