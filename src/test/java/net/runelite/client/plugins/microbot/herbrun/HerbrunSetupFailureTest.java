@@ -1,0 +1,122 @@
+package net.runelite.client.plugins.microbot.herbrun;
+
+import net.runelite.api.Client;
+import net.runelite.api.Skill;
+import net.runelite.api.coords.WorldPoint;
+import net.runelite.api.gameval.ItemID;
+import net.runelite.client.plugins.microbot.Microbot;
+import net.runelite.client.plugins.microbot.util.bank.Rs2Bank;
+import net.runelite.client.plugins.microbot.util.bank.enums.BankLocation;
+import net.runelite.client.plugins.microbot.util.inventory.Rs2Inventory;
+import net.runelite.client.plugins.microbot.util.walker.Rs2Walker;
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.mockito.MockedStatic;
+
+import java.lang.reflect.Field;
+
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyInt;
+import static org.mockito.ArgumentMatchers.argThat;
+import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.mockStatic;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.when;
+
+class HerbrunSetupFailureTest {
+
+    private MockedStatic<Microbot> microbot;
+    private MockedStatic<Rs2Bank> rs2Bank;
+    private MockedStatic<Rs2Walker> rs2Walker;
+    private MockedStatic<Rs2Inventory> rs2Inventory;
+    private HerbrunConfig config;
+    private HerbrunPlugin plugin;
+
+    @BeforeEach
+    void setUp() {
+        microbot = mockStatic(Microbot.class);
+        rs2Bank = mockStatic(Rs2Bank.class);
+        rs2Walker = mockStatic(Rs2Walker.class);
+        rs2Inventory = mockStatic(Rs2Inventory.class);
+
+        Client client = mock(Client.class);
+        when(client.isClientThread()).thenReturn(false);
+        when(client.getRealSkillLevel(Skill.FARMING)).thenReturn(99);
+        microbot.when(Microbot::getClient).thenReturn(client);
+
+        rs2Bank.when(Rs2Bank::getNearestBank).thenReturn(BankLocation.values()[0]);
+        rs2Bank.when(Rs2Bank::openBank).thenReturn(true);
+        rs2Bank.when(Rs2Bank::isOpen).thenReturn(true, false);
+        rs2Bank.when(() -> Rs2Bank.withdrawX(anyInt(), anyInt())).thenReturn(true);
+        rs2Walker.when(() -> Rs2Walker.walkTo(any(WorldPoint.class), anyInt())).thenReturn(true);
+
+        config = mock(HerbrunConfig.class);
+        when(config.useInventorySetup()).thenReturn(false);
+        when(config.enableCatherby()).thenReturn(true);
+        when(config.enableAllotments()).thenReturn(true);
+        when(config.allotmentSeedType()).thenReturn(AllotmentSeedType.POTATO);
+        when(config.enableFlowers()).thenReturn(true);
+        when(config.flowerSeedType()).thenReturn(FlowerSeedType.MARIGOLD);
+        when(config.herbSeedType()).thenReturn(HerbSeedType.GUAM);
+        when(config.compostType()).thenReturn(CompostType.BOTTOMLESS);
+        when(config.allowPartialRuns()).thenReturn(false);
+
+        plugin = mock(HerbrunPlugin.class);
+    }
+
+    @AfterEach
+    void tearDown() {
+        rs2Inventory.close();
+        rs2Walker.close();
+        rs2Bank.close();
+        microbot.close();
+    }
+
+    @Test
+    void allotmentSeedShortfallStopsThePluginInsteadOfStartingTheRun() throws Exception {
+        rs2Bank.when(() -> Rs2Bank.withdrawX(ItemID.POTATO_SEED, 6)).thenReturn(false);
+        HerbrunScript script = new HerbrunScript(plugin, config);
+
+        assertFalse(script.gearUp());
+
+        assertFalse(initialized(script));
+        microbot.verify(() -> Microbot.stopPlugin(plugin));
+        microbot.verify(() -> Microbot.log(argThat((String message) -> message.startsWith("Not enough Potato seed in the bank"))));
+        microbot.verify(() -> Microbot.log(argThat((String message) -> message.startsWith("Herb run stopped before visiting any patch"))));
+        microbot.verify(() -> Microbot.log("Inventory setup complete - starting farm run"), never());
+    }
+
+    @Test
+    void bankThatDoesNotOpenStopsThePluginInsteadOfStartingTheRun() throws Exception {
+        rs2Bank.when(Rs2Bank::openBank).thenReturn(false);
+        HerbrunScript script = new HerbrunScript(plugin, config);
+
+        assertFalse(script.gearUp());
+
+        assertFalse(initialized(script));
+        microbot.verify(() -> Microbot.stopPlugin(plugin));
+    }
+
+    @Test
+    void completeSetupWithdrawsCompostAndFlowerSeedsAndStartsTheRun() throws Exception {
+        HerbrunScript script = new HerbrunScript(plugin, config);
+
+        assertTrue(script.gearUp());
+
+        assertTrue(initialized(script));
+        rs2Bank.verify(() -> Rs2Bank.withdrawX(ItemID.MARIGOLD_SEED, 1));
+        rs2Bank.verify(() -> Rs2Bank.withdrawX(eq(ItemID.BOTTOMLESS_COMPOST_BUCKET_FILLED), eq(1)));
+        microbot.verify(() -> Microbot.stopPlugin(plugin), never());
+        microbot.verify(() -> Microbot.log("Inventory setup complete - starting farm run"));
+    }
+
+    private static boolean initialized(HerbrunScript script) throws Exception {
+        Field field = HerbrunScript.class.getDeclaredField("initialized");
+        field.setAccessible(true);
+        return field.getBoolean(script);
+    }
+}

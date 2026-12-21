@@ -85,34 +85,19 @@ public class HerbrunScript extends Script {
             if (!Microbot.isLoggedIn()) return;
             if (!super.run()) return;
             if (!initialized) {
-                initialized = true;
                 HerbrunPlugin.status = "Gearing up";
                 populatePatches();
 
                 if (!sleepUntil(() -> !herbPatches.isEmpty(), 1000)) {
                     if (herbPatches.isEmpty()) {
+                        initialized = true;
                         return;
                     }
                 }
 
-                if (config.useInventorySetup()) {
-                    var inventorySetup = new Rs2InventorySetup(config.inventorySetup(), mainScheduledFuture);
-                    if (!inventorySetup.doesInventoryMatch() || !inventorySetup.doesEquipmentMatch()) {
-                        Rs2Walker.walkTo(Rs2Bank.getNearestBank().getWorldPoint(), 20);
-                        if (!inventorySetup.loadEquipment() || !inventorySetup.loadInventory()) {
-                            return;
-                        }
-                        Rs2Bank.closeBank();
-                    }
-                } else {
-                    if (!setupAutoInventory()) {
-                        return;
-                    }
+                if (!gearUp()) {
+                    return;
                 }
-
-                int allotmentRegions = allotmentsByRegion.size();
-                int flowerCount = flowerByRegion.size();
-                log("Will visit " + herbPatches.size() + " herb patches, " + allotmentRegions + " allotment locations, " + flowerCount + " flower patches");
             }
 
             if (currentPatch == null) {
@@ -186,6 +171,35 @@ public class HerbrunScript extends Script {
 
         }, 0, 1000, TimeUnit.MILLISECONDS);
 
+        return true;
+    }
+
+    boolean gearUp() {
+        if (!setupInventory()) {
+            log("Herb run stopped before visiting any patch because the inventory setup above did not finish.");
+            Microbot.stopPlugin(plugin);
+            return false;
+        }
+        initialized = true;
+
+        int allotmentRegions = allotmentsByRegion.size();
+        int flowerCount = flowerByRegion.size();
+        log("Will visit " + herbPatches.size() + " herb patches, " + allotmentRegions + " allotment locations, " + flowerCount + " flower patches");
+        return true;
+    }
+
+    private boolean setupInventory() {
+        if (!config.useInventorySetup()) {
+            return setupAutoInventory();
+        }
+        var inventorySetup = new Rs2InventorySetup(config.inventorySetup(), mainScheduledFuture);
+        if (!inventorySetup.doesInventoryMatch() || !inventorySetup.doesEquipmentMatch()) {
+            Rs2Walker.walkTo(Rs2Bank.getNearestBank().getWorldPoint(), 20);
+            if (!inventorySetup.loadEquipment() || !inventorySetup.loadInventory()) {
+                return false;
+            }
+            Rs2Bank.closeBank();
+        }
         return true;
     }
 
