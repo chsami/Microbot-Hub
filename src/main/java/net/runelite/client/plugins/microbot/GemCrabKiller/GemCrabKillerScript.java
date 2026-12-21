@@ -2,6 +2,7 @@ package net.runelite.client.plugins.microbot.GemCrabKiller;
 
 import net.runelite.api.Actor;
 import net.runelite.api.ItemID;
+import net.runelite.api.NPC;
 import net.runelite.api.Varbits;
 import net.runelite.api.Skill;
 import net.runelite.api.coords.WorldPoint;
@@ -41,6 +42,7 @@ public class GemCrabKillerScript extends Script {
             new WorldPoint(1274, 3168, 0),
             new WorldPoint(1352, 3112, 0),
             new WorldPoint(1238, 3043, 0));
+    static final List<String> CRAB_LOCATION_NAMES = List.of("north", "east", "south");
     private static final int CRAB_LOCATION_REACHED_DISTANCE = 10;
     private int crabLocationIndex = 0;
     public GemCrabKillerState gemCrabKillerState = GemCrabKillerState.WALKING;
@@ -355,12 +357,21 @@ public class GemCrabKillerScript extends Script {
                 return;
             }
         }
-        crabLocationIndex = nextCrabLocationIndex(crabLocationIndex, Rs2Player.getWorldLocation());
+        int nextIndex = nextCrabLocationIndex(crabLocationIndex, Rs2Player.getWorldLocation());
+        if (nextIndex != crabLocationIndex) {
+            Microbot.log(crabLocationChangeMessage(crabLocationIndex, nextIndex));
+            crabLocationIndex = nextIndex;
+        }
         Rs2Walker.walkTo(CRAB_LOCATIONS.get(crabLocationIndex));
     }
 
+    static String crabLocationChangeMessage(int fromIndex, int toIndex) {
+        return "No Gemstone Crab at the " + CRAB_LOCATION_NAMES.get(fromIndex) + " mine, checking the "
+                + CRAB_LOCATION_NAMES.get(toIndex) + " mine next.";
+    }
+
     static boolean isAttacking(Actor target, Rs2NpcModel crab) {
-        return crab != null && target instanceof Rs2NpcModel && ((Rs2NpcModel) target).getIndex() == crab.getIndex();
+        return crab != null && target instanceof NPC && ((NPC) target).getIndex() == crab.getIndex();
     }
 
     static int nextCrabLocationIndex(int currentIndex, WorldPoint playerLocation) {

@@ -1,5 +1,6 @@
 package net.runelite.client.plugins.microbot.GemCrabKiller;
 
+import net.runelite.api.Actor;
 import net.runelite.api.NPC;
 import net.runelite.api.Player;
 import net.runelite.api.coords.WorldPoint;
@@ -121,13 +122,23 @@ class GemCrabKillerScriptTest {
 
     @Test
     void attackingOnlyWhileTargetingThatCrab() {
-        Rs2NpcModel crab = npcWithIndex(42);
+        Rs2NpcModel crab = new Rs2NpcModel(npcWithIndex(42));
 
+        assertTrue(GemCrabKillerScript.isAttacking(interactingWith(npcWithIndex(42)), crab));
         assertTrue(GemCrabKillerScript.isAttacking(npcWithIndex(42), crab));
         assertFalse(GemCrabKillerScript.isAttacking(null, crab));
-        assertFalse(GemCrabKillerScript.isAttacking(npcWithIndex(7), crab));
+        assertFalse(GemCrabKillerScript.isAttacking(interactingWith(npcWithIndex(7)), crab));
         assertFalse(GemCrabKillerScript.isAttacking(mock(Player.class), crab));
-        assertFalse(GemCrabKillerScript.isAttacking(npcWithIndex(42), null));
+        assertFalse(GemCrabKillerScript.isAttacking(interactingWith(npcWithIndex(42)), null));
+    }
+
+    @Test
+    void crabLocationChangeNamesBothMines() {
+        assertEquals("No Gemstone Crab at the north mine, checking the east mine next.",
+                GemCrabKillerScript.crabLocationChangeMessage(0, 1));
+        assertEquals("No Gemstone Crab at the south mine, checking the north mine next.",
+                GemCrabKillerScript.crabLocationChangeMessage(2, 0));
+        assertEquals(GemCrabKillerScript.CRAB_LOCATIONS.size(), GemCrabKillerScript.CRAB_LOCATION_NAMES.size());
     }
 
     @Test
@@ -146,10 +157,14 @@ class GemCrabKillerScriptTest {
         }
     }
 
-    private static Rs2NpcModel npcWithIndex(int index) {
+    private static NPC npcWithIndex(int index) {
         NPC npc = mock(NPC.class);
         when(npc.getIndex()).thenReturn(index);
-        return new Rs2NpcModel(npc);
+        return npc;
+    }
+
+    private static Actor interactingWith(NPC npc) {
+        return new net.runelite.client.plugins.microbot.util.npc.Rs2NpcModel(npc);
     }
 
     @Test
