@@ -5,6 +5,8 @@ import net.runelite.api.Skill;
 import net.runelite.api.coords.WorldPoint;
 import net.runelite.api.gameval.ItemID;
 import net.runelite.client.plugins.microbot.Microbot;
+import net.runelite.client.plugins.microbot.inventorysetups.InventorySetup;
+import net.runelite.client.plugins.microbot.util.Rs2InventorySetup;
 import net.runelite.client.plugins.microbot.util.bank.Rs2Bank;
 import net.runelite.client.plugins.microbot.util.bank.enums.BankLocation;
 import net.runelite.client.plugins.microbot.util.inventory.Rs2Inventory;
@@ -12,6 +14,7 @@ import net.runelite.client.plugins.microbot.util.walker.Rs2Walker;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.mockito.MockedConstruction;
 import org.mockito.MockedStatic;
 
 import java.lang.reflect.Field;
@@ -23,11 +26,15 @@ import static org.mockito.ArgumentMatchers.anyInt;
 import static org.mockito.ArgumentMatchers.argThat;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.mockConstruction;
 import static org.mockito.Mockito.mockStatic;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.when;
 
 class HerbrunSetupFailureTest {
+
+    private static final String AUTO_BANKING_STOPPED = "Herb run stopped before visiting any patch: banking for the run did not finish"
+            + " (see the message above). Fix that, then start Herb runner again.";
 
     private MockedStatic<Microbot> microbot;
     private MockedStatic<Rs2Bank> rs2Bank;
@@ -86,7 +93,7 @@ class HerbrunSetupFailureTest {
         assertFalse(initialized(script));
         microbot.verify(() -> Microbot.stopPlugin(plugin));
         microbot.verify(() -> Microbot.log(argThat((String message) -> message.startsWith("Not enough Potato seed in the bank"))));
-        microbot.verify(() -> Microbot.log(argThat((String message) -> message.startsWith("Herb run stopped before visiting any patch"))));
+        microbot.verify(() -> Microbot.log(AUTO_BANKING_STOPPED));
         microbot.verify(() -> Microbot.log("Inventory setup complete - starting farm run"), never());
     }
 
@@ -99,6 +106,29 @@ class HerbrunSetupFailureTest {
 
         assertFalse(initialized(script));
         microbot.verify(() -> Microbot.stopPlugin(plugin));
+        microbot.verify(() -> Microbot.log(AUTO_BANKING_STOPPED));
+    }
+
+    @Test
+    void inventorySetupThatDoesNotLoadNamesTheSetupAndStopsThePlugin() throws Exception {
+        InventorySetup setup = mock(InventorySetup.class);
+        when(setup.getName()).thenReturn("Herb run");
+        when(config.useInventorySetup()).thenReturn(true);
+        when(config.inventorySetup()).thenReturn(setup);
+        HerbrunScript script = new HerbrunScript(plugin, config);
+
+        try (MockedConstruction<Rs2InventorySetup> ignored = mockConstruction(Rs2InventorySetup.class, (loader, context) -> {
+            when(loader.doesInventoryMatch()).thenReturn(false);
+            when(loader.loadEquipment()).thenReturn(false);
+        })) {
+            assertFalse(script.gearUp());
+        }
+
+        assertFalse(initialized(script));
+        microbot.verify(() -> Microbot.stopPlugin(plugin));
+        microbot.verify(() -> Microbot.log("Herb run stopped before visiting any patch: could not load Inventory Setup \"Herb run\" from the bank."
+                + " Check that the bank is reachable and holds every item in the setup, then start Herb runner again."));
+        microbot.verify(() -> Microbot.log(AUTO_BANKING_STOPPED), never());
     }
 
     @Test

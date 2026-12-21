@@ -10,6 +10,7 @@ import net.runelite.client.config.ConfigManager;
 import net.runelite.client.plugins.microbot.Microbot;
 import net.runelite.client.plugins.microbot.Rs2Leprechaun;
 import net.runelite.client.plugins.microbot.Script;
+import net.runelite.client.plugins.microbot.inventorysetups.InventorySetup;
 import net.runelite.client.plugins.microbot.questhelper.helpers.mischelpers.farmruns.CropState;
 import net.runelite.client.plugins.microbot.questhelper.helpers.mischelpers.farmruns.FarmingHandler;
 import net.runelite.client.plugins.microbot.questhelper.helpers.mischelpers.farmruns.FarmingPatch;
@@ -176,7 +177,7 @@ public class HerbrunScript extends Script {
 
     boolean gearUp() {
         if (!setupInventory()) {
-            log("Herb run stopped before visiting any patch because the inventory setup above did not finish.");
+            log(setupFailedMessage());
             Microbot.stopPlugin(plugin);
             return false;
         }
@@ -186,6 +187,16 @@ public class HerbrunScript extends Script {
         int flowerCount = flowerByRegion.size();
         log("Will visit " + herbPatches.size() + " herb patches, " + allotmentRegions + " allotment locations, " + flowerCount + " flower patches");
         return true;
+    }
+
+    private String setupFailedMessage() {
+        if (!config.useInventorySetup()) {
+            return "Herb run stopped before visiting any patch: banking for the run did not finish (see the message above). Fix that, then start Herb runner again.";
+        }
+        InventorySetup setup = config.inventorySetup();
+        String setupName = setup == null ? "" : " \"" + setup.getName() + "\"";
+        return "Herb run stopped before visiting any patch: could not load Inventory Setup" + setupName
+                + " from the bank. Check that the bank is reachable and holds every item in the setup, then start Herb runner again.";
     }
 
     private boolean setupInventory() {
