@@ -1,5 +1,6 @@
 package net.runelite.client.plugins.microbot.GemCrabKiller;
 
+import net.runelite.api.Actor;
 import net.runelite.api.ItemID;
 import net.runelite.api.Varbits;
 import net.runelite.api.Skill;
@@ -24,6 +25,7 @@ import java.time.Instant;
 import java.util.Arrays;
 import java.util.Collection;
 import java.util.LinkedHashSet;
+import java.util.List;
 import java.util.Set;
 import java.util.concurrent.TimeUnit;
 import java.util.function.BooleanSupplier;
@@ -35,7 +37,12 @@ public class GemCrabKillerScript extends Script {
     private final int DIVINE_POTION_HP_COST = 10;
     // Bank threshold is 25% HP without food, plus a small margin
     private final double DIVINE_POTION_MIN_HP_PERCENT = 30;
-    private final WorldPoint CLOSEST_CRAB_LOCATION_TO_BANK = new WorldPoint(1274, 3168, 0);
+    static final List<WorldPoint> CRAB_LOCATIONS = List.of(
+            new WorldPoint(1274, 3168, 0),
+            new WorldPoint(1352, 3112, 0),
+            new WorldPoint(1238, 3043, 0));
+    private static final int CRAB_LOCATION_REACHED_DISTANCE = 10;
+    private int crabLocationIndex = 0;
     public GemCrabKillerState gemCrabKillerState = GemCrabKillerState.WALKING;
     public int totalCrabKills = 0;
     private Rs2InventorySetup inventorySetup = null;
@@ -47,6 +54,7 @@ public class GemCrabKillerScript extends Script {
     public boolean run(GemCrabKillerConfig config) {
         gemCrabKillerState = startState(config.overrideState(), config.startState());
         setupCheckedAtStart = false;
+        crabLocationIndex = 0;
         missingSetupItems.clear();
         mainScheduledFuture = scheduledExecutorService.scheduleWithFixedDelay(() -> {
             try {
@@ -316,7 +324,7 @@ public class GemCrabKillerScript extends Script {
             gemCrabKillerState = GemCrabKillerState.WALKING;
             return;
         }
-        if (!Rs2Player.isInCombat()) {
+        if (!isAttacking(Rs2Player.getInteracting(), npc)) {
             npc.click("Attack");
         } else {
             waitingTimeStart = null;
@@ -347,10 +355,19 @@ public class GemCrabKillerScript extends Script {
                 return;
             }
         }
-        if (npc == null) {
-            Rs2Walker.walkTo(CLOSEST_CRAB_LOCATION_TO_BANK);
-        }
+        crabLocationIndex = nextCrabLocationIndex(crabLocationIndex, Rs2Player.getWorldLocation());
+        Rs2Walker.walkTo(CRAB_LOCATIONS.get(crabLocationIndex));
+    }
 
+    static boolean isAttacking(Actor target, Rs2NpcModel crab) {
+        return crab != null && target instanceof Rs2NpcModel && ((Rs2NpcModel) target).getIndex() == crab.getIndex();
+    }
+
+    static int nextCrabLocationIndex(int currentIndex, WorldPoint playerLocation) {
+        if (playerLocation != null && playerLocation.distanceTo(CRAB_LOCATIONS.get(currentIndex)) <= CRAB_LOCATION_REACHED_DISTANCE) {
+            return (currentIndex + 1) % CRAB_LOCATIONS.size();
+        }
+        return currentIndex;
     }
 
     @Override
