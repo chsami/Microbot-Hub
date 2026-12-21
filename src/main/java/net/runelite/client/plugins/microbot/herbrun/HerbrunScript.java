@@ -194,14 +194,21 @@ public class HerbrunScript extends Script {
             return "Herb run stopped before visiting any patch: banking for the run did not finish (see the message above). Fix that, then start Herb runner again.";
         }
         InventorySetup setup = config.inventorySetup();
-        String setupName = setup == null ? "" : " \"" + setup.getName() + "\"";
-        return "Herb run stopped before visiting any patch: could not load Inventory Setup" + setupName
-                + " from the bank. Check that the bank is reachable and holds every item in the setup, then start Herb runner again.";
+        if (setup == null) {
+            return "Herb run stopped before visiting any patch: 'Use Inventory Setup' is on but no Inventory Setup is selected."
+                    + " Pick one under 'Inventory Setup Name' in the Herb runner settings, or turn off 'Use Inventory Setup'"
+                    + " to use automatic banking, then start Herb runner again.";
+        }
+        return "Herb run stopped before visiting any patch: could not load Inventory Setup \"" + setup.getName()
+                + "\" from the bank. Check that the bank is reachable and holds every item in the setup, then start Herb runner again.";
     }
 
     private boolean setupInventory() {
         if (!config.useInventorySetup()) {
             return setupAutoInventory();
+        }
+        if (config.inventorySetup() == null) {
+            return false;
         }
         var inventorySetup = new Rs2InventorySetup(config.inventorySetup(), mainScheduledFuture);
         if (!inventorySetup.doesInventoryMatch() || !inventorySetup.doesEquipmentMatch()) {

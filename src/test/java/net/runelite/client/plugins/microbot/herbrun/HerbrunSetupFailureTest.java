@@ -132,6 +132,25 @@ class HerbrunSetupFailureTest {
     }
 
     @Test
+    void inventorySetupModeWithNoSetupSelectedNamesTheSettingAndStopsThePlugin() throws Exception {
+        when(config.useInventorySetup()).thenReturn(true);
+        when(config.inventorySetup()).thenReturn(null);
+        HerbrunScript script = new HerbrunScript(plugin, config);
+
+        try (MockedConstruction<Rs2InventorySetup> loaders = mockConstruction(Rs2InventorySetup.class)) {
+            assertFalse(script.gearUp());
+            assertTrue(loaders.constructed().isEmpty());
+        }
+
+        assertFalse(initialized(script));
+        microbot.verify(() -> Microbot.stopPlugin(plugin));
+        microbot.verify(() -> Microbot.log("Herb run stopped before visiting any patch: 'Use Inventory Setup' is on but no Inventory Setup is selected."
+                + " Pick one under 'Inventory Setup Name' in the Herb runner settings, or turn off 'Use Inventory Setup'"
+                + " to use automatic banking, then start Herb runner again."));
+        rs2Walker.verify(() -> Rs2Walker.walkTo(any(WorldPoint.class), anyInt()), never());
+    }
+
+    @Test
     void completeSetupWithdrawsCompostAndFlowerSeedsAndStartsTheRun() throws Exception {
         HerbrunScript script = new HerbrunScript(plugin, config);
 
