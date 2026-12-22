@@ -15,6 +15,7 @@ import net.runelite.client.plugins.microbot.api.npc.models.Rs2NpcModel;
 import net.runelite.client.plugins.microbot.util.grounditem.Rs2GroundItem;
 import net.runelite.client.plugins.microbot.util.inventory.Rs2Inventory;
 import net.runelite.client.plugins.microbot.util.magic.Rs2Magic;
+import net.runelite.client.plugins.microbot.util.magic.Rs2Spells;
 import net.runelite.client.plugins.microbot.util.misc.Rs2Potion;
 import net.runelite.client.plugins.microbot.util.player.Rs2Player;
 import net.runelite.client.plugins.microbot.util.prayer.Rs2Prayer;
@@ -38,6 +39,7 @@ public class TzhaarVenatorBowScript extends Script {
     private final List<String> INVALID_NPCS = List.of("TzHaar-Mej");
     private final List<String> LOOT = List.of("Tzhaar-ket-em", "Tzhaar-ket-om", "Toktz-ket-xil", "Obsidian cape", "Obsidian helmet", "Obsidian platebody", "Obsidian platelegs", "Onyx bolt tips", "Toktz-xil-ul", "Toktz-xil-ak", "Toktz-xil-ek", "Toktz-mej-tal");
     private boolean isRunning;
+    private boolean telegrabUnavailable;
     private TravelStatus TRAVEL_STATUS = TravelStatus.TO_BANK;
 
     {
@@ -125,13 +127,20 @@ public class TzhaarVenatorBowScript extends Script {
         return !hasArrows || shouldEscapeBasedOnFoodAndHealth || (noPrayerPotions && currentPrayer < 10);
     }
 
-    private void Loot(TzHaarVenatorBowConfig config) {
+    void Loot(TzHaarVenatorBowConfig config) {
         var nearbyItems = Rs2GroundItem.getAll(10);
         var itemsToPickup = Arrays.stream(nearbyItems).filter(item -> LOOT.contains(item.getItem().getName())).collect(Collectors.toList());
         if (config.teleGrabLoot()) {
+            if (telegrabUnavailable) return;
             for (var item : itemsToPickup) {
-                Rs2Magic.cast(MagicAction.TELEKINETIC_GRAB);
-                Rs2GroundItem.interact(item);
+                if (!Rs2Magic.canCast(Rs2Spells.TELEKINETIC_GRAB)) {
+                    telegrabUnavailable = true;
+                    Microbot.log("Telekinetic Grab could not be cast (out of Law/Air runes, Magic level too low, or not on the standard spellbook). Loot will be left on the ground until the next bank trip. Restock runes or turn off Telegrab loot.");
+                    break;
+                }
+                if (!Rs2Magic.cast(MagicAction.TELEKINETIC_GRAB)) break;
+                if (!sleepUntil(this::isSpellSelected, 1800)) break;
+                if (!Rs2GroundItem.interact(item.getItem().getId(), "Cast", 10)) continue;
                 sleepUntil(() -> Rs2Inventory.waitForInventoryChanges(3000));
                 var gePrice = Rs2GrandExchange.getPrice(item.getItem().getId());
                 TotalLootValue += gePrice == -1 ? item.getItem().getPrice() * item.getTileItem().getQuantity() : gePrice * item.getTileItem().getQuantity();
@@ -145,6 +154,10 @@ public class TzhaarVenatorBowScript extends Script {
             }
 
         }
+    }
+
+    private boolean isSpellSelected() {
+        return Microbot.getClientThread().runOnClientThreadOptional(() -> Microbot.getClient().isWidgetSelected()).orElse(false);
     }
 
     private boolean EnsureMagerSafety() {
@@ -219,6 +232,7 @@ public class TzhaarVenatorBowScript extends Script {
     private void handleBanking(TzHaarVenatorBowConfig config) {
         Rs2Prayer.toggle(Rs2PrayerEnum.PROTECT_MELEE, false);
         if (Rs2Bank.openBank()) {
+            telegrabUnavailable = false;
             Rs2Bank.depositAll();
             if (config.teleGrabLoot()) {
                 Rs2Bank.withdrawX("Law rune", 100);

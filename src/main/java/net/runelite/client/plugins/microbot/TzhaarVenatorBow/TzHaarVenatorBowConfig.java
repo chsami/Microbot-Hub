@@ -34,7 +34,7 @@ public interface TzHaarVenatorBowConfig extends Config {
     @ConfigItem(
             keyName = "teleGrabLoot",
             name = "Telegrab loot",
-            description = "If enabled and runes are available, the bot will telegrab loot",
+            description = "Telegrab loot from the safe spot with Telekinetic Grab (needs 33 Magic and the standard spellbook; withdraws 100 Law and 300 Air runes from the bank on each trip). If you run out of runes, loot is left on the ground until the next bank trip.",
             section = lootingSection,
             position = 0
     )
