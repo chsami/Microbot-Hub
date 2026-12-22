@@ -4,6 +4,7 @@ import net.runelite.api.InventoryID;
 import net.runelite.api.Item;
 import net.runelite.api.ItemComposition;
 import net.runelite.api.ItemContainer;
+import net.runelite.api.gameval.ItemID;
 import net.runelite.client.plugins.microbot.Microbot;
 
 import java.util.Arrays;
@@ -14,6 +15,7 @@ import java.util.function.Predicate;
 public final class TravelEquipment
 {
     private TravelEquipment() { }
+    public static final int[] CLIMBING_BOOTS_IDS = {ItemID.DEATH_CLIMBINGBOOTS, ItemID.CLIMBING_BOOTS_G};
     private static final ThreadLocal<Snapshot> planning = new ThreadLocal<>();
 
     /** One client-thread read per planning pass, never one round trip per candidate item. */

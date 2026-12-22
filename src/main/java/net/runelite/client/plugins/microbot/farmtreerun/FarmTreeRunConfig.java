@@ -207,7 +207,7 @@ public interface FarmTreeRunConfig extends Config {
     @ConfigItem(
             keyName = "compostType",
             name = "Compost type",
-            description = "Select compost type. Only applied at patches without protection enabled.",
+            description = "Select compost type. Applied at patches without protection enabled and always at the Prifddinas crystal patch (it cannot be protected).",
             position = 1,
             section = gearSection
     )

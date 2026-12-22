@@ -4,7 +4,6 @@ import net.runelite.api.coords.WorldPoint;
 import net.runelite.api.gameval.InterfaceID;
 import net.runelite.api.gameval.ItemID;
 import net.runelite.api.gameval.NpcID;
-import net.runelite.api.widgets.Widget;
 import net.runelite.client.plugins.microbot.construction.ConstructionConfig;
 import net.runelite.client.plugins.microbot.construction.enums.ConstructionState;
 import net.runelite.client.plugins.microbot.Microbot;
@@ -78,13 +77,11 @@ public class ConstructionScript extends Script {
     }
 
     public boolean hasFurnitureInterfaceOpen() {
-        Widget furnitureWidget = Rs2Widget.findWidget("Furniture", null);
-        if (furnitureWidget != null) {
-            System.out.println("Furniture interface is open.");
-            return true;
-        }
-        System.out.println("Furniture interface is not open.");
-        return false;
+        return Rs2Widget.isWidgetVisible(InterfaceID.PohFurnitureCreation.CONTENTS);
+    }
+
+    static boolean isReplaced(int previousId, Rs2TileObjectModel current) {
+        return current != null && current.getId() != previousId;
     }
 
     public boolean hasRemoveDoorInterfaceOpen() {
@@ -289,11 +286,17 @@ public class ConstructionScript extends Script {
         if (space == null) return;
         if (space.click("Build")) {
             System.out.println("Interacted with build space: " + space.getId());
-            sleepUntilOnClientThread(this::hasFurnitureInterfaceOpen, 2500);
+            if (!sleepUntil(this::hasFurnitureInterfaceOpen, 2500)) {
+                System.out.println("Furniture interface did not open.");
+                return;
+            }
             System.out.println("Pressing key: " + buildKey);
             Rs2Keyboard.keyPress(buildKey); // Ensure this is the correct key for the selected build option
-            sleepUntilOnClientThread(() -> spaceId != space.getId(), 2500);
-            System.out.println("Built object: " + config.selectedMode());
+            if (sleepUntil(() -> isReplaced(spaceId, getObjectOnWorkingTile()), 2500)) {
+                System.out.println("Built object: " + config.selectedMode());
+            } else {
+                System.out.println("Build did not complete: " + config.selectedMode());
+            }
         } else {
             System.out.println("Failed to interact with build space: " + space.getId());
         }
@@ -312,8 +315,11 @@ public class ConstructionScript extends Script {
             System.out.println("Interacted with remove option: " + builtObject.getId());
             sleepUntilOnClientThread(() -> hasRemoveInterfaceOpen(config), 2500);
             Rs2Keyboard.keyPress('1');
-            sleepUntilOnClientThread(() -> spaceId != builtObject.getId(), 2500);
-            System.out.println("Removed object: " + config.selectedMode());
+            if (sleepUntil(() -> isReplaced(spaceId, getObjectOnWorkingTile()), 2500)) {
+                System.out.println("Removed object: " + config.selectedMode());
+            } else {
+                System.out.println("Remove did not complete: " + config.selectedMode());
+            }
         } else {
             System.out.println("Failed to interact with remove option: " + builtObject.getId());
         }

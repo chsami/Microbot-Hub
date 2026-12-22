@@ -58,7 +58,7 @@ import java.util.concurrent.CopyOnWriteArrayList;
         tags = {"herbiboar", "hunter", "herblore", "irked"},
         authors = {"irkedMATT"},
         version = HerbiHunterPlugin.version,
-        minClientVersion = "2.6.60",
+        minClientVersion = "2.6.74",
         iconUrl = "https://chsami.github.io/Microbot-Hub/HerbiHunterPlugin/assets/icon.png",
         cardUrl = "https://chsami.github.io/Microbot-Hub/HerbiHunterPlugin/assets/card.png",
         enabledByDefault = PluginConstants.DEFAULT_ENABLED,
@@ -66,7 +66,7 @@ import java.util.concurrent.CopyOnWriteArrayList;
 )
 
 public class HerbiHunterPlugin extends Plugin {
-    static final String version = "1.0.1";
+    static final String version = "1.0.2";
     // Kept here, not in PluginConstants, so the PR stays inside this plugin's folder.
     static final String PREFIX = "<html>[<font color=#FF8FB1>irk</font>] ";
 
@@ -353,7 +353,12 @@ public class HerbiHunterPlugin extends Plugin {
         return lastTrailChangeTick < messageTick - 1;
     }
 
+    /** Counts the server's harvest receipt; written on the client thread, read by the script. */
+    @Getter
+    private volatile int harvestReceipts;
+
     public void onChatMessage(ChatMessage chatMessage) {
+        if (HerbiboarRules.isHarvestReceipt(chatMessage.getType(), chatMessage.getMessage())) harvestReceipts++;
         if (chatMessage.getType() != ChatMessageType.GAMEMESSAGE) return;
         String msg = chatMessage.getMessage();
         if (inHerbiboarArea) hbLog.detail("CHAT", String.format("%s", net.runelite.client.util.Text.removeTags(msg)));

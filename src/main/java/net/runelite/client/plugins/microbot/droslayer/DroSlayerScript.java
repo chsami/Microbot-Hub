@@ -3626,6 +3626,9 @@ public class DroSlayerScript extends Script {
             bankRequirements.add(DroSlayerTaskRequirements.Requirement.inventory(
                     "Brimhaven travel tablet", "Brimhaven teleport", 1, "Brimhaven teleport"));
         }
+        if (DroSlayerTaskRequirements.needsClimbingBoots(taskLocationName)) {
+            bankRequirements.add(DroSlayerTaskRequirements.climbingBoots());
+        }
         return bankRequirements;
     }
 
@@ -3861,6 +3864,9 @@ public class DroSlayerScript extends Script {
         if ("dungeon light source".equals(requirement.getLabel())
                 && (Rs2Equipment.isWearing("Bruma torch", false)
                     || Rs2Equipment.isWearing("Kandarin headgear", false))) return true;
+
+        if (DroSlayerTaskRequirements.GOD_WARS_CLIMBING_BOOTS.equals(requirement.getLabel())
+                && Rs2Equipment.isWearing(DroSlayerTaskRequirements.CLIMBING_BOOTS_IDS)) return true;
 
         // Kourend & Kebos Elite permanently removes Karuulm's protective-boot requirement.
         if (requirement.getLabel() != null
@@ -4508,7 +4514,13 @@ public class DroSlayerScript extends Script {
             DroSlayerPlugin.setState(DroSlayerState.AT_LOCATION);
             return;
         }
-        handleRouteFailureBudget("task travel");
+        if (DroSlayerTaskRequirements.needsClimbingBoots(taskLocationName)
+                && Rs2Equipment.isWearing(DroSlayerTaskRequirements.CLIMBING_BOOTS_IDS)) {
+            Microbot.status = "Wearing Climbing boots for Death Plateau";
+        }
+        handleRouteFailureBudget("task travel",() -> DroSlayerTaskRequirements.travelStopMessage(taskLocationName,
+                Rs2Equipment.isWearing(DroSlayerTaskRequirements.CLIMBING_BOOTS_IDS)
+                        || Rs2Inventory.hasItem(DroSlayerTaskRequirements.CLIMBING_BOOTS_IDS)));
     }
 
     /**
@@ -4720,6 +4732,7 @@ public class DroSlayerScript extends Script {
         if (handleEmergencyLowHpEscape("at task location")) {
             return;
         }
+        if (restoreSetupBootsAfterClimb()) return;
 
         if (cannonPlacementRejected && cannonBuildStage() == 0) {
             cannonPlacementRejected = false;
@@ -6391,6 +6404,27 @@ public class DroSlayerScript extends Script {
         return true;
     }
 
+    private boolean restoreSetupBootsAfterClimb() {
+        traceDroAction("restoreSetupBootsAfterClimb");
+        if (!DroSlayerTaskRequirements.needsClimbingBoots(taskLocationName)
+                || !Rs2Equipment.isWearing(DroSlayerTaskRequirements.CLIMBING_BOOTS_IDS)) return false;
+        var activeSetup = getActiveInventorySetup();
+        int slot = net.runelite.api.EquipmentInventorySlot.BOOTS.getSlotIdx();
+        if (activeSetup == null || activeSetup.getEquipment() == null
+                || activeSetup.getEquipment().size() <= slot) return false;
+        var desired = activeSetup.getEquipment().get(slot);
+        if (desired == null) return false;
+        Rs2ItemModel replacement = Rs2Inventory.get(item -> item.getId() == desired.getId()
+                || (desired.isFuzzy() && item.getName() != null && desired.getName() != null
+                    && item.getName().equalsIgnoreCase(desired.getName())));
+        if (!DroSlayerTaskRequirements.shouldRestoreSetupBoots(taskLocationName, true,
+                desired.getId(), replacement != null)) return false;
+        Microbot.status = "Re-equipping your boots";
+        DroSlayerRuntime.performAction(BaseProfileDro.ActionPhase.SETUP, false,
+                () -> Rs2Inventory.equip(replacement.getId()));
+        return true;
+    }
+
     /** Interaction alone does not imply combat: harmless NPCs can follow/look at the player. */
     private boolean canAttackNpc(Rs2NpcModel npc) {
         return canAttackNpc(npc, true);
@@ -6844,12 +6878,16 @@ public class DroSlayerScript extends Script {
     // BaseProfileDro owns smart breaks/login recovery; legacy BreakHandler locking was intentionally removed.
 
     private void handleRouteFailureBudget(String context) {
+        handleRouteFailureBudget(context, () -> "[Dro] Slayer 2 could not recover " + context + ". Logging out safely.");
+    }
+
+    private void handleRouteFailureBudget(String context, java.util.function.Supplier<String> stopMessage) {
         traceDroAction("handleRouteFailureBudget");
         int failures = DroSlayerRuntime.routeFailures();
         if (failures < config.maxRecoveryAttempts()) return;
 
         log.error("Route recovery budget exhausted during {} ({} failures)", context, failures);
-        terminalStopMessage = "[Dro] Slayer 2 could not recover " + context + ". Logging out safely.";
+        terminalStopMessage = stopMessage.get();
         DroSlayerRuntime.cancelWalk();
         DroSlayerRuntime.clearRouteFailures();
         stopAndLogout();

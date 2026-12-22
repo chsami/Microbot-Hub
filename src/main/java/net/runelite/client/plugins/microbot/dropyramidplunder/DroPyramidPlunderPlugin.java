@@ -25,7 +25,7 @@ import net.runelite.client.ui.overlay.OverlayManager;
         isExternal = PluginConstants.IS_EXTERNAL
 )
 public class DroPyramidPlunderPlugin extends Plugin {
-    public static final String version = "1.0.0";
+    public static final String version = "1.0.1";
 
     @Inject private PyramidPlunderConfig config;
     @Inject private PyramidPlunderScript pyramidPlunderScript;

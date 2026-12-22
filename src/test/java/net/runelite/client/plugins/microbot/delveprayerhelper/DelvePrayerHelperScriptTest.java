@@ -50,7 +50,7 @@ class DelvePrayerHelperScriptTest {
     }
 
     @Test
-    void switchesToSecondPrayerOnTheTickBeforeTheFirstImpact() {
+    void keepsFirstPrayerUntilItsImpactTickThenSwitchesToTheSecond() {
         DelvePrayerHelperConfig config = mock(DelvePrayerHelperConfig.class);
         Rs2NpcCache cache = cacheWith(aliveBoss());
 
@@ -69,8 +69,46 @@ class DelvePrayerHelperScriptTest {
 
             script.onGameTick(101, 1030);
             script.handleProjectiles();
+            prayer.verify(() -> Rs2Prayer.toggle(eq(Rs2PrayerEnum.PROTECT_MAGIC), anyBoolean()), never());
+            assertEquals("Protect from Missiles", script.getState().getDisplayName());
+
+            script.onGameTick(102, 1060);
+            script.handleProjectiles();
             prayer.verify(() -> Rs2Prayer.toggle(Rs2PrayerEnum.PROTECT_MAGIC, true));
             assertEquals("Protect from Magic", script.getState().getDisplayName());
+        }
+    }
+
+    @Test
+    void praysAgainstEachProjectileOfAThreeHitVolleyUntilItLands() {
+        DelvePrayerHelperConfig config = mock(DelvePrayerHelperConfig.class);
+        Rs2NpcCache cache = cacheWith(aliveBoss());
+
+        try (MockedStatic<Microbot> microbot = mockStatic(Microbot.class);
+             MockedStatic<Rs2Prayer> prayer = mockStatic(Rs2Prayer.class)) {
+            microbot.when(Microbot::getRs2NpcCache).thenReturn(cache);
+
+            DelvePrayerHelperScript script = new DelvePrayerHelperScript(null, config);
+            script.onGameTick(100, 1000);
+            script.track(projectile(DelvePrayerHelperProjectile.RANGE, 1045));
+            script.track(projectile(DelvePrayerHelperProjectile.MAGE, 1075));
+            script.track(projectile(DelvePrayerHelperProjectile.MELEE, 1105));
+
+            script.handleProjectiles();
+            prayer.verify(() -> Rs2Prayer.toggle(Rs2PrayerEnum.PROTECT_RANGE, true));
+            prayer.verify(() -> Rs2Prayer.toggle(eq(Rs2PrayerEnum.PROTECT_MAGIC), anyBoolean()), never());
+            assertEquals("Protect from Missiles", script.getState().getDisplayName());
+
+            script.onGameTick(101, 1030);
+            script.handleProjectiles();
+            prayer.verify(() -> Rs2Prayer.toggle(Rs2PrayerEnum.PROTECT_MAGIC, true));
+            prayer.verify(() -> Rs2Prayer.toggle(eq(Rs2PrayerEnum.PROTECT_MELEE), anyBoolean()), never());
+            assertEquals("Protect from Magic", script.getState().getDisplayName());
+
+            script.onGameTick(102, 1060);
+            script.handleProjectiles();
+            prayer.verify(() -> Rs2Prayer.toggle(Rs2PrayerEnum.PROTECT_MELEE, true));
+            assertEquals("Protect from Melee", script.getState().getDisplayName());
         }
     }
 
@@ -98,7 +136,7 @@ class DelvePrayerHelperScriptTest {
     }
 
     @Test
-    void ignoresProjectileFirstSeenOneTickBeforeImpact() {
+    void praysAgainstProjectileFirstSeenOneTickBeforeImpact() {
         DelvePrayerHelperConfig config = mock(DelvePrayerHelperConfig.class);
         Rs2NpcCache cache = cacheWith(aliveBoss());
 
@@ -109,6 +147,25 @@ class DelvePrayerHelperScriptTest {
             DelvePrayerHelperScript script = new DelvePrayerHelperScript(null, config);
             script.onGameTick(100, 1000);
             script.track(projectile(DelvePrayerHelperProjectile.MAGE, 1045));
+
+            script.handleProjectiles();
+            prayer.verify(() -> Rs2Prayer.toggle(Rs2PrayerEnum.PROTECT_MAGIC, true));
+            assertEquals("Protect from Magic", script.getState().getDisplayName());
+        }
+    }
+
+    @Test
+    void ignoresProjectileLandingOnTheCurrentTick() {
+        DelvePrayerHelperConfig config = mock(DelvePrayerHelperConfig.class);
+        Rs2NpcCache cache = cacheWith(aliveBoss());
+
+        try (MockedStatic<Microbot> microbot = mockStatic(Microbot.class);
+             MockedStatic<Rs2Prayer> prayer = mockStatic(Rs2Prayer.class)) {
+            microbot.when(Microbot::getRs2NpcCache).thenReturn(cache);
+
+            DelvePrayerHelperScript script = new DelvePrayerHelperScript(null, config);
+            script.onGameTick(100, 1000);
+            script.track(projectile(DelvePrayerHelperProjectile.MAGE, 1015));
 
             script.handleProjectiles();
             prayer.verify(() -> Rs2Prayer.toggle(eq(Rs2PrayerEnum.PROTECT_MAGIC), anyBoolean()), never());

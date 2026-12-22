@@ -17,6 +17,7 @@ import net.runelite.client.plugins.microbot.Script;
 import net.runelite.client.plugins.microbot.api.npc.models.Rs2NpcModel;
 import net.runelite.client.plugins.microbot.api.tileobject.models.Rs2TileObjectModel;
 import net.runelite.client.plugins.microbot.globval.enums.InterfaceTab;
+import net.runelite.client.plugins.microbot.inventorysetups.InventorySetupsItem;
 import net.runelite.client.plugins.microbot.util.Rs2InventorySetup;
 import net.runelite.client.plugins.microbot.util.antiban.Rs2AntibanSettings;
 import net.runelite.client.plugins.microbot.util.bank.Rs2Bank;
@@ -79,6 +80,7 @@ public class VorkathScript extends Script {
     final String ZOMBIFIED_SPAWN = "Zombified Spawn";
     static final String NO_RELLEKKA_TELEPORT_MESSAGE = "Vorkath stopped: you died and there is no Rellekka teleport or Teleport to house tab in your inventory or bank, so the script cannot get back to Torfinn for your items. Get your items back from Torfinn in Rellekka yourself, put Rellekka teleport tabs in your bank (or Teleport to house tabs if your house is in Rellekka and 'POH in Rellekka' is on), then start the script again at a bank.";
     static final int MIN_WOOX_RUN = 4;
+    static final int ACID_EAT_DELAY_TICKS = 3;
     private static final int[] WOOX_ROW_OFFSETS = {0, 2, 3, 4};
     private final int whiteProjectileId = 395;
     private final int redProjectileId = 1481;
@@ -88,6 +90,7 @@ public class VorkathScript extends Script {
     private WorldPoint acidWalkTarget;
     private WorldPoint lastAcidPlayerLoc;
     private int lastAcidTick = -1;
+    private int lastAcidEatTick = -1;
     private Projectile dodgedBomb;
     private boolean teleportAwayMissingLogged = false;
     public int vorkathSessionKills = 0;
@@ -171,7 +174,8 @@ public class VorkathScript extends Script {
                 }
 
                 if (init) {
-                    rs2InventorySetup = new Rs2InventorySetup("vorkath", mainScheduledFuture);
+                    rs2InventorySetup = new Rs2InventorySetup("vorkath", mainScheduledFuture)
+                            .withMissingSupplyHandler(this::stopForMissingSupply);
                     if (!rs2InventorySetup.hasSpellBook()) {
                         Microbot.showMessage("Your spellbook is not matching the inventory setup.");
                         sleep(10000);
@@ -631,6 +635,47 @@ public class VorkathScript extends Script {
                 + teleportToCarry(mode) + " to your 'vorkath' inventory setup or pick another Teleport, then start the script again at a bank.";
     }
 
+    private void stopForMissingSupply(String itemName) {
+        String message = missingItemMessage(itemName, rs2InventorySetup.getInventoryItems(), rs2InventorySetup.getEquipmentItems(),
+                Rs2Bank.count(itemName, true), Rs2Inventory.itemQuantity(itemName));
+        log(message, Level.WARN);
+        Microbot.showMessage(message);
+        Microbot.stopPlugin(VorkathPlugin.class);
+    }
+
+    static String missingItemMessage(String itemName, List<InventorySetupsItem> inventoryItems, List<InventorySetupsItem> equipmentItems,
+                                     int bankCount, int carriedCount) {
+        int inventoryQuantity = setupQuantity(inventoryItems, itemName);
+        int wornQuantity = setupQuantity(equipmentItems, itemName);
+        if (inventoryQuantity == 0 && wornQuantity > 0) {
+            return missingGearMessage(itemName);
+        }
+        return missingSupplyMessage(itemName, bankCount, carriedCount, inventoryQuantity + wornQuantity);
+    }
+
+    static int setupQuantity(List<InventorySetupsItem> setupItems, String itemName) {
+        return setupItems.stream()
+                .filter(item -> item.getName() != null && item.getName().equalsIgnoreCase(itemName))
+                .mapToInt(InventorySetupsItem::getQuantity)
+                .sum();
+    }
+
+    static String missingSupplyMessage(String itemName, int bankCount, int carriedCount, int setupCount) {
+        String counts = carriedCount > 0
+                ? " (bank " + bankCount + ", carried " + carriedCount + ", "
+                : " in the bank (you have " + bankCount + ", ";
+        int shortfall = setupCount - bankCount - Math.max(carriedCount, 0);
+        String getMore = shortfall > 0 ? "Get " + shortfall + " more " : "Get more ";
+        return "Vorkath stopped: not enough " + itemName + counts
+                + "your 'vorkath' inventory setup needs " + setupCount + "). " + getMore + itemName
+                + " or lower the amount in the setup, then start the script again at a bank.";
+    }
+
+    static String missingGearMessage(String itemName) {
+        return "Vorkath stopped: your 'vorkath' inventory setup wears " + itemName
+                + ", but it is not in your bank or inventory. If you own it, check that it is charged or repaired and in your bank, or change the setup. Then start the script again at a bank.";
+    }
+
     static String noTeleportMidFightMessage(Teleport mode) {
         return "Vorkath: it is time to leave but you do not have " + missingTeleport(mode)
                 + ", so the script will keep fighting and dodging. Do not stop the script now. After this trip, add "
@@ -881,8 +926,9 @@ public class VorkathScript extends Script {
         return run[1] - run[0] + 1;
     }
 
-    boolean canAttackDuringAcid(WorldPoint vorkathLoc, WorldPoint playerLoc) {
-        return playerLoc.getY() == vorkathLoc.getY() - 8
+    boolean canAttackDuringAcid(WorldPoint vorkathLoc, WorldPoint playerLoc, boolean rapidFireInFlight) {
+        return !rapidFireInFlight
+                && playerLoc.getY() == vorkathLoc.getY() - 8
                 && isWooxTile(vorkathLoc, playerLoc)
                 && isTileSafe(playerLoc)
                 && safeRunLength(vorkathLoc, playerLoc) >= MIN_WOOX_RUN;
@@ -937,6 +983,11 @@ public class VorkathScript extends Script {
         acidWalkTarget = null;
         lastAcidPlayerLoc = null;
         lastAcidTick = -1;
+        lastAcidEatTick = -1;
+    }
+
+    static boolean acidEatReady(int tick, int lastEatTick) {
+        return lastEatTick < 0 || tick - lastEatTick >= ACID_EAT_DELAY_TICKS;
     }
 
     private void handleAcidWalk() {
@@ -980,14 +1031,16 @@ public class VorkathScript extends Script {
         }
         lastAcidTick = tick;
 
-        Rs2Player.eatAt(60);
+        if (acidEatReady(tick, lastAcidEatTick) && Rs2Player.eatAt(60)) {
+            lastAcidEatTick = tick;
+        }
 
         boolean moved = !playerLocation.equals(lastAcidPlayerLoc);
         lastAcidPlayerLoc = playerLocation;
 
         if (playerLocation.equals(acidWalkTarget) && isTileSafe(acidWalkTarget)) {
             acidWalkTarget = null;
-            if (canAttackDuringAcid(vorkathLoc, playerLocation)) {
+            if (canAttackDuringAcid(vorkathLoc, playerLocation, hasRedAcidProj)) {
                 vorkath.click("Attack");
                 return;
             }
@@ -999,7 +1052,7 @@ public class VorkathScript extends Script {
         }
         if (target.equals(playerLocation)) {
             acidWalkTarget = null;
-            if (canAttackDuringAcid(vorkathLoc, playerLocation)) {
+            if (canAttackDuringAcid(vorkathLoc, playerLocation, hasRedAcidProj)) {
                 vorkath.click("Attack");
             }
             return;

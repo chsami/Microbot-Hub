@@ -696,8 +696,6 @@ public class GotrScript extends Script {
                 repairPouches();
                 interactObject(ObjectID.GUARDIAN_PARTS_43716);
                 sleepGaussian(1200, 150);
-                // we can assume that if the player is mining within the startTimer range, he will get enough guardian remains for the game
-                shouldMineGuardianRemains = false;
             }
         }
     }

@@ -46,6 +46,14 @@ class GotrSupplyDecisionTest
     }
 
     @Test
+    void guardianPartsMiningContinuesAfterTheFirstFragments()
+    {
+        assertFalse(GotrScript.hasFragmentsToFillInventory(1, 20, 40));
+        assertFalse(GotrScript.hasFragmentsToFillInventory(3, 20, 40));
+        assertTrue(GotrScript.hasFragmentsToFillInventory(60, 20, 40));
+    }
+
+    @Test
     void largeMineIsLeftOnceFragmentsReachTheCap()
     {
         assertTrue(GotrScript.shouldMineLargeRemains(129, 130, true, 30));

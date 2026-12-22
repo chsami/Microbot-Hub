@@ -3,7 +3,7 @@
 Hunts herbiboars on Fossil Island: follows the trail, attacks the tunnel, harvests the herbs and banks at the Museum Camp.
 
 ## Credits
-Built on the Herbiboar plugin by Igor, with work from chsami and Kavraka91. I added the play styles, the humanised mouse and keyboard input and the panel.
+Built on the Herbiboar plugin by Igor, with work from chsami and Kavraka91. I added the play styles, the humanised mouse and keyboard input and the panel. Club2D's version gave me the ideas for the harvest message, the Grand Exchange restock checks and the Potion Storage.
 
 ## What you need
 - 80 Hunter (boosts work)
@@ -26,6 +26,9 @@ Start in the Mushroom Forest on Fossil Island. If you start somewhere else, it s
 - When it stands still for a minute it picks the trail back up from the game's state. After three minutes in a row it walks to the camp bank, logs out and stops. At the bank, where standing still is normal, it logs out after three failed tries instead: a visit that does not finish, a herb sack or secateurs slot that will not lock, or auto retaliate that will not turn off.
 - **Log out at 99 Hunter** stops it when the level is reached during a session.
 - After a disconnect or the six-hour logout it waits a few seconds, logs back in and carries on.
+- Counts a catch when the game says "You harvest herbs from the herbiboar". If nothing came of a Harvest click, it clicks again only after standing idle for a moment, at most twice, and gives up on that boar after 20 seconds.
+- Takes run energy potions from the Potion Storage in the bank when the normal bank runs short, and switches withdrawals from notes to items when the bank opens.
+- Stops with a log line if the bank will not open five times in a row, and checks the deposit emptied the bag before it withdraws.
 - Keeps session history on the panel, including your best session.
 
 ## Play styles
@@ -42,7 +45,7 @@ Herbi Hunter keeps its own settings, separate from the older Herbiboar plugin, s
 **Log detail** under Setup sets how much goes to `client.log`: Quiet (problems, plus one line when a run starts and stops), Normal (problems and events such as banking and breaks) or Detailed (every step, for a bug report). Every line starts with `[HB-`.
 
 ## Restock
-With **Buy potions when out** on, it takes coins to the Grand Exchange when the bank has none of your run energy potion left (counted with the bank open, so potions it already bought are never bought again), buys the amount you set (up to 2,000, the Grand Exchange buy limit) at 10% over its price, banks them there and comes back to hunt. Teleports are allowed on this trip only. It never touches your other offers: with every slot in use it logs out and asks you to free one. It only leaves the Grand Exchange once the offer it placed has been collected to the bank. If there aren't enough coins, there's no price, the offer is still unfilled after 3 minutes (it is cancelled) or it cannot be collected, it logs out with the reason. This covers potions only, not strange fruit. With it off, running out logs out.
+With **Buy potions when out** on, it takes coins to the Grand Exchange when the bank and Potion Storage have none of your run energy potion left (counted with the bank open, so potions it already bought are never bought again), buys the amount you set (up to 2,000, the Grand Exchange buy limit) at 10% over its price, banks them there and comes back to hunt. Teleports are allowed on this trip only. Before it buys it checks your offers and Potion Storage, never buys over an existing offer for the potion or an open offer screen, and does not buy again until the last purchase has turned up. It never touches your other offers: with every slot in use it logs out and asks you to free one. It only leaves the Grand Exchange once the offer it placed has been collected to the bank. If there aren't enough coins, there's no price, the offer is still unfilled after 3 minutes (it is cancelled) or it cannot be collected, it logs out with the reason. This covers potions only, not strange fruit. With it off, running out logs out.
 
 ## Overlay
 - Info panel: Full, Compact (what it is doing, catches and rate on one line) or Off. Right-click it to switch.
