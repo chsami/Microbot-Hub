@@ -10,6 +10,7 @@ import net.runelite.client.plugins.microbot.util.grandexchange.Rs2GrandExchange;
 import net.runelite.client.plugins.microbot.util.grounditem.Rs2GroundItem;
 import net.runelite.client.plugins.microbot.util.inventory.Rs2Inventory;
 import net.runelite.client.plugins.microbot.util.magic.Rs2Magic;
+import net.runelite.client.plugins.microbot.util.magic.Rs2Spells;
 import net.runelite.client.plugins.microbot.util.models.RS2Item;
 import net.runelite.client.plugins.skillcalculator.skills.MagicAction;
 import org.junit.jupiter.api.AfterEach;
@@ -91,6 +92,11 @@ class TzhaarVenatorBowScriptTest {
     }
 
     private void given(boolean castSent, boolean spellSelected, boolean grabSent) {
+        given(true, castSent, spellSelected, grabSent);
+    }
+
+    private void given(boolean castable, boolean castSent, boolean spellSelected, boolean grabSent) {
+        magic.when(() -> Rs2Magic.canCast(Rs2Spells.TELEKINETIC_GRAB)).thenReturn(castable);
         magic.when(() -> Rs2Magic.cast(MagicAction.TELEKINETIC_GRAB)).thenReturn(castSent);
         when(client.isWidgetSelected()).thenReturn(spellSelected);
         ground.when(() -> Rs2GroundItem.interact(anyInt(), anyString(), anyInt())).thenReturn(grabSent);
@@ -132,17 +138,32 @@ class TzhaarVenatorBowScriptTest {
 
     @Test
     @Timeout(10)
-    void failedCastIsReportedOnceAndNotRetriedUntilTheNextBankTrip() {
-        given(false, true, true);
+    void uncastableSpellIsReportedOnceAndNotRetriedUntilTheNextBankTrip() {
+        given(false, true, true, true);
         TzhaarVenatorBowScript script = new TzhaarVenatorBowScript();
 
         script.Loot(config);
         script.Loot(config);
         script.Loot(config);
 
-        magic.verify(() -> Rs2Magic.cast(MagicAction.TELEKINETIC_GRAB), times(1));
+        magic.verify(() -> Rs2Magic.canCast(Rs2Spells.TELEKINETIC_GRAB), times(1));
+        magic.verify(() -> Rs2Magic.cast(any(MagicAction.class)), never());
         microbot.verify(() -> Microbot.log(anyString()), times(1));
         ground.verify(() -> Rs2GroundItem.interact(anyInt(), anyString(), anyInt()), never());
         ground.verify(() -> Rs2GroundItem.interact(any(RS2Item.class)), never());
+    }
+
+    @Test
+    @Timeout(10)
+    void failedCastWithRunesIsRetriedOnTheNextPass() {
+        given(true, false, true, true);
+        TzhaarVenatorBowScript script = new TzhaarVenatorBowScript();
+
+        script.Loot(config);
+        script.Loot(config);
+
+        magic.verify(() -> Rs2Magic.cast(MagicAction.TELEKINETIC_GRAB), times(2));
+        microbot.verify(() -> Microbot.log(anyString()), never());
+        ground.verify(() -> Rs2GroundItem.interact(anyInt(), anyString(), anyInt()), never());
     }
 }

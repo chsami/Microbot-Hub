@@ -15,6 +15,7 @@ import net.runelite.client.plugins.microbot.api.npc.models.Rs2NpcModel;
 import net.runelite.client.plugins.microbot.util.grounditem.Rs2GroundItem;
 import net.runelite.client.plugins.microbot.util.inventory.Rs2Inventory;
 import net.runelite.client.plugins.microbot.util.magic.Rs2Magic;
+import net.runelite.client.plugins.microbot.util.magic.Rs2Spells;
 import net.runelite.client.plugins.microbot.util.misc.Rs2Potion;
 import net.runelite.client.plugins.microbot.util.player.Rs2Player;
 import net.runelite.client.plugins.microbot.util.prayer.Rs2Prayer;
@@ -132,11 +133,12 @@ public class TzhaarVenatorBowScript extends Script {
         if (config.teleGrabLoot()) {
             if (telegrabUnavailable) return;
             for (var item : itemsToPickup) {
-                if (!Rs2Magic.cast(MagicAction.TELEKINETIC_GRAB)) {
+                if (!Rs2Magic.canCast(Rs2Spells.TELEKINETIC_GRAB)) {
                     telegrabUnavailable = true;
                     Microbot.log("Telekinetic Grab could not be cast (out of Law/Air runes, Magic level too low, or not on the standard spellbook). Loot will be left on the ground until the next bank trip. Restock runes or turn off Telegrab loot.");
                     break;
                 }
+                if (!Rs2Magic.cast(MagicAction.TELEKINETIC_GRAB)) break;
                 if (!sleepUntil(this::isSpellSelected, 1800)) break;
                 if (!Rs2GroundItem.interact(item.getItem().getId(), "Cast", 10)) continue;
                 sleepUntil(() -> Rs2Inventory.waitForInventoryChanges(3000));
