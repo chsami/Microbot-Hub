@@ -125,13 +125,13 @@ public class TzhaarVenatorBowScript extends Script {
         return !hasArrows || shouldEscapeBasedOnFoodAndHealth || (noPrayerPotions && currentPrayer < 10);
     }
 
-    private void Loot(TzHaarVenatorBowConfig config) {
+    void Loot(TzHaarVenatorBowConfig config) {
         var nearbyItems = Rs2GroundItem.getAll(10);
         var itemsToPickup = Arrays.stream(nearbyItems).filter(item -> LOOT.contains(item.getItem().getName())).collect(Collectors.toList());
         if (config.teleGrabLoot()) {
             for (var item : itemsToPickup) {
-                Rs2Magic.cast(MagicAction.TELEKINETIC_GRAB);
-                Rs2GroundItem.interact(item);
+                if (!Rs2Magic.cast(MagicAction.TELEKINETIC_GRAB) || !sleepUntil(this::isSpellSelected, 1800)) break;
+                Rs2GroundItem.interact(item.getItem().getId(), "Cast", 10);
                 sleepUntil(() -> Rs2Inventory.waitForInventoryChanges(3000));
                 var gePrice = Rs2GrandExchange.getPrice(item.getItem().getId());
                 TotalLootValue += gePrice == -1 ? item.getItem().getPrice() * item.getTileItem().getQuantity() : gePrice * item.getTileItem().getQuantity();
@@ -145,6 +145,10 @@ public class TzhaarVenatorBowScript extends Script {
             }
 
         }
+    }
+
+    private boolean isSpellSelected() {
+        return Microbot.getClientThread().runOnClientThreadOptional(() -> Microbot.getClient().isWidgetSelected()).orElse(false);
     }
 
     private boolean EnsureMagerSafety() {
