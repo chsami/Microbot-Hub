@@ -359,11 +359,19 @@ public class SalvagingScript {
             }
         }
 
-        if (cargoHoldProcessing || shouldProcessCargoHold()) {
-            if (!cargoHoldProcessing && shouldProcessCargoHold()) {
-                cargoHoldProcessing = true;
-                log.info("Cargo hold processing phase started (full or near capacity)");
-            }
+        if (cargoHoldProcessing && findSalvagingStation() == null) {
+            cargoHoldProcessing = false;
+            cargoHoldWithdrawFailures = 0;
+            cargoHoldWithdrawNoGainStreak = 0;
+            log.info("No salvaging station on this boat; keeping salvage in the cargo hold");
+        }
+
+        if (!cargoHoldProcessing && shouldProcessCargoHold()) {
+            cargoHoldProcessing = true;
+            log.info("Cargo hold processing phase started (full or near capacity)");
+        }
+
+        if (cargoHoldProcessing) {
             if (cargoHoldSalvageStackCount == 0) {
                 cargoHoldProcessing = false;
                 cargoHoldWithdrawFailures = 0;
@@ -629,7 +637,10 @@ public class SalvagingScript {
             return false;
         }
         int freeSlots = cargoHoldCapacity - cargoHoldCount;
-        return freeSlots == 0 || freeSlots < Rs2Inventory.emptySlotCount();
+        if (freeSlots != 0 && freeSlots >= Rs2Inventory.emptySlotCount()) {
+            return false;
+        }
+        return findSalvagingStation() != null;
     }
 
     /**
@@ -672,7 +683,7 @@ public class SalvagingScript {
         if (!canDepositSalvageToCargoHold()) {
             if (cargoHoldCapacity > 0) {
                 int free = cargoHoldCapacity - cargoHoldCount;
-                if (free <= 0) {
+                if (free <= 0 && findSalvagingStation() != null) {
                     cargoHoldProcessing = true;
                     log.info(
                             "Cargo hold has no free slots after UI read ({} / {}); switching to processing phase",

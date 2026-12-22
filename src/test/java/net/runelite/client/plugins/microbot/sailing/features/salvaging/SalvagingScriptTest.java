@@ -11,6 +11,7 @@ import net.runelite.client.plugins.microbot.util.inventory.Rs2Inventory;
 import org.junit.jupiter.api.Test;
 import org.mockito.MockedStatic;
 
+import java.lang.reflect.Field;
 import java.lang.reflect.Method;
 import java.util.List;
 import java.util.function.Supplier;
@@ -199,6 +200,81 @@ class SalvagingScriptTest {
 
             assertTrue(inventoryHasCleanupWork(script, config));
         }
+    }
+
+    @Test
+    void shouldProcessCargoHoldIsFalseWithoutSalvagingStation() throws Exception {
+        var script = scriptWithCargoHold(30, 26);
+        var thread = clientThreadFinding(null);
+
+        try (MockedStatic<Microbot> microbot = mockStatic(Microbot.class);
+             MockedStatic<Rs2Inventory> inventory = mockStatic(Rs2Inventory.class)) {
+            microbot.when(Microbot::getClientThread).thenReturn(thread);
+            inventory.when(Rs2Inventory::emptySlotCount).thenReturn(26);
+
+            assertFalse(shouldProcessCargoHold(script));
+        }
+    }
+
+    @Test
+    void shouldProcessCargoHoldIsFalseWhenFullHoldAndNoSalvagingStation() throws Exception {
+        var script = scriptWithCargoHold(30, 30);
+        var thread = clientThreadFinding(null);
+
+        try (MockedStatic<Microbot> microbot = mockStatic(Microbot.class);
+             MockedStatic<Rs2Inventory> inventory = mockStatic(Rs2Inventory.class)) {
+            microbot.when(Microbot::getClientThread).thenReturn(thread);
+            inventory.when(Rs2Inventory::emptySlotCount).thenReturn(0);
+
+            assertFalse(shouldProcessCargoHold(script));
+        }
+    }
+
+    @Test
+    void shouldProcessCargoHoldIsTrueWithSalvagingStationWhenHoldNearlyFull() throws Exception {
+        var script = scriptWithCargoHold(30, 26);
+        var thread = clientThreadFinding(mock(Rs2TileObjectModel.class));
+
+        try (MockedStatic<Microbot> microbot = mockStatic(Microbot.class);
+             MockedStatic<Rs2Inventory> inventory = mockStatic(Rs2Inventory.class)) {
+            microbot.when(Microbot::getClientThread).thenReturn(thread);
+            inventory.when(Rs2Inventory::emptySlotCount).thenReturn(26);
+
+            assertTrue(shouldProcessCargoHold(script));
+        }
+    }
+
+    @Test
+    @SuppressWarnings("unchecked")
+    void shouldProcessCargoHoldSkipsStationLookupWhenHoldHasRoom() throws Exception {
+        var script = scriptWithCargoHold(30, 2);
+        var thread = clientThreadFinding(mock(Rs2TileObjectModel.class));
+
+        try (MockedStatic<Microbot> microbot = mockStatic(Microbot.class);
+             MockedStatic<Rs2Inventory> inventory = mockStatic(Rs2Inventory.class)) {
+            microbot.when(Microbot::getClientThread).thenReturn(thread);
+            inventory.when(Rs2Inventory::emptySlotCount).thenReturn(26);
+
+            assertFalse(shouldProcessCargoHold(script));
+            verify(thread, never()).invoke(any(Supplier.class));
+        }
+    }
+
+    private static SalvagingScript scriptWithCargoHold(int capacity, int occupied) throws Exception {
+        var script = new SalvagingScript(null, null, null);
+        Field capacityField = SalvagingScript.class.getDeclaredField("cargoHoldCapacity");
+        capacityField.setAccessible(true);
+        capacityField.setInt(script, capacity);
+        Field countField = SalvagingScript.class.getDeclaredField("cargoHoldCount");
+        countField.setAccessible(true);
+        countField.setInt(script, occupied);
+        return script;
+    }
+
+    private static boolean shouldProcessCargoHold(SalvagingScript script) throws Exception {
+        Method method = SalvagingScript.class.getDeclaredMethod("shouldProcessCargoHold");
+        method.setAccessible(true);
+        return (boolean) method.invoke(script);
     }
 
     private static boolean inventoryHasCleanupWork(SalvagingScript script, SailingConfig config) throws Exception {

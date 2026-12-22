@@ -32,7 +32,7 @@ import java.awt.*;
 @Slf4j
 public class DelvePrayerHelperPlugin extends Plugin {
 
-	static final String version = "1.0.2";
+	static final String version = "1.0.3";
 
     @Inject
     private Client client;

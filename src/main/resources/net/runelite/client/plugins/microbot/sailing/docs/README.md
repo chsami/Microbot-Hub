@@ -13,7 +13,7 @@ An automated sailing plugin that supports salvaging shipwrecks and Barracuda Tri
 - **Automatic Shipwreck Detection**: Finds and salvages nearby shipwrecks within a 15-tile radius
 - **Smart Inventory Management**: Checks inventory status before attempting to salvage — clears a full inventory before looking for new wrecks
 - **Salvaging Station Support**: Deposits salvage at your boat's salvaging station (if installed), unless **Use Cargo Hold** is enabled
-- **Cargo Hold (optional)**: Opens the hold and uses **Deposit inventory** in the cargo UI; tracks occupied slots and salvage stacks from the hold grid. When the hold is full or nearly full, withdraws and runs the same alch/drop/casket pipeline until salvage stacks in the hold are cleared. Avoids unnecessary hold open/close while idle away from wrecks without salvage
+- **Cargo Hold (optional)**: Opens the hold and uses **Deposit inventory** in the cargo UI; tracks occupied slots and salvage stacks from the hold grid. When the hold is full or nearly full, withdraws and processes salvage when your boat has a salvaging station, running the same alch/drop/casket pipeline until salvage stacks in the hold are cleared. Avoids unnecessary hold open/close while idle away from wrecks without salvage
 - **Hook Deployment**: Automatically deploys your boat's salvaging hook on nearby shipwrecks
 
 ### Inventory Management
@@ -65,6 +65,7 @@ An automated sailing plugin that supports salvaging shipwrecks and Barracuda Tri
 **Use Cargo Hold** (default: disabled)
 - When enabled, you must be on your boat with a cargo hold in range. The script opens the hold to learn capacity, reads **occupied slots** and **salvage stacks** from the hold item grid, and when your inventory is full of salvage it uses **Deposit inventory** in the cargo UI (instead of the salvaging station).
 - When the hold has no free slots, or its free slots are fewer than your current empty inventory slots, the script withdraws salvage from the hold and runs the same drop/casket/alch steps as a full inventory until **salvage stacks in the hold** reach zero, then continues salvaging (other items may still occupy slots).
+- This only happens when your boat has a salvaging station. Without one, salvage stays in the cargo hold (empty it yourself or build a station). Once the hold and your inventory are full, salvage on your Drop items list is dropped. Otherwise the status tells you what to change.
 - While you are idle with no nearby wreck and no salvage in inventory, the script does not keep opening the hold only to refresh counts.
 - Turn this off to restore the original station-only behaviour. If the hold is not available (wrong place, no hold), salvaging waits until it can initialise the hold.
 

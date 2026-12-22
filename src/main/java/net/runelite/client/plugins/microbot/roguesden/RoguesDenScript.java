@@ -8,6 +8,7 @@ import net.runelite.api.gameval.NpcID;
 import net.runelite.api.gameval.ObjectID;
 import net.runelite.client.plugins.microbot.Microbot;
 import net.runelite.client.plugins.microbot.Script;
+import net.runelite.client.plugins.microbot.api.tileobject.models.Rs2TileObjectModel;
 import net.runelite.client.plugins.microbot.util.bank.Rs2Bank;
 import net.runelite.client.plugins.microbot.util.camera.Rs2Camera;
 import net.runelite.client.plugins.microbot.util.equipment.Rs2Equipment;
@@ -24,6 +25,7 @@ import net.runelite.client.plugins.microbot.util.widget.Rs2Widget;
 
 import java.util.ArrayList;
 import java.util.Collections;
+import java.util.Comparator;
 import java.util.List;
 import java.util.Objects;
 import java.util.concurrent.TimeUnit;
@@ -37,10 +39,14 @@ public class RoguesDenScript extends Script {
     /** ...and once at the bank, keep drinking until completely full. Kept separate from the
      *  trigger so the few percent spent walking to the maze entrance can never send us back. */
     private static final int RUN_ENERGY_TARGET = 100;
+    static final int MAZE_MIN_RUN_ENERGY = 10;
+    static final int MAZE_RESTED_RUN_ENERGY = 30;
+    private static final int MAX_REST_MS = 120_000;
     private static final List<String> STAMINA_DOSES = dosesLowestFirst(Collections.singletonList(Rs2Potion.getStaminaPotion()));
     private static final List<String> ENERGY_DOSES = dosesLowestFirst(Rs2Potion.getRestoreEnergyPotionsVariants());
     private static final int TRAPPED_WALL_ID = 7249;
     private static final int GRILL_ID = 7255;
+    static final int GRILL_SEARCH_RANGE = 1;
     private static final int WALL_SEARCH_RANGE = 2;
     static final int STUCK_WALK_ATTEMPTS = 5;
     static final int STUCK_WALK_REPORTS = 2;
@@ -191,6 +197,11 @@ public class RoguesDenScript extends Script {
                     if (storeAllItemsInBank()) return;
                     if (useEnergyPotions()) return;
                     if (useStaminaPotion()) return;
+                    if (!hasEnergyPotionInBank && !hasStaminaPotionInBank && !Rs2Player.hasStaminaActive()
+                            && Rs2Player.getRunEnergy() < RUN_ENERGY_THRESHOLD) {
+                        restForRunEnergy(RUN_ENERGY_THRESHOLD);
+                        return;
+                    }
 
                     enterMinigame();
                     return;
@@ -235,10 +246,9 @@ public class RoguesDenScript extends Script {
             return true;
         }
 
-        if (playerLocation.equals(currentObstacle.getTile())) {
-            // interact with nextObstacle
-            handleObstacle(nextObstacle);
-        } else if (isWallSearchApproach(currentObstacle, nextObstacle, playerLocation)) {
+        if (playerLocation.equals(currentObstacle.getTile())
+                || isWallSearchApproach(currentObstacle, nextObstacle, playerLocation)) {
+            currentObstacleIndex = Math.min(closestIndex + 1, OBSTACLES.length - 2);
             handleObstacle(nextObstacle);
         } else {
             if (currentObstacle.getTile().equals(new WorldPoint(3028, 5056, 0))) { //item requirement before going to obstacle
@@ -259,11 +269,11 @@ public class RoguesDenScript extends Script {
         int closestDistance = Integer.MAX_VALUE;
         for (int i = fromIndex; i < obstacles.length; i++) {
             int distance = playerLocation.distanceTo(obstacles[i].getTile());
-            boolean tiesPassedObject = closest != -1
+            boolean tieGoesForward = closest != -1
                     && distance == closestDistance
                     && distance != Integer.MAX_VALUE
-                    && obstacles[closest].getObjectId() != -1;
-            if (closest == -1 || distance < closestDistance || tiesPassedObject) {
+                    && (obstacles[closest].getObjectId() != -1 || !obstacles[closest].getTile().equals(obstacles[i].getTile()));
+            if (closest == -1 || distance < closestDistance || tieGoesForward) {
                 closest = i;
                 closestDistance = distance;
             }
@@ -451,13 +461,18 @@ public class RoguesDenScript extends Script {
         }
     }
 
+    private void restForRunEnergy(int target) {
+        Microbot.status = "Resting until " + target + "% run energy";
+        Microbot.log("Run energy is low and no potions are left: resting until " + target + "%...");
+        sleepUntil(() -> Rs2Player.getRunEnergy() >= target, MAX_REST_MS);
+    }
+
     private void handleObstacle(Obstacles.Obstacle obstacle) {
         if (obstacle.getHint().equalsIgnoreCase("Crack"))
             mazeRunsCompleted++;
 
-        if ((obstacle != OBSTACLES[OBSTACLES.length - 3]) && (obstacle.getHint().equalsIgnoreCase("run") || obstacle.getHint().equalsIgnoreCase("take")) && Rs2Player.getRunEnergy() < 10) {
-            Microbot.log("Restoring run energy...");
-            sleep(60_000, 120_000);
+        if ((obstacle != OBSTACLES[OBSTACLES.length - 3]) && (obstacle.getHint().equalsIgnoreCase("run") || obstacle.getHint().equalsIgnoreCase("take")) && Rs2Player.getRunEnergy() < MAZE_MIN_RUN_ENERGY) {
+            restForRunEnergy(MAZE_RESTED_RUN_ENERGY);
             return;
         }
         if (Rs2Random.between(1, 10) == 7) {
@@ -527,10 +542,11 @@ public class RoguesDenScript extends Script {
     }
 
     private void openGrill(Obstacles.Obstacle obstacle) {
-        boolean clicked = Microbot.getRs2TileObjectCache().query()
+        Rs2TileObjectModel grill = routeGrill(Microbot.getRs2TileObjectCache().query()
                 .withId(GRILL_ID)
-                .where(grill -> obstacle.getTile().equals(grill.getWorldLocation()))
-                .interact();
+                .within(obstacle.getTile(), GRILL_SEARCH_RANGE)
+                .toList(), obstacle.getTile(), Rs2Player.getWorldLocation());
+        boolean clicked = grill != null && grill.click();
         if (clicked) {
             missingGrillObstacle = null;
             return;
@@ -539,6 +555,13 @@ public class RoguesDenScript extends Script {
         missingGrillObstacle = obstacle;
         Microbot.log("Can't find the grill at " + tileText(obstacle.getTile()) + " (overlay step '"
                 + overlayStep(obstacle) + "'). Open it yourself if the script doesn't continue.");
+    }
+
+    static Rs2TileObjectModel routeGrill(List<Rs2TileObjectModel> grills, WorldPoint obstacleTile, WorldPoint playerLocation) {
+        return grills.stream()
+                .min(Comparator.<Rs2TileObjectModel>comparingInt(grill -> grill.getWorldLocation().distanceTo(obstacleTile))
+                        .thenComparingInt(grill -> playerLocation == null ? 0 : grill.getWorldLocation().distanceTo(playerLocation)))
+                .orElse(null);
     }
 
     static String overlayStep(Obstacles.Obstacle obstacle) {

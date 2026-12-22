@@ -18,6 +18,7 @@ import net.runelite.client.plugins.microbot.util.Rs2InventorySetup;
 import net.runelite.client.plugins.microbot.util.bank.Rs2Bank;
 import net.runelite.client.plugins.microbot.util.inventory.Rs2Inventory;
 import net.runelite.client.plugins.microbot.util.inventory.Rs2ItemModel;
+import net.runelite.client.plugins.microbot.util.npc.Rs2Npc;
 import net.runelite.client.plugins.microbot.api.npc.models.Rs2NpcModel;
 import net.runelite.client.plugins.microbot.api.tileitem.models.Rs2TileItemModel;
 import net.runelite.client.plugins.microbot.util.player.Rs2Player;
@@ -50,6 +51,12 @@ public class HerbrunScript extends Script {
     private int unreachableWalks = 0;
     private static final int MAX_HERB_CLEAR_ATTEMPTS = 5;
     private int herbClearAttempts = 0;
+    private static final int MAX_HERB_PLANT_ATTEMPTS = 3;
+    private int herbPlantAttempts = 0;
+    private static final int MAX_LEPRECHAUN_COMPOST_ATTEMPTS = 2;
+    private int leprechaunCompostAttempts = 0;
+    private boolean noLeprechaunAtPatch = false;
+    private boolean leprechaunCompostEmpty = false;
     @Inject
     ClientThread clientThread;
     private boolean initialized = false;
@@ -112,6 +119,8 @@ public class HerbrunScript extends Script {
                 getNextPatch();
                 currentPhase = LocationPhase.HERB;
                 herbClearAttempts = 0;
+                herbPlantAttempts = 0;
+                noLeprechaunAtPatch = false;
             }
             if (currentPatch == null) {
                 HerbrunPlugin.status = "Finishing up";
@@ -337,10 +346,24 @@ public class HerbrunScript extends Script {
             Rs2Inventory.use(seedInInventory.getItemId());
             obj.click("Plant");
             Rs2Player.waitForWalking();
-            sleepUntil(() -> getHerbPatchState(obj).equals("Growing"), 10000);
+            if (!sleepUntil(() -> getHerbPatchState(obj).equals("Growing"), 10000)) return giveUpPlantingHerbPatch();
             return false;
         }
 
+        return true;
+    }
+
+    boolean giveUpPlantingHerbPatch() {
+        if (++herbPlantAttempts < MAX_HERB_PLANT_ATTEMPTS) {
+            return false;
+        }
+        String hint = Objects.equals(currentPatch.getRegionName(), "Weiss")
+                ? " At Weiss, build and light the fire pit next to the patch first, or turn off '" + currentPatch.getToggleName()
+                        + "' in the Location toggles section."
+                : " Check the patch in-game and plant it manually if needed.";
+        log("Could not plant the " + currentPatch.getDisplayName() + " herb patch after " + MAX_HERB_PLANT_ATTEMPTS
+                + " tries. Skipping it and continuing the run." + hint);
+        herbPlantAttempts = 0;
         return true;
     }
 
@@ -640,7 +663,7 @@ public class HerbrunScript extends Script {
 
     // --- Shared compost application ---
 
-    private boolean applyCompost(Rs2TileObjectModel obj) {
+    boolean applyCompost(Rs2TileObjectModel obj) {
         CompostType compost = config.compostType();
         if (compost == CompostType.NONE) return true;
 
@@ -651,11 +674,7 @@ public class HerbrunScript extends Script {
             }
         } else {
             if (!Rs2Inventory.hasItem(compost.getItemId())) {
-                if (!Rs2Leprechaun.withdrawCompost(compost.getItemId())) {
-                    log("Failed to withdraw " + compost.getCompostName() + " from leprechaun");
-                    return false;
-                }
-                return false;
+                return plantWithoutLeprechaunCompost(compost);
             }
         }
 
@@ -671,6 +690,28 @@ public class HerbrunScript extends Script {
         } else if (config.dropEmptyBuckets() && !compost.isBottomless()) {
             Rs2Inventory.drop(ItemID.BUCKET_EMPTY);
         }
+        return true;
+    }
+
+    boolean plantWithoutLeprechaunCompost(CompostType compost) {
+        if (leprechaunCompostEmpty || noLeprechaunAtPatch) return true;
+        String compostName = compost.getCompostName();
+        if (Rs2Npc.getNpc("Tool Leprechaun") == null) {
+            log(currentPatch.getDisplayName() + " has no Tool Leprechaun, so its herb patch is planted without " + compostName
+                    + ". To compost it, set Compost Type to " + CompostType.BOTTOMLESS.getCompostName()
+                    + ", or turn on Use Inventory Setup with a setup that carries " + compostName + ".");
+            noLeprechaunAtPatch = true;
+            return true;
+        }
+        if (Rs2Leprechaun.withdrawCompost(compost.getItemId())) {
+            leprechaunCompostAttempts = 0;
+            return false;
+        }
+        if (++leprechaunCompostAttempts < MAX_LEPRECHAUN_COMPOST_ATTEMPTS) return false;
+        log("The Tool Leprechaun at " + currentPatch.getDisplayName() + " has no " + compostName
+                + " stored. Planting the rest of this run without compost. Store " + compostName
+                + " with a Tool Leprechaun, or set Compost Type to None in Auto Banking Settings to hide this message.");
+        leprechaunCompostEmpty = true;
         return true;
     }
 
@@ -1004,6 +1045,10 @@ public class HerbrunScript extends Script {
         currentPatch = null;
         unreachableWalks = 0;
         herbClearAttempts = 0;
+        herbPlantAttempts = 0;
+        leprechaunCompostAttempts = 0;
+        noLeprechaunAtPatch = false;
+        leprechaunCompostEmpty = false;
         allotmentsByRegion.clear();
         flowerByRegion.clear();
         currentPhase = LocationPhase.HERB;

@@ -251,11 +251,11 @@ public class GiantsFoundryScript extends Script {
         return sleepUntil(() -> GiantsFoundryState.getCrucibleCount(key) > before, 5000);
     }
 
-    private boolean addBarsWithInventoryUse(String barName) {
+    boolean addBarsWithInventoryUse(String barName) {
         if (!Rs2Inventory.hasItem(barName) || canPour()) return true;
         int before = Rs2Inventory.count(barName);
         if (!Rs2Dialogue.hasSelectAnOption()) {
-            Rs2Inventory.use(barName);
+            if (!Rs2Inventory.use(barName) || !sleepUntil(Rs2Inventory::isItemSelected, 1_000)) return false;
             Microbot.getRs2TileObjectCache().query().withId(CRUCIBLE).interact();
             if (!sleepUntil(() -> Rs2Dialogue.hasSelectAnOption() || Rs2Inventory.count(barName) < before, 5000)) {
                 return false;

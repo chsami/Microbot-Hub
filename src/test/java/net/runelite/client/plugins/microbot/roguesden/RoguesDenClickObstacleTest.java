@@ -20,13 +20,16 @@ import org.mockito.ArgumentCaptor;
 import org.mockito.MockedStatic;
 
 import java.lang.reflect.Method;
+import java.util.Arrays;
+import java.util.Collections;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.function.BooleanSupplier;
-import java.util.function.Predicate;
 
 import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.startsWith;
@@ -295,6 +298,16 @@ class RoguesDenClickObstacleTest {
     }
 
     @Test
+    void closestObstacleTieOnDifferentTilesGoesForward() {
+        Obstacles.Obstacle[] folded = {
+                new Obstacles.Obstacle(2992, 5067, "Stand"),
+                new Obstacles.Obstacle(2992, 5075, "Run"),
+                new Obstacles.Obstacle(3009, 5063, "Take")
+        };
+        assertEquals(1, RoguesDenScript.closestObstacleIndex(folded, 0, new WorldPoint(3000, 5071, 1)));
+    }
+
+    @Test
     void closestObstacleSkipsPassedGrillOnDistanceTie() {
         assertEquals(2, RoguesDenScript.closestObstacleIndex(GRILL_MAZE, 0, new WorldPoint(3038, 5070, 1)));
     }
@@ -350,22 +363,66 @@ class RoguesDenClickObstacleTest {
             microbot.when(Microbot::getRs2TileObjectCache).thenReturn(cache);
             player.when(Rs2Player::getWorldLocation).thenReturn(GRILL_MAZE[2].getTile());
             random.when(() -> Rs2Random.between(1, 10)).thenReturn(1);
-            when(query.interact()).thenReturn(true);
+            Rs2TileObjectModel routeGrill = grillAt(new WorldPoint(3038, 5068, 1));
+            Rs2TileObjectModel sideGrill = grillAt(new WorldPoint(3037, 5068, 1));
+            when(routeGrill.click()).thenReturn(true);
+            when(query.toList()).thenReturn(Arrays.asList(sideGrill, routeGrill));
 
             assertFalse(clickObstacle(script));
 
             microbot.verify(() -> Microbot.log(anyString()), never());
-            @SuppressWarnings("unchecked")
-            ArgumentCaptor<Predicate<Rs2TileObjectModel>> filter = ArgumentCaptor.forClass(Predicate.class);
             verify(query).withId(7255);
-            verify(query).where(filter.capture());
-            verify(query).interact();
+            verify(query).within(GRILL_MAZE[3].getTile(), RoguesDenScript.GRILL_SEARCH_RANGE);
+            verify(routeGrill).click();
+            verify(sideGrill, never()).click();
             verify(query, never()).interact(7255);
-            assertTrue(filter.getValue().test(grillAt(new WorldPoint(3038, 5068, 1))));
-            assertFalse(filter.getValue().test(grillAt(new WorldPoint(3037, 5070, 1))));
-            assertFalse(filter.getValue().test(grillAt(new WorldPoint(3039, 5070, 1))));
             walker.verifyNoInteractions();
         }
+    }
+
+    @Test
+    void opensGrillBesideObstacleTileWhenNoneIsOnIt() throws Exception {
+        Obstacles.Obstacle runStep = new Obstacles.Obstacle(3029, 5003, "Run");
+        Obstacles.Obstacle grillStep = new Obstacles.Obstacle(3023, 5001, "Open", 7255, 0);
+        Obstacles.OBSTACLES = new Obstacles.Obstacle[]{ENTRANCE, runStep, grillStep, new Obstacles.Obstacle(3011, 5005, "Run")};
+        RoguesDenScript script = new RoguesDenScript();
+        script.currentObstacleIndex = 1;
+        Rs2TileObjectQueryable query = mock(Rs2TileObjectQueryable.class, RETURNS_SELF);
+        Rs2TileObjectCache cache = mock(Rs2TileObjectCache.class);
+        when(cache.query()).thenReturn(query);
+
+        try (MockedStatic<Microbot> microbot = mockStatic(Microbot.class);
+             MockedStatic<Rs2Player> player = mockStatic(Rs2Player.class);
+             MockedStatic<Rs2Random> random = mockStatic(Rs2Random.class);
+             MockedStatic<Rs2Walker> walker = mockStatic(Rs2Walker.class);
+             MockedStatic<Global> global = mockStatic(Global.class)) {
+            microbot.when(Microbot::getRs2TileObjectCache).thenReturn(cache);
+            player.when(Rs2Player::getWorldLocation).thenReturn(runStep.getTile());
+            random.when(() -> Rs2Random.between(1, 10)).thenReturn(1);
+            Rs2TileObjectModel grill = grillAt(new WorldPoint(3024, 5001, 1));
+            when(grill.click()).thenReturn(true);
+            when(query.toList()).thenReturn(Collections.singletonList(grill));
+
+            assertFalse(clickObstacle(script));
+
+            verify(query).within(grillStep.getTile(), RoguesDenScript.GRILL_SEARCH_RANGE);
+            verify(grill).click();
+            microbot.verify(() -> Microbot.log(anyString()), never());
+            walker.verifyNoInteractions();
+        }
+    }
+
+    @Test
+    void routeGrillPrefersObstacleTileThenPlayerSide() {
+        WorldPoint obstacleTile = new WorldPoint(3039, 5070, 1);
+        Rs2TileObjectModel onTile = grillAt(obstacleTile);
+        Rs2TileObjectModel playerSide = grillAt(new WorldPoint(3040, 5070, 1));
+        Rs2TileObjectModel farSide = grillAt(new WorldPoint(3038, 5070, 1));
+        WorldPoint player = new WorldPoint(3040, 5070, 1);
+
+        assertSame(onTile, RoguesDenScript.routeGrill(Arrays.asList(farSide, playerSide, onTile), obstacleTile, player));
+        assertSame(playerSide, RoguesDenScript.routeGrill(Arrays.asList(farSide, playerSide), obstacleTile, player));
+        assertNull(RoguesDenScript.routeGrill(Collections.emptyList(), obstacleTile, player));
     }
 
     @Test
@@ -385,7 +442,6 @@ class RoguesDenClickObstacleTest {
             microbot.when(Microbot::getRs2TileObjectCache).thenReturn(cache);
             player.when(Rs2Player::getWorldLocation).thenReturn(GRILL_MAZE[2].getTile());
             random.when(() -> Rs2Random.between(1, 10)).thenReturn(1);
-            when(query.interact()).thenReturn(false);
 
             for (int i = 0; i < 3; i++) {
                 clickObstacle(script);
@@ -395,7 +451,7 @@ class RoguesDenClickObstacleTest {
             microbot.verify(() -> Microbot.log(
                     "Can't find the grill at 3038, 5068 (overlay step '3: Open')."
                             + " Open it yourself if the script doesn't continue."));
-            verify(query, times(3)).interact();
+            verify(query, times(3)).toList();
             walker.verifyNoInteractions();
         }
     }

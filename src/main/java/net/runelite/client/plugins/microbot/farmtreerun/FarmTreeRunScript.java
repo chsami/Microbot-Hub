@@ -33,6 +33,7 @@ import javax.swing.SwingUtilities;
 import java.util.*;
 import java.util.concurrent.TimeUnit;
 import java.util.function.BooleanSupplier;
+import java.util.function.IntPredicate;
 import java.util.stream.Collectors;
 
 
@@ -686,6 +687,17 @@ public class FarmTreeRunScript extends Script {
             if (priffEnabled)
                 items.add(new FarmingItem(ItemID.CRYSTAL_SAPLING, 1));
 
+            int woodcuttingLevel = Rs2Player.getRealSkillLevel(Skill.WOODCUTTING);
+            if (priffEnabled && config.enableTrees() && chooseAxe(woodcuttingLevel, id -> Rs2Equipment.isWearing(id)) == null) {
+                Integer axe = chooseAxe(woodcuttingLevel, id -> Rs2Inventory.hasItem(id) || Rs2Bank.hasItem(id));
+                if (axe == null) {
+                    Microbot.showMessage(NO_AXE_STOP_REASON);
+                    shutdown();
+                    return;
+                }
+                items.add(new FarmingItem(axe, 1));
+            }
+
             if (fruitTreeSaplingsCount > 0)
                 items.add(new FarmingItem(selectedFruitTree.getSaplingId(), fruitTreeSaplingsCount));
 
@@ -924,7 +936,10 @@ public class FarmTreeRunScript extends Script {
                 handleCheckHealth(treePatch);
                 break;
             case "Chop":
-                handlePayment(config, patch, PaymentKind.CLEAR);
+                if (hasGardener(patch))
+                    handlePayment(config, patch, PaymentKind.CLEAR);
+                else
+                    handleChoppingTree(treePatch, exactAction);
                 break;
             case "Pick":
                 handlePickingFruit(treePatch, patch, exactAction);
@@ -983,6 +998,9 @@ public class FarmTreeRunScript extends Script {
      * @return {@code true} if payment was successful, else {@code false}
      */
     private boolean handlePayment(FarmTreeRunConfig config, Patch patch, PaymentKind action) {
+        if (!hasGardener(patch))
+            return action == PaymentKind.PROTECT;
+
         if (isTreePatch(patch) && !shouldProtectTree(config) && action != PaymentKind.CLEAR)
             return true;
 
@@ -1090,6 +1108,19 @@ public class FarmTreeRunScript extends Script {
         }
     }
 
+    private void handleChoppingTree(Rs2TileObjectModel treePatch, String exactAction) {
+        if (exactAction == null) return;
+        if (chooseAxe(Rs2Player.getRealSkillLevel(Skill.WOODCUTTING), id -> Rs2Inventory.hasItem(id) || Rs2Equipment.isWearing(id)) == null) {
+            Microbot.log(NO_AXE_STOP_REASON);
+            SwingUtilities.invokeLater(() -> Microbot.showMessage(NO_AXE_STOP_REASON));
+            shutdown();
+            return;
+        }
+        if (!treePatch.click(exactAction)) return;
+        sleepUntil(Rs2Player::isAnimating, 5000);
+        sleepUntil(() -> !hasAction(treePatch.getId(), exactAction) || !Rs2Player.isAnimating(3000), 60000);
+    }
+
     private void handleClearAction(Rs2TileObjectModel treePatch) {
         System.out.println("Clearing dead tree...");
 
@@ -1136,6 +1167,54 @@ public class FarmTreeRunScript extends Script {
         return config.protectFruitTrees();
     }
 
+    static boolean hasGardener(Patch patch) {
+        return patch != Patch.PRIFFDDINAS_CRYSTAL_TREE_PATCH;
+    }
+
+    private static final int[][] AXES = {
+            {ItemID.CRYSTAL_AXE, 71},
+            {ItemID.CRYSTAL_AXE_INACTIVE, 71},
+            {ItemID.CRYSTAL_FELLING_AXE, 71},
+            {ItemID.CRYSTAL_FELLING_AXE_INACTIVE, 71},
+            {ItemID._3RD_AGE_AXE, 61},
+            {ItemID._3RD_AGE_FELLING_AXE, 61},
+            {ItemID.INFERNAL_AXE, 61},
+            {ItemID.INFERNAL_AXE_OR, 61},
+            {ItemID.INFERNAL_AXE_OR_30347, 61},
+            {ItemID.INFERNAL_AXE_UNCHARGED, 61},
+            {ItemID.INFERNAL_AXE_UNCHARGED_25371, 61},
+            {ItemID.INFERNAL_AXE_UNCHARGED_30348, 61},
+            {ItemID.DRAGON_AXE, 61},
+            {ItemID.DRAGON_AXE_OR, 61},
+            {ItemID.DRAGON_AXE_OR_30352, 61},
+            {ItemID.DRAGON_FELLING_AXE, 61},
+            {ItemID.GILDED_AXE, 41},
+            {ItemID.RUNE_AXE, 41},
+            {ItemID.RUNE_FELLING_AXE, 41},
+            {ItemID.ADAMANT_AXE, 31},
+            {ItemID.ADAMANT_FELLING_AXE, 31},
+            {ItemID.MITHRIL_AXE, 21},
+            {ItemID.MITHRIL_FELLING_AXE, 21},
+            {ItemID.BLACK_AXE, 11},
+            {ItemID.BLACK_FELLING_AXE, 11},
+            {ItemID.STEEL_AXE, 6},
+            {ItemID.STEEL_FELLING_AXE, 6},
+            {ItemID.IRON_AXE, 1},
+            {ItemID.IRON_FELLING_AXE, 1},
+            {ItemID.BRONZE_AXE, 1},
+            {ItemID.BRONZE_FELLING_AXE, 1}
+    };
+
+    static Integer chooseAxe(int woodcuttingLevel, IntPredicate owned) {
+        for (int[] axe : AXES) {
+            if (woodcuttingLevel >= axe[1] && owned.test(axe[0])) return axe[0];
+        }
+        return null;
+    }
+
+    static final String NO_AXE_STOP_REASON = "Prifddinas crystal tree needs an axe to chop. "
+            + "Bring, bank or wear any woodcutting axe you have the Woodcutting level for, or disable 'Prifddinas (Crystal)', then start again. Shut down.";
+
     private boolean isTreePatch(Patch patch) {
         return patch.kind == TreeKind.TREE;
     }
@@ -1165,6 +1244,9 @@ public class FarmTreeRunScript extends Script {
     private boolean useCompostOnPatch(FarmTreeRunConfig config, Patch patch) {
         if (config.compostType() == CompostType.NONE || compostItemId == null)
             return false;
+
+        if (!hasGardener(patch))
+            return true;
 
         if (!config.protectTrees() && patch.kind == TreeKind.TREE)
             return true;
@@ -1237,6 +1319,10 @@ public class FarmTreeRunScript extends Script {
     private boolean isCompostEnabled(FarmTreeRunConfig config) {
         if (config.compostType() == CompostType.NONE)
             return false;
+
+        if (config.enableTrees() && config.priffddinasCrystalTreePatch()
+                && Rs2Player.getSkillRequirement(Skill.FARMING, Patch.PRIFFDDINAS_CRYSTAL_TREE_PATCH.farmingLevel))
+            return true;
 
         if (!getSelectedTreePatches(config).isEmpty() && !config.protectTrees())
             return true;

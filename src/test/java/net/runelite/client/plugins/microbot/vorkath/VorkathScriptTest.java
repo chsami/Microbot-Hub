@@ -9,6 +9,8 @@ import net.runelite.api.coords.WorldPoint;
 import net.runelite.client.config.ConfigItem;
 import net.runelite.client.plugins.microbot.Microbot;
 import net.runelite.client.plugins.microbot.api.npc.models.Rs2NpcModel;
+import net.runelite.client.plugins.microbot.inventorysetups.InventorySetupsItem;
+import net.runelite.client.plugins.microbot.inventorysetups.InventorySetupsStackCompareID;
 import net.runelite.client.plugins.microbot.util.magic.Rs2Magic;
 import net.runelite.client.plugins.microbot.vorkath.enums.Teleport;
 import net.runelite.client.plugins.skillcalculator.skills.MagicAction;
@@ -160,13 +162,29 @@ class VorkathScriptTest {
     void acidPhaseAttacksOnlyFromALongSafeRunInTheLane() {
         VorkathScript script = new VorkathScript(null);
 
-        assertTrue(script.canAttackDuringAcid(VORKATH, new WorldPoint(2270, 4054, 0)));
-        assertFalse(script.canAttackDuringAcid(VORKATH, new WorldPoint(2270, 4056, 0)));
+        assertTrue(script.canAttackDuringAcid(VORKATH, new WorldPoint(2270, 4054, 0), false));
+        assertFalse(script.canAttackDuringAcid(VORKATH, new WorldPoint(2270, 4056, 0), false));
 
         script.getAcidPools().add(new WorldPoint(2273, 4054, 0));
 
-        assertFalse(script.canAttackDuringAcid(VORKATH, new WorldPoint(2270, 4054, 0)));
+        assertFalse(script.canAttackDuringAcid(VORKATH, new WorldPoint(2270, 4054, 0), false));
         assertEquals(3, script.safeRunLength(VORKATH, new WorldPoint(2270, 4054, 0)));
+    }
+
+    @Test
+    void acidPhaseNeverAttacksWhileRapidDragonfireIsInFlight() {
+        VorkathScript script = new VorkathScript(null);
+
+        assertFalse(script.canAttackDuringAcid(VORKATH, new WorldPoint(2270, 4054, 0), true));
+        assertFalse(script.canAttackDuringAcid(VORKATH, new WorldPoint(2274, 4054, 0), true));
+    }
+
+    @Test
+    void acidPhaseEatsOnceAndWaitsForTheFoodDelayBeforeEatingAgain() {
+        assertTrue(VorkathScript.acidEatReady(100, -1));
+        assertFalse(VorkathScript.acidEatReady(101, 100));
+        assertFalse(VorkathScript.acidEatReady(102, 100));
+        assertTrue(VorkathScript.acidEatReady(103, 100));
     }
 
     @Test
@@ -189,6 +207,69 @@ class VorkathScriptTest {
         assertTrue(message.contains("'vorkath' inventory setup"));
         assertTrue(VorkathScript.noTeleportAwayMessage(Teleport.CRAFTING_CAPE).contains("but you do not have a crafting cape, so"));
         assertTrue(VorkathScript.noTeleportAwayMessage(Teleport.JEWELLERY_BOX).contains("40 Magic to cast Teleport to House"));
+    }
+
+    @Test
+    void shortSupplyMessageNamesTheItemAndBothCounts() {
+        String message = VorkathScript.missingSupplyMessage("Nature rune", 7234, 0, 7344);
+
+        assertTrue(message.startsWith("Vorkath stopped: not enough Nature rune in the bank"));
+        assertTrue(message.contains("you have 7234"));
+        assertTrue(message.contains("'vorkath' inventory setup needs 7344"));
+        assertTrue(message.contains("Get 110 more Nature rune"));
+        assertTrue(message.contains("start the script again at a bank"));
+    }
+
+    @Test
+    void shortSupplyMessageCountsWhatIsAlreadyCarried() {
+        String message = VorkathScript.missingSupplyMessage("Shark", 3, 4, 10);
+
+        assertTrue(message.contains("not enough Shark (bank 3, carried 4, your 'vorkath' inventory setup needs 10)"));
+        assertTrue(message.contains("Get 3 more Shark"));
+    }
+
+    @Test
+    void shortSupplyMessageFallsBackWhenTheShortfallIsUnknown() {
+        String message = VorkathScript.missingSupplyMessage("Prayer potion(4)", 6, 0, 6);
+
+        assertTrue(message.contains("Get more Prayer potion(4)"));
+    }
+
+    @Test
+    void missingItemMessagePicksGearWordingOnlyForWornItems() {
+        List<InventorySetupsItem> inventory = List.of(
+                new InventorySetupsItem(561, "Nature rune", 7344, false, InventorySetupsStackCompareID.None, false, 25));
+        List<InventorySetupsItem> worn = List.of(
+                new InventorySetupsItem(13197, "Serpentine helm", 1, false, InventorySetupsStackCompareID.None, false, 0));
+
+        assertEquals(VorkathScript.missingGearMessage("Serpentine helm"),
+                VorkathScript.missingItemMessage("Serpentine helm", inventory, worn, 0, 0));
+        assertEquals(VorkathScript.missingSupplyMessage("Nature rune", 7234, 0, 7344),
+                VorkathScript.missingItemMessage("Nature rune", inventory, worn, 7234, 0));
+    }
+
+    @Test
+    void missingGearMessageDoesNotAskToBuyMoreOrLowerTheAmount() {
+        String message = VorkathScript.missingGearMessage("Serpentine helm");
+
+        assertTrue(message.startsWith("Vorkath stopped: your 'vorkath' inventory setup wears Serpentine helm"));
+        assertTrue(message.contains("not in your bank or inventory"));
+        assertTrue(message.contains("charged or repaired"));
+        assertTrue(message.contains("start the script again at a bank"));
+        assertFalse(message.contains("Get more"));
+        assertFalse(message.contains("lower the amount"));
+    }
+
+    @Test
+    void setupQuantityAddsEveryRowOfTheShortItem() {
+        List<InventorySetupsItem> setup = List.of(
+                new InventorySetupsItem(561, "Nature rune", 7344, false, InventorySetupsStackCompareID.None, false, 25),
+                new InventorySetupsItem(397, "Sea turtle", 1, false, InventorySetupsStackCompareID.None, false, 3),
+                new InventorySetupsItem(397, "Sea turtle", 1, false, InventorySetupsStackCompareID.None, false, 4));
+
+        assertEquals(7344, VorkathScript.setupQuantity(setup, "Nature rune"));
+        assertEquals(2, VorkathScript.setupQuantity(setup, "sea turtle"));
+        assertEquals(0, VorkathScript.setupQuantity(setup, "Divine rune pouch"));
     }
 
     @Test

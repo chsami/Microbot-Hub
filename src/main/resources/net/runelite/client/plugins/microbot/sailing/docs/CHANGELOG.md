@@ -5,6 +5,13 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ---
 
+## [2.2.67]
+
+### Fixed
+- **Salvage moved in and out of the cargo hold**: With Use Cargo Hold on and no salvaging station on your boat, the script no longer takes the salvage it just put in the cargo hold straight back out. It keeps the salvage in the hold and keeps salvaging while the hold has room. Once the hold and your inventory are both full, it drops the salvage on your Drop items list, or tells you to add it there or build a salvaging station.
+
+---
+
 ## [2.2.66]
 
 ### Fixed
