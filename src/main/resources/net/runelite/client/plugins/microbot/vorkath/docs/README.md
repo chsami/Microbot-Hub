@@ -28,6 +28,8 @@ The **Vorkath Plugin** provides an automated way to fight Vorkath.
 
 ## How It Works
 1. Use the equipment inventory plugin to setup your plugin and give it the name 'vorkath'.
+   - Put your bolts in the setup's ammo slot, so the script can restock them at the bank.
+   - Add Rellekka teleport tabs to the setup (or Teleport to house tabs or runes when 'POH in Rellekka' is on).
 2. Make sure to start at a bank.
 3. Activate the plugin.
 4. Enjoy! :)

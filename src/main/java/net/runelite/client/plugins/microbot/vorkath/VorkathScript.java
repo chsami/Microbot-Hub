@@ -27,6 +27,7 @@ import net.runelite.client.plugins.microbot.util.grandexchange.Rs2GrandExchange;
 import net.runelite.client.plugins.microbot.util.grounditem.LootingParameters;
 import net.runelite.client.plugins.microbot.util.grounditem.Rs2GroundItem;
 import net.runelite.client.plugins.microbot.util.inventory.Rs2Inventory;
+import net.runelite.client.plugins.microbot.util.inventory.Rs2ItemModel;
 import net.runelite.client.plugins.microbot.util.magic.Rs2Magic;
 import net.runelite.client.plugins.microbot.util.magic.Rs2Spells;
 import net.runelite.client.plugins.microbot.util.math.Rs2Random;
@@ -50,6 +51,7 @@ import java.util.HashSet;
 import java.util.List;
 import java.util.Objects;
 import java.util.concurrent.TimeUnit;
+import java.util.function.BooleanSupplier;
 import java.util.function.Predicate;
 import java.util.stream.Collectors;
 import java.util.stream.Stream;
@@ -79,6 +81,7 @@ public class VorkathScript extends Script {
     public final int acidProjectileId = 1483;
     final String ZOMBIFIED_SPAWN = "Zombified Spawn";
     static final String NO_RELLEKKA_TELEPORT_MESSAGE = "Vorkath stopped: you died and there is no Rellekka teleport or Teleport to house tab in your inventory or bank, so the script cannot get back to Torfinn for your items. Get your items back from Torfinn in Rellekka yourself, put Rellekka teleport tabs in your bank (or Teleport to house tabs if your house is in Rellekka and 'POH in Rellekka' is on), then start the script again at a bank.";
+    static final String NO_AMMO_IN_SETUP_MESSAGE = "Vorkath stopped: your 'vorkath' inventory setup has no bolts in the ammo slot, so the script cannot restock them at the bank. Add your bolts to the ammo slot of the 'vorkath' inventory setup, then start the script again at a bank.";
     static final int MIN_WOOX_RUN = 4;
     static final int ACID_EAT_DELAY_TICKS = 3;
     private static final int[] WOOX_ROW_OFFSETS = {0, 2, 3, 4};
@@ -193,11 +196,6 @@ public class VorkathScript extends Script {
                     case BANKING:
                         kcPerTrip = 0;
                         if (checkSellingItems(config)) return;
-                        if (!init && Rs2Equipment.get(EquipmentInventorySlot.AMMO) == null) {
-                            Microbot.showMessage("Out of ammo!");
-                            sleep(5000);
-                            return;
-                        }
                         if (isCloseToRelleka() && Rs2Inventory.count() >= 27) {
                             state = State.WALK_TO_VORKATH_ISLAND;
                         }
@@ -221,6 +219,17 @@ public class VorkathScript extends Script {
                                 Microbot.stopPlugin(VorkathPlugin.class);
                                 return;
                             }
+                            Rs2ItemModel ammo = Rs2Equipment.get(EquipmentInventorySlot.AMMO);
+                            if (ammo != null) {
+                                primaryBolts = ammo.getName();
+                            }
+                            String tripBlocker = tripStartBlocker(ammo != null, hasRellekkaTravel(), config.pohInRellekka());
+                            if (tripBlocker != null) {
+                                log(tripBlocker, Level.WARN);
+                                Microbot.showMessage(tripBlocker);
+                                Microbot.stopPlugin(VorkathPlugin.class);
+                                return;
+                            }
                             healAndDrinkPrayerPotion();
                             if (hasEquipment && hasInventory) {
                                 state = State.TELEPORT_TO_RELLEKKA;
@@ -228,11 +237,7 @@ public class VorkathScript extends Script {
                         }
                         break;
                     case TELEPORT_TO_RELLEKKA:
-                        if (!config.pohInRellekka() && !Rs2Inventory.hasItem("Rellekka teleport")) {
-                            state = State.BANKING;
-                            return;
-                        }
-                        if (config.pohInRellekka() && (!Rs2Magic.hasRequiredRunes(Rs2Spells.TELEPORT_TO_HOUSE) && !Rs2Inventory.hasItem("Teleport to house"))) {
+                        if (!hasRellekkaTravel()) {
                             state = State.BANKING;
                             return;
                         }
@@ -313,7 +318,9 @@ public class VorkathScript extends Script {
                             kcPerTrip++;
                             state = State.LOOT_ITEMS;
                             sleep(300, 600);
-                            Rs2Inventory.wield(primaryBolts);
+                            if (!primaryBolts.isEmpty()) {
+                                Rs2Inventory.wield(primaryBolts);
+                            }
                             togglePrayer(false);
                             sleepUntil(() -> Microbot.getRs2TileItemCache().query().withName("Superior dragon bones").within(20).first() != null, 15000);
                             return;
@@ -351,7 +358,7 @@ public class VorkathScript extends Script {
                         }
                         if (vorkath.getHealthRatio() < 60 && vorkath.getHealthRatio() != -1) {
                             Rs2Inventory.wield("diamond bolts (e)", "diamond dragon bolts (e)");
-                        } else if (vorkath.getHealthRatio() >= 60 && !Rs2Equipment.isWearing(primaryBolts)) {
+                        } else if (vorkath.getHealthRatio() >= 60 && !primaryBolts.isEmpty() && !Rs2Equipment.isWearing(primaryBolts)) {
                             Rs2Inventory.wield(primaryBolts);
                         }
                         break;
@@ -428,8 +435,7 @@ public class VorkathScript extends Script {
                                 && Microbot.getRs2TileItemCache().query().withName("Vorkath's head").within(20).first() == null) {
                             if (config.KillsPerTrip() > 0 && kcPerTrip >= config.KillsPerTrip()) {
                                 leaveVorkath();
-                            }
-                            if (foodInventorySize < 3 || !hasVenom || !hasSuperAntifire || !hasRangePotion || (!hasPrayerPotion && !Rs2Player.hasPrayerPoints())) {
+                            } else if (foodInventorySize < 3 || !hasVenom || !hasSuperAntifire || !hasRangePotion || (!hasPrayerPotion && !Rs2Player.hasPrayerPoints())) {
                                 leaveVorkath();
                             } else {
                                 calculateState();
@@ -440,7 +446,9 @@ public class VorkathScript extends Script {
                     case TELEPORT_AWAY:
                         togglePrayer(false);
                         Rs2Player.toggleRunEnergy(true);
-                        Rs2Inventory.wield(primaryBolts);
+                        if (!primaryBolts.isEmpty()) {
+                            Rs2Inventory.wield(primaryBolts);
+                        }
                         boolean reachedDestination = Rs2Bank.walkToBank();
                         if (reachedDestination) {
                             healAndDrinkPrayerPotion();
@@ -627,6 +635,36 @@ public class VorkathScript extends Script {
             default:
                 return false;
         }
+    }
+
+    private boolean hasRellekkaTravel() {
+        return canTravelToRellekka(config.pohInRellekka(), name -> Rs2Inventory.hasItem(name),
+                () -> Rs2Magic.hasRequiredRunes(Rs2Spells.TELEPORT_TO_HOUSE));
+    }
+
+    static boolean canTravelToRellekka(boolean pohInRellekka, Predicate<String> carried, BooleanSupplier hasHouseTeleportRunes) {
+        if (pohInRellekka) {
+            return hasHouseTeleportRunes.getAsBoolean() || carried.test("Teleport to house");
+        }
+        return carried.test("Rellekka teleport");
+    }
+
+    static String tripStartBlocker(boolean hasAmmo, boolean hasRellekkaTravel, boolean pohInRellekka) {
+        if (!hasAmmo) {
+            return NO_AMMO_IN_SETUP_MESSAGE;
+        }
+        if (!hasRellekkaTravel) {
+            return noRellekkaTravelMessage(pohInRellekka);
+        }
+        return null;
+    }
+
+    static String noRellekkaTravelMessage(boolean pohInRellekka) {
+        String missing = pohInRellekka
+                ? "Teleport to house tabs or the runes for Teleport to House ('POH in Rellekka' is on)"
+                : "Rellekka teleport tabs";
+        return "Vorkath stopped: you do not have " + missing + ", so the script cannot get to Rellekka. Add "
+                + missing + " to your 'vorkath' inventory setup, then start the script again at a bank.";
     }
 
     static String noTeleportAwayMessage(Teleport mode) {
