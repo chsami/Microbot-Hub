@@ -319,6 +319,40 @@ class VorkathScriptTest {
     }
 
     @Test
+    void rellekkaTravelNeedsRellekkaTabsWithoutPohInRellekka() {
+        assertTrue(VorkathScript.canTravelToRellekka(false, "Rellekka teleport"::equals, () -> true));
+        assertFalse(VorkathScript.canTravelToRellekka(false, name -> false, () -> true));
+        assertFalse(VorkathScript.canTravelToRellekka(false, "Teleport to house"::equals, () -> true));
+    }
+
+    @Test
+    void rellekkaTravelWithPohInRellekkaNeedsHouseTabsOrRunes() {
+        assertTrue(VorkathScript.canTravelToRellekka(true, name -> false, () -> true));
+        assertTrue(VorkathScript.canTravelToRellekka(true, "Teleport to house"::equals, () -> false));
+        assertFalse(VorkathScript.canTravelToRellekka(true, "Rellekka teleport"::equals, () -> false));
+    }
+
+    @Test
+    void missingRellekkaTravelMessageNamesTheItemAndTheSetup() throws NoSuchMethodException {
+        String label = VorkathConfig.class.getMethod("pohInRellekka").getAnnotation(ConfigItem.class).name();
+        String tabs = VorkathScript.noRellekkaTravelMessage(false);
+        String poh = VorkathScript.noRellekkaTravelMessage(true);
+
+        assertTrue(tabs.startsWith("Vorkath stopped:"));
+        assertTrue(tabs.contains("Add Rellekka teleport tabs to your 'vorkath' inventory setup"));
+        assertTrue(tabs.contains("start the script again at a bank"));
+        assertTrue(poh.contains("Teleport to house tabs or the runes for Teleport to House"));
+        assertTrue(poh.contains("'" + label + "'"));
+    }
+
+    @Test
+    void missingAmmoStopMessageAsksForBoltsInTheSetupAmmoSlot() {
+        assertTrue(VorkathScript.NO_AMMO_IN_SETUP_MESSAGE.startsWith("Vorkath stopped:"));
+        assertTrue(VorkathScript.NO_AMMO_IN_SETUP_MESSAGE.contains("ammo slot of the 'vorkath' inventory setup"));
+        assertTrue(VorkathScript.NO_AMMO_IN_SETUP_MESSAGE.contains("start the script again at a bank"));
+    }
+
+    @Test
     void firebombSideStepGoesTwoTilesToTheChosenSide() {
         WorldPoint player = new WorldPoint(2273, 4057, 0);
 
