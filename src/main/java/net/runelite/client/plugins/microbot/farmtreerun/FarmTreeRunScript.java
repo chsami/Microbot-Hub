@@ -26,6 +26,7 @@ import net.runelite.client.plugins.microbot.util.npc.Rs2Npc;
 import net.runelite.client.plugins.microbot.util.npc.Rs2NpcModel;
 import net.runelite.client.plugins.microbot.util.player.Rs2Player;
 import net.runelite.client.plugins.microbot.util.walker.Rs2Walker;
+import net.runelite.client.util.Text;
 import org.slf4j.event.Level;
 
 import javax.inject.Inject;
@@ -108,6 +109,7 @@ public class FarmTreeRunScript extends Script {
     public boolean run(FarmTreeRunConfig config) {
         preferHouseTravel = config.preferHouseTravel();
         houseAttemptTarget = null;
+        compostPatch = null;
         Microbot.log("[FarmTreeRun] Starting diagnostic build; banking=" + config.banking());
         Microbot.enableAutoRunOn = false;
         Rs2Antiban.resetAntibanSettings();
@@ -1052,7 +1054,7 @@ public class FarmTreeRunScript extends Script {
 
         int saplingToUse = getSaplingToUse(patch, config);
 
-        if (useCompostOnPatch(config, patch)) {
+        if (useCompostOnPatch(config, patch) && needsCompost(patch)) {
             boolean hasCompost = Rs2Inventory.hasItem(compostItemId);
             if (!hasCompost && !config.compostType().isReusable()) {
                 hasCompost = withdrawCompostFromLeprechaun(config.compostType());
@@ -1064,9 +1066,9 @@ public class FarmTreeRunScript extends Script {
                     return false;
                 }
             }
-            if (hasCompost) {
-                Rs2Inventory.useItemOnObject(compostItemId, treePatch.getId());
-                Rs2Player.waitForXpDrop(Skill.FARMING, 2000);
+            if (hasCompost && !applyCompost(treePatch.getId())) {
+                Rs2Inventory.deselect();
+                return false;
             }
         }
 
@@ -1077,6 +1079,45 @@ public class FarmTreeRunScript extends Script {
         }
         Rs2Inventory.deselect();
         return false;
+    }
+
+    static final int MAX_COMPOST_ATTEMPTS = 3;
+    private static final int COMPOST_TIMEOUT_MS = 10000;
+    private Patch compostPatch;
+    private int compostAttempts;
+    private boolean compostApplied;
+
+    private boolean needsCompost(Patch patch) {
+        if (patch != compostPatch) {
+            compostPatch = patch;
+            compostAttempts = 0;
+            compostApplied = false;
+        }
+        return !compostApplied && compostAttempts < MAX_COMPOST_ATTEMPTS;
+    }
+
+    private boolean applyCompost(int patchObjectId) {
+        compostAttempts++;
+        int compostBefore = Rs2Inventory.itemQuantity(compostItemId);
+        int xpBefore = Microbot.getClient().getSkillExperience(Skill.FARMING);
+        compostApplied = Rs2Inventory.useItemOnObject(compostItemId, patchObjectId)
+                && sleepUntil(() -> Rs2Inventory.itemQuantity(compostItemId) < compostBefore
+                || Microbot.getClient().getSkillExperience(Skill.FARMING) > xpBefore, COMPOST_TIMEOUT_MS);
+        if (!compostApplied) {
+            Microbot.log("[FarmTreeRun] " + compostNotConfirmedMessage(config.compostType(), compostPatch, compostAttempts));
+        }
+        return compostApplied;
+    }
+
+    static String compostNotConfirmedMessage(CompostType compostType, Patch patch, int attempt) {
+        String patchName = Text.titleCase(patch).replace("Priffddinas", "Prifddinas");
+        if (attempt < MAX_COMPOST_ATTEMPTS) {
+            return compostType + " not confirmed on the " + patchName
+                    + " (try " + attempt + " of " + MAX_COMPOST_ATTEMPTS + "). Trying again.";
+        }
+        return "Could not confirm " + compostType + " on the " + patchName + " after " + MAX_COMPOST_ATTEMPTS
+                + " tries. Planting the sapling anyway. If the patch was already composted, you can ignore this; "
+                + "otherwise this tree may grow without compost.";
     }
 
     private void handlePickingFruit(Rs2TileObjectModel fruitTreePatch, Patch patch, String exactAction) {
