@@ -52,6 +52,13 @@ class FarmTreeRunBankItemsTest {
     }
 
     @Test
+    void houseTabletsCoverEverySelectedPatchWithMargin() {
+        assertEquals(4, FarmTreeRunScript.houseTabletCount(1));
+        assertEquals(18, FarmTreeRunScript.houseTabletCount(15));
+        assertTrue(FarmTreeRunScript.houseTabletCount(20) > 20);
+    }
+
+    @Test
     void crystalTreeAxeIsBestOwnedAxeThePlayerCanUse() {
         Set<Integer> owned = Set.of(ItemID.DRAGON_AXE, ItemID.RUNE_AXE, ItemID.BRONZE_AXE);
 
