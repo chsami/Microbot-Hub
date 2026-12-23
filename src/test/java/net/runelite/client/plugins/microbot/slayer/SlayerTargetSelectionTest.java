@@ -28,6 +28,7 @@ import java.lang.reflect.Field;
 import java.lang.reflect.Method;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 import java.util.concurrent.Callable;
 import java.util.function.Supplier;
@@ -39,6 +40,7 @@ import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.mockStatic;
 import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
@@ -138,6 +140,58 @@ class SlayerTargetSelectionTest {
 
         verify(defeated, never()).click("Attack");
         verify(next).click("Attack");
+    }
+
+    @ParameterizedTest
+    @ValueSource(booleans = {true, false})
+    void fallbackRetaliationSkipsUnreachableAttacker(boolean taskKnown) throws Exception {
+        if (!taskKnown) {
+            slayer.when(Rs2Slayer::getSlayerMonsters).thenReturn(List.of());
+        }
+        Rs2NpcModel caged = npc("Lesser demon", false, -1, true);
+        when(caged.isReachable()).thenReturn(false);
+        Rs2NpcModel task = npc("Abyssal demon", false, -1, false);
+
+        handleCombat();
+
+        verify(caged, never()).click("Attack");
+        verify(task, taskKnown ? times(1) : never()).click("Attack");
+    }
+
+    @Test
+    void cantReachMessageExcludesFallbackAttackerOnNextPass() throws Exception {
+        Rs2NpcModel caged = npc("Lesser demon", false, -1, true);
+        Rs2NpcModel task = npc("Abyssal demon", false, -1, false);
+        when(caged.getIndex()).thenReturn(201);
+        when(task.getIndex()).thenReturn(202);
+
+        handleCombat();
+        verify(caged).click("Attack");
+        verify(task, never()).click("Attack");
+        script.onCantReachMessage();
+        handleCombat();
+
+        verify(caged).click("Attack");
+        verify(task).click("Attack");
+    }
+
+    @Test
+    void cantReachMessageAfterTaskTargetClickDoesNotStartCooldown() throws Exception {
+        Rs2NpcModel task = npc("Abyssal demon", false, -1, false);
+        when(task.getIndex()).thenReturn(301);
+
+        handleCombat();
+        verify(task).click("Attack");
+        script.onCantReachMessage();
+
+        assertTrue(((Map<?, ?>) getField("unreachableNpcCooldowns")).isEmpty());
+    }
+
+    @Test
+    void recognisesCantReachMessage() {
+        assertTrue(SlayerPlugin.isCantReachMessage("I can't reach that!"));
+        assertFalse(SlayerPlugin.isCantReachMessage("Someone else is fighting that."));
+        assertFalse(SlayerPlugin.isCantReachMessage(null));
     }
 
     @Test
@@ -352,6 +406,7 @@ class SlayerTargetSelectionTest {
         when(npc.getHealthRatio()).thenReturn(healthRatio);
         when(npc.getInteracting()).thenReturn(attacking ? localPlayer : null);
         when(npc.getWorldLocation()).thenReturn(ORIGIN);
+        when(npc.isReachable()).thenReturn(true);
         scene.add(npc);
         return npc;
     }
