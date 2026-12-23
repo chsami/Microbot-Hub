@@ -50,7 +50,7 @@ public final class Spots {
         VARROCK.put("Lowe", new WorldPoint(3233, 3423, 0));
         VARROCK.put("Aubury", new WorldPoint(3253, 3401, 0));
         VARROCK.put("Apothecary", new WorldPoint(3196, 3404, 0));
-        VARROCK.put("Grand Exchange Clerk", new WorldPoint(3165, 3490, 0));
+        VARROCK.put("Grand Exchange Clerk", new WorldPoint(3167, 3488, 0));
     }
 
     // only these three serve combat tasks: nothing there can kill a fresh account
