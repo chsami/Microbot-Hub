@@ -405,9 +405,11 @@ public class DemonicGorillaScript extends Script {
             }
             if (!dodgedRock) {
                 if ((currentGear == ArmorEquiped.RANGED || currentGear == ArmorEquiped.MAGIC) && (currentAnimation != DEMONIC_GORILLA_MELEE_ATTACK && currentAnimation != -1 && currentDefensivePrayer != Rs2PrayerEnum.PROTECT_MELEE)) {
-                    var isMeleeDist = Microbot.getClientThread().invoke(() ->
-                            currentTarget.getNpc().getWorldArea().isInMeleeDistance(Microbot.getClient().getLocalPlayer().getWorldArea()));
-                    if (Boolean.TRUE.equals(isMeleeDist)) {
+                    boolean isMeleeDist = Boolean.TRUE.equals(Microbot.getClientThread().runOnClientThreadOptional(() ->
+                            currentTarget.getNpc().getWorldArea().isInMeleeDistance(
+                                    Microbot.getClient().getLocalPlayer().getWorldArea())
+                    ).orElse(false));
+                    if (isMeleeDist) {
                         moveAwayFromTarget();
                     }
                 }
@@ -505,15 +507,16 @@ public class DemonicGorillaScript extends Script {
     public Rs2NpcModel getTarget(boolean force) {
         if (currentTarget != null && !force) {
             // Validate on client thread
-            Boolean valid = Microbot.getClientThread().invoke(() ->
-                    currentTarget.getNpc() != null && !currentTarget.getNpc().isDead());
-            if (Boolean.TRUE.equals(valid)) {
+            boolean valid = Boolean.TRUE.equals(Microbot.getClientThread().runOnClientThreadOptional(() ->
+                    currentTarget.getNpc() != null && !currentTarget.getNpc().isDead()
+            ).orElse(false));
+            if (valid) {
                 return currentTarget;
             }
         }
 
         // Do the whole lookup on the client thread to avoid client-thread violations
-        Rs2NpcModel result = Microbot.getClientThread().invoke(() -> {
+        Rs2NpcModel result = Microbot.getClientThread().runOnClientThreadOptional(() -> {
             try {
                 var interacting = Rs2Player.getInteracting();
                 if (interacting != null && Objects.equals(interacting.getName(), "Demonic gorilla")) {
@@ -558,7 +561,7 @@ public class DemonicGorillaScript extends Script {
             } catch (Exception e) {
                 return null;
             }
-        });
+        }).orElse(null);
 
         if (result == null) {
             logOnceToChat("No demonic gorilla found.");
@@ -572,50 +575,53 @@ public class DemonicGorillaScript extends Script {
 
     private boolean isTargetDead(Rs2NpcModel target) {
         if (target == null) return true;
-        Boolean dead = Microbot.getClientThread().invoke(() ->
-                target.getNpc() == null || target.getNpc().isDead());
-        return Boolean.TRUE.equals(dead);
+        return Boolean.TRUE.equals(Microbot.getClientThread().runOnClientThreadOptional(() ->
+                target.getNpc() == null || target.getNpc().isDead()
+        ).orElse(true));
     }
 
     private int getTargetAnimation(Rs2NpcModel target) {
         if (target == null) return -1;
-        Integer anim = Microbot.getClientThread().invoke(() ->
-                target.getNpc() != null ? target.getNpc().getAnimation() : -1);
-        return anim != null ? anim : -1;
+        return Microbot.getClientThread().runOnClientThreadOptional(() ->
+                target.getNpc() != null ? target.getNpc().getAnimation() : -1
+        ).orElse(-1);
     }
 
     private WorldPoint getTargetWorldLocation(Rs2NpcModel target) {
         if (target == null) return null;
-        return Microbot.getClientThread().invoke(() ->
-                target.getNpc() != null ? target.getWorldLocation() : null);
+        return Microbot.getClientThread().runOnClientThreadOptional(() ->
+                target.getNpc() != null ? target.getWorldLocation() : null
+        ).orElse(null);
     }
 
     private HeadIcon getTargetHeadIcon(Rs2NpcModel target) {
         if (target == null) return null;
-        return Microbot.getClientThread().invoke(() ->
-                target.getNpc() != null ? target.getHeadIcon() : null);
+        return Microbot.getClientThread().runOnClientThreadOptional(() ->
+                target.getNpc() != null ? target.getHeadIcon() : null
+        ).orElse(null);
     }
 
     private boolean clickTargetOnClientThread(Rs2NpcModel target, String action) {
         if (target == null) return false;
-        Boolean clicked = Microbot.getClientThread().invoke(() -> {
+        return Boolean.TRUE.equals(Microbot.getClientThread().runOnClientThreadOptional(() -> {
             try {
                 return target.click(action);
             } catch (Exception e) {
                 return false;
             }
-        });
-        return Boolean.TRUE.equals(clicked);
+        }).orElse(false));
     }
 
     private void attackNearestGorillaOnClientThread() {
-        Microbot.getClientThread().invoke(() -> {
+        Microbot.getClientThread().runOnClientThreadOptional(() -> {
             try {
                 var gorilla = Microbot.getRs2NpcCache().query().withName("Demonic gorilla").nearest();
                 if (gorilla != null) {
-                    gorilla.interact("Attack");
+                    gorilla.click("Attack");
                 }
-            } catch (Exception ignored) {
+                return true;
+            } catch (Exception e) {
+                return false;
             }
         });
     }
