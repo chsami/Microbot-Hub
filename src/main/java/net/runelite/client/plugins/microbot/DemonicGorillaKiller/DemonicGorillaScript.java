@@ -257,13 +257,13 @@ public class DemonicGorillaScript extends Script {
                 logOnceToChat("Out of combat for 6 seconds, forcing new target");
                 currentTarget = getTarget(true);
                 if (currentTarget != null) {
-                    clickTargetOnClientThread(currentTarget, "Attack");
+                    clickTarget(currentTarget, "Attack");
                 } else {
                     logOnceToChat("Unable to force new target, walking to gorillas and trying again");
                     Rs2Walker.walkTo(GORILLA_LOCATION);
                     currentTarget = getTarget(true);
                     if (currentTarget == null) {
-                        attackNearestGorillaOnClientThread();
+                        attackNearestGorilla();
                     }
                 }
                 outOfCombatTime = null; // Reset after forcing new target
@@ -330,7 +330,7 @@ public class DemonicGorillaScript extends Script {
                         if (config.enableAutoSpecialAttacks()) {
                             Rs2Combat.setSpecState(true, 500);
                         }
-                        var didWeAttack = clickTargetOnClientThread(currentTarget, "Attack");
+                        var didWeAttack = clickTarget(currentTarget, "Attack");
                         if (didWeAttack) {
                             failedAttacks = 0;
                         } else {
@@ -571,7 +571,7 @@ public class DemonicGorillaScript extends Script {
         return result;
     }
 
-    // ==== Client-thread helper methods ====
+    // ==== Client-thread helper methods (reads only) ====
 
     private boolean isTargetDead(Rs2NpcModel target) {
         if (target == null) return true;
@@ -601,29 +601,21 @@ public class DemonicGorillaScript extends Script {
         ).orElse(null);
     }
 
-    private boolean clickTargetOnClientThread(Rs2NpcModel target, String action) {
-        if (target == null) return false;
-        return Boolean.TRUE.equals(Microbot.getClientThread().runOnClientThreadOptional(() -> {
-            try {
-                return target.click(action);
-            } catch (Exception e) {
-                return false;
-            }
-        }).orElse(false));
+    // ==== Script-thread click helpers ====
+    // Rs2NpcModel.click() handles its own client-thread reads internally, so these
+    // must run on the script thread. Running them on the client thread only queued
+    // the click and returned immediately, allowing clicks to pile up across loop
+    // iterations, and bypassed reachability/camera/popup handling.
+
+    private boolean clickTarget(Rs2NpcModel target, String action) {
+        return target != null && target.click(action);
     }
 
-    private void attackNearestGorillaOnClientThread() {
-        Microbot.getClientThread().runOnClientThreadOptional(() -> {
-            try {
-                var gorilla = Microbot.getRs2NpcCache().query().withName("Demonic gorilla").nearest();
-                if (gorilla != null) {
-                    gorilla.click("Attack");
-                }
-                return true;
-            } catch (Exception e) {
-                return false;
-            }
-        });
+    private void attackNearestGorilla() {
+        Rs2NpcModel gorilla = Microbot.getRs2NpcCache().query().withName("Demonic gorilla").nearestOnClientThread();
+        if (gorilla != null) {
+            gorilla.click("Attack");
+        }
     }
 
     private WorldPoint findSafeTile(WorldPoint playerLocation, List<WorldPoint> dangerousWorldPoints) {
