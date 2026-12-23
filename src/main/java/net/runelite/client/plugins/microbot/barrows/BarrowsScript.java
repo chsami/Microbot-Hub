@@ -76,7 +76,8 @@ public class BarrowsScript extends Script {
     private static final String STAFF_OUT_OF_CHARGES_MESSAGE = "Barrows stopped: your staff is out of charges. Recharge it, then start Barrows again.";
 
     /** Invalidates prior scheduled loops across plugin restarts / duplicate run() calls. */
-    private static final AtomicInteger RUN_GENERATION = new AtomicInteger();
+    static final AtomicInteger RUN_GENERATION = new AtomicInteger();
+    private static boolean breakLockHeld = false;
     private static volatile ScheduledFuture<?> activeMainFuture;
     private static volatile long lastErrorLogMs = 0;
 
@@ -282,9 +283,7 @@ public class BarrowsScript extends Script {
                         }
                     }
 
-                    if(BreakHandlerScript.lockState != null){
-                        BreakHandlerScript.lockState.set(true);
-                    }
+                    holdBreakLock(myGen);
 
                     brotherMounds:
                     for (BarrowsBrothers brother : BarrowsBrothers.values()) {
@@ -779,9 +778,7 @@ public class BarrowsScript extends Script {
                             }
                         }
                         goToNearestBankForRestock();
-                        if(BreakHandlerScript.lockState != null){
-                            BreakHandlerScript.lockState.set(false);
-                        }
+                        clearBreakLock();
                     } else {
                         Rs2Food ourfood = config.food();
                         int ourFoodsID = ourfood.getId();
@@ -3526,7 +3523,7 @@ public class BarrowsScript extends Script {
         resetTunnelRoomKills();
         // Cancel walkers / stale loops, but leave mainScheduledFuture for Script.shutdown()
         // so base cleanup (ShortestPathPlugin.exit, pause/spec reset) still runs.
-        RUN_GENERATION.incrementAndGet();
+        endRunAndReleaseBreakLock();
         stopFutureWalker();
         ScheduledFuture<?> active = activeMainFuture;
         if (active != null) {
@@ -3540,6 +3537,24 @@ public class BarrowsScript extends Script {
             // best-effort restore
         }
         super.shutdown();
+    }
+
+    static synchronized void holdBreakLock(int generation){
+        if(generation == RUN_GENERATION.get() && BreakHandlerScript.lockState.compareAndSet(false, true)){
+            breakLockHeld = true;
+        }
+    }
+
+    static synchronized void clearBreakLock(){
+        breakLockHeld = false;
+        BreakHandlerScript.lockState.set(false);
+    }
+
+    private static synchronized void endRunAndReleaseBreakLock(){
+        RUN_GENERATION.incrementAndGet();
+        if(breakLockHeld){
+            clearBreakLock();
+        }
     }
 
     private void stopAllScriptTasks(){
