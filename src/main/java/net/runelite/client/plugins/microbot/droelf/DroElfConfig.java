@@ -24,7 +24,7 @@ public interface DroElfConfig extends Config {
     @ConfigItem(keyName = "dodgyAmount", name = "Dodgy necklaces", description = "Number withdrawn each trip.", position = 4, section = consumables)
     default int dodgyAmount() { return 5; }
 
-    @ConfigItem(keyName = "keepItems", name = "Keep items", description = "Comma-separated item names to retain when banking.", position = 5, section = consumables)
+    @ConfigItem(keyName = "keepItems", name = "Keep items", description = "Comma-separated item names to keep in the inventory when banking. Coins and Crystal shards are banked unless you list them here.", position = 5, section = consumables)
     default String keepItems() { return ""; }
 
     @ConfigItem(keyName = "keepItemsAboveValue", name = "Keep items above value", description = "Do not drop items worth at least this many coins.", position = 6, section = consumables)
