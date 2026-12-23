@@ -105,6 +105,7 @@ public final class CombatActivity extends WalkingActivity {
     /** One kit for the whole activity: what it learned at one bank visit (a short top-up) must reach the next. */
     private final Kit supplyKit;
     private boolean styleSet;
+    private Rs2CombatSpells spell;
     private int bankVisits;
     private boolean fled;
     private Spot spot;
@@ -194,6 +195,7 @@ public final class CombatActivity extends WalkingActivity {
             Outcome o = whileWalking(null, () -> kit.prepare(Needs.forTask(task, s), keep(s)));
             if (o.getKind() != Outcome.Kind.DONE) return o;
             kit = null;
+            spell = GearPlan.magic(s, task.target()).getSpell();
             spot = null;
             styleSet = false;
             if (fled && lowHp() && food() == 0) startRest(now);
@@ -213,7 +215,7 @@ public final class CombatActivity extends WalkingActivity {
         if (!styleSet) {
             // a bow's styles read the same without ammo, but an attack without it does nothing
             if (skill == Skill.RANGED && wieldArrows(s)) return Outcome.cont();
-            String why = CombatStyle.ensure(style, choices.getProtectedSkills(), spell(s));
+            String why = CombatStyle.ensure(style, choices.getProtectedSkills(), spell);
             if (why != null) return Outcome.parked(why);
             styleSet = true;
         }
@@ -826,7 +828,7 @@ public final class CombatActivity extends WalkingActivity {
         if (skill != Skill.MAGIC) return null;
         int carried = casts(s, s.getInventory());
         // not Rs2Magic.canCast: it opens the Magic tab on every call
-        if (stocked(carried, GearPlan.castsLeft(spell(s), GearPlan.xpNeeded(s, task.target())))) return null;
+        if (stocked(carried, GearPlan.castsLeft(spell, GearPlan.xpNeeded(s, task.target())))) return null;
         if (!s.isBankKnown() || casts(s, GearPlan.ownedMap(s)) > carried) return bank(s);
         return carried > 0 ? null : replan("out of runes");
     }
@@ -843,21 +845,12 @@ public final class CombatActivity extends WalkingActivity {
 
     private int casts(AccountSnapshot s, Map<Integer, Integer> runes) {
         int casts = Integer.MAX_VALUE;
-        for (Map.Entry<Integer, Integer> e : GearPlan.cost(spell(s)).entrySet()) {
+        for (Map.Entry<Integer, Integer> e : GearPlan.cost(spell).entrySet()) {
             int staff = GearPlan.staffFor(e.getKey());
             if (staff != 0 && s.getEquipment().containsKey(staff)) continue;
             casts = Math.min(casts, runes.getOrDefault(e.getKey(), 0) / e.getValue());
         }
         return casts;
-    }
-
-    private Rs2CombatSpells spell(AccountSnapshot s) {
-        Map<Integer, Integer> owned = GearPlan.ownedMap(s);
-        for (int rune : new int[]{GearPlan.AIR, GearPlan.WATER, GearPlan.EARTH, GearPlan.FIRE}) {
-            int staff = GearPlan.staffFor(rune);
-            if (!s.getEquipment().containsKey(staff)) owned.remove(staff);
-        }
-        return GearPlan.bestStrike(s.getLevels().getOrDefault(Skill.MAGIC, 1), owned);
     }
 
     private Outcome bank(AccountSnapshot s) {

@@ -390,6 +390,13 @@ class PanelModelTest {
     }
 
     @Test
+    void castsCountTheSpellTheCarriedRunesPayFor() {
+        AccountSnapshot s = snap().levels(Map.of(Skill.MAGIC, 5)).equipment(Map.of(1381, 1)).inventory(Map.of(558, 46))
+                .bank(Map.of(555, 81)).build();
+        assertEquals("casts 46", view(s, EVERYTHING, null, Collections.emptyMap()).getSupplies());
+    }
+
+    @Test
     void upNextSkipsTheCurrentAndDoneTasks() {
         Choices both = Choices.from(Preset.SKILLER, Collections.emptyMap(), true, true, true);
         PanelModel.View v = PanelModel.from(snap().build(), both, task(ApTask.MINING_5, Collections.emptyMap()),
