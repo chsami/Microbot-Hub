@@ -28,6 +28,7 @@ import java.lang.reflect.Field;
 import java.lang.reflect.Method;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 import java.util.concurrent.Callable;
 import java.util.function.Supplier;
@@ -172,6 +173,18 @@ class SlayerTargetSelectionTest {
 
         verify(caged).click("Attack");
         verify(task).click("Attack");
+    }
+
+    @Test
+    void cantReachMessageAfterTaskTargetClickDoesNotStartCooldown() throws Exception {
+        Rs2NpcModel task = npc("Abyssal demon", false, -1, false);
+        when(task.getIndex()).thenReturn(301);
+
+        handleCombat();
+        verify(task).click("Attack");
+        script.onCantReachMessage();
+
+        assertTrue(((Map<?, ?>) getField("unreachableNpcCooldowns")).isEmpty());
     }
 
     @Test

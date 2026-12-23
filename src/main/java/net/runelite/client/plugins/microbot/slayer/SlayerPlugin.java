@@ -37,7 +37,7 @@ import java.awt.*;
         tags = {"slayer", "combat", "task"},
         authors = {"Big L"},
         version = SlayerPlugin.version,
-        minClientVersion = "2.1.11",
+        minClientVersion = "2.6.75",
         enabledByDefault = PluginConstants.DEFAULT_ENABLED,
         isExternal = PluginConstants.IS_EXTERNAL
 )
