@@ -543,7 +543,7 @@ public class RepairSession extends Session {
         }
 
         log.debug("[RepairSession] Repairing strut (ID: {})", targetStrutId);
-        if (clickOnMyFloor(target, "Repair")) {
+        if (clickOnMyFloor(target, strutAction(target))) {
             applyActionCooldown();
             brokenBeforeClick   = countBrokenStruts();
             animStartObserved   = false;
@@ -708,6 +708,17 @@ public class RepairSession extends Session {
         targetStrutId    = chosen.getId();
         log.debug("[RepairSession] Selected random strut at {} (ID: {}) from {} options",
                 targetStrutPoint, targetStrutId, struts.size());
+    }
+
+    static final String STRUT_ACTION = "Hammer";
+    static final String STRUT_LEGACY_ACTION = "Repair";
+
+    static String strutAction(Rs2TileObjectModel strut) {
+        String offered = strut.findAction(STRUT_ACTION);
+        if (offered == null) {
+            offered = strut.findAction(STRUT_LEGACY_ACTION);
+        }
+        return offered != null ? offered : STRUT_ACTION;
     }
 
     private Rs2TileObjectModel findStrutAt(WorldPoint wp, int id) {
