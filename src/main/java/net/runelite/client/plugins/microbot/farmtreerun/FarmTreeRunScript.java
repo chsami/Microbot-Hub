@@ -543,12 +543,10 @@ public class FarmTreeRunScript extends Script {
             if (!Rs2Inventory.interact(net.runelite.api.ItemID.TELEPORT_TO_HOUSE, "Break")) return;
             sleepUntil(net.runelite.client.plugins.microbot.util.poh.PohTeleports::isInHouse, 8000);
         }
-        if (!canContinueInteraction() || !net.runelite.client.plugins.microbot.util.poh.PohTeleports.isInHouse()) return;
-        if (best instanceof net.runelite.client.plugins.microbot.util.poh.PohTransport) {
-            ((net.runelite.client.plugins.microbot.util.poh.PohTransport) best).execute();
-        } else {
-            Rs2Walker.walkTo(best.getDestination(), 3);
-        }
+    }
+
+    static int houseTabletCount(int selectedPatchCount) {
+        return selectedPatchCount + 3;
     }
 
     private boolean canContinueInteraction() {
@@ -752,7 +750,8 @@ public class FarmTreeRunScript extends Script {
                 addFirstTravelItem(items, net.runelite.api.ItemID.BOOK_OF_THE_DEAD, net.runelite.api.ItemID.KHAREDSTS_MEMOIRS);
             }
             if (config.preferHouseTravel()) {
-                items.add(new FarmingItem(net.runelite.api.ItemID.TELEPORT_TO_HOUSE, 10));
+                items.add(new FarmingItem(net.runelite.api.ItemID.TELEPORT_TO_HOUSE,
+                        houseTabletCount(treeSaplingsCount + fruitTreeSaplingsCount + hardTreeSaplingsCount)));
             }
             if (config.travelQuetzal()) {
                 addFirstTravelItem(items, net.runelite.api.ItemID.PERFECTED_QUETZAL_WHISTLEI,
