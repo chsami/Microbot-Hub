@@ -220,17 +220,13 @@ public class VorkathScript extends Script {
                                 return;
                             }
                             Rs2ItemModel ammo = Rs2Equipment.get(EquipmentInventorySlot.AMMO);
-                            if (ammo == null) {
-                                log(NO_AMMO_IN_SETUP_MESSAGE, Level.WARN);
-                                Microbot.showMessage(NO_AMMO_IN_SETUP_MESSAGE);
-                                Microbot.stopPlugin(VorkathPlugin.class);
-                                return;
+                            if (ammo != null) {
+                                primaryBolts = ammo.getName();
                             }
-                            primaryBolts = ammo.getName();
-                            if (!hasRellekkaTravel()) {
-                                String noRellekkaMessage = noRellekkaTravelMessage(config.pohInRellekka());
-                                log(noRellekkaMessage, Level.WARN);
-                                Microbot.showMessage(noRellekkaMessage);
+                            String tripBlocker = tripStartBlocker(ammo != null, hasRellekkaTravel(), config.pohInRellekka());
+                            if (tripBlocker != null) {
+                                log(tripBlocker, Level.WARN);
+                                Microbot.showMessage(tripBlocker);
                                 Microbot.stopPlugin(VorkathPlugin.class);
                                 return;
                             }
@@ -651,6 +647,16 @@ public class VorkathScript extends Script {
             return hasHouseTeleportRunes.getAsBoolean() || carried.test("Teleport to house");
         }
         return carried.test("Rellekka teleport");
+    }
+
+    static String tripStartBlocker(boolean hasAmmo, boolean hasRellekkaTravel, boolean pohInRellekka) {
+        if (!hasAmmo) {
+            return NO_AMMO_IN_SETUP_MESSAGE;
+        }
+        if (!hasRellekkaTravel) {
+            return noRellekkaTravelMessage(pohInRellekka);
+        }
+        return null;
     }
 
     static String noRellekkaTravelMessage(boolean pohInRellekka) {

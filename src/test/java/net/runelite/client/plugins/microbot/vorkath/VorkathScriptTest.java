@@ -319,37 +319,42 @@ class VorkathScriptTest {
     }
 
     @Test
-    void rellekkaTravelNeedsRellekkaTabsWithoutPohInRellekka() {
-        assertTrue(VorkathScript.canTravelToRellekka(false, "Rellekka teleport"::equals, () -> true));
-        assertFalse(VorkathScript.canTravelToRellekka(false, name -> false, () -> true));
-        assertFalse(VorkathScript.canTravelToRellekka(false, "Teleport to house"::equals, () -> true));
+    void matchedBankVisitWithoutBoltsInTheAmmoSlotStopsInsteadOfStartingATrip() {
+        String blocker = VorkathScript.tripStartBlocker(false, true, false);
+
+        assertEquals(VorkathScript.NO_AMMO_IN_SETUP_MESSAGE, blocker);
+        assertTrue(blocker.startsWith("Vorkath stopped:"));
+        assertTrue(blocker.contains("ammo slot of the 'vorkath' inventory setup"));
+        assertTrue(blocker.contains("start the script again at a bank"));
     }
 
     @Test
-    void rellekkaTravelWithPohInRellekkaNeedsHouseTabsOrRunes() {
-        assertTrue(VorkathScript.canTravelToRellekka(true, name -> false, () -> true));
-        assertTrue(VorkathScript.canTravelToRellekka(true, "Teleport to house"::equals, () -> false));
-        assertFalse(VorkathScript.canTravelToRellekka(true, "Rellekka teleport"::equals, () -> false));
+    void matchedBankVisitWithoutRellekkaTabsStopsInsteadOfBouncingToTeleportToRellekka() {
+        boolean canTravel = VorkathScript.canTravelToRellekka(false, "Teleport to house"::equals, () -> true);
+        String blocker = VorkathScript.tripStartBlocker(true, canTravel, false);
+
+        assertEquals(VorkathScript.noRellekkaTravelMessage(false), blocker);
+        assertTrue(blocker.startsWith("Vorkath stopped:"));
+        assertTrue(blocker.contains("Add Rellekka teleport tabs to your 'vorkath' inventory setup"));
+        assertTrue(blocker.contains("start the script again at a bank"));
     }
 
     @Test
-    void missingRellekkaTravelMessageNamesTheItemAndTheSetup() throws NoSuchMethodException {
+    void matchedBankVisitWithPohInRellekkaButNoHouseTeleportStopsAndNamesTheSetting() throws NoSuchMethodException {
         String label = VorkathConfig.class.getMethod("pohInRellekka").getAnnotation(ConfigItem.class).name();
-        String tabs = VorkathScript.noRellekkaTravelMessage(false);
-        String poh = VorkathScript.noRellekkaTravelMessage(true);
+        boolean canTravel = VorkathScript.canTravelToRellekka(true, "Rellekka teleport"::equals, () -> false);
+        String blocker = VorkathScript.tripStartBlocker(true, canTravel, true);
 
-        assertTrue(tabs.startsWith("Vorkath stopped:"));
-        assertTrue(tabs.contains("Add Rellekka teleport tabs to your 'vorkath' inventory setup"));
-        assertTrue(tabs.contains("start the script again at a bank"));
-        assertTrue(poh.contains("Teleport to house tabs or the runes for Teleport to House"));
-        assertTrue(poh.contains("'" + label + "'"));
+        assertEquals(VorkathScript.noRellekkaTravelMessage(true), blocker);
+        assertTrue(blocker.contains("Teleport to house tabs or the runes for Teleport to House"));
+        assertTrue(blocker.contains("'" + label + "'"));
     }
 
     @Test
-    void missingAmmoStopMessageAsksForBoltsInTheSetupAmmoSlot() {
-        assertTrue(VorkathScript.NO_AMMO_IN_SETUP_MESSAGE.startsWith("Vorkath stopped:"));
-        assertTrue(VorkathScript.NO_AMMO_IN_SETUP_MESSAGE.contains("ammo slot of the 'vorkath' inventory setup"));
-        assertTrue(VorkathScript.NO_AMMO_IN_SETUP_MESSAGE.contains("start the script again at a bank"));
+    void matchedBankVisitWithBoltsAndRellekkaTravelStartsTheTrip() {
+        assertNull(VorkathScript.tripStartBlocker(true, VorkathScript.canTravelToRellekka(false, "Rellekka teleport"::equals, () -> false), false));
+        assertNull(VorkathScript.tripStartBlocker(true, VorkathScript.canTravelToRellekka(true, name -> false, () -> true), true));
+        assertNull(VorkathScript.tripStartBlocker(true, VorkathScript.canTravelToRellekka(true, "Teleport to house"::equals, () -> false), true));
     }
 
     @Test
