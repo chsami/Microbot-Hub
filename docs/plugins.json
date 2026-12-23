@@ -55,8 +55,8 @@
             "combat",
             "task"
         ],
-        "version": "1.1.13",
-        "minClientVersion": "2.1.11",
+        "version": "1.1.14",
+        "minClientVersion": "2.6.75",
         "authors": [
             "Big L"
         ],
@@ -64,8 +64,8 @@
         "cardUrl": "",
         "disable": false,
         "addedAt": "2026-02-10T21:45:13Z",
-        "sha256": "169193b17c24b465acbef99586f19de78992d800afd640cb38bbb8b06d7704ea",
-        "url": "https://github.com/chsami/Microbot-Hub/releases/download/latest-release/slayerplugin-1.1.13.jar"
+        "sha256": "ec55cb87fbcb0301a6d5963fd42167d3c4f1cf498024bdfd3d81e726133f2060",
+        "url": "https://github.com/chsami/Microbot-Hub/releases/download/latest-release/slayerplugin-1.1.14.jar"
     },
     {
         "internalName": "LunarTabletsPlugin",
@@ -141,7 +141,7 @@
             "quest",
             "irked"
         ],
-        "version": "1.0.4",
+        "version": "1.0.7",
         "minClientVersion": "2.6.72",
         "authors": [
             "irkedMATT"
@@ -150,8 +150,8 @@
         "cardUrl": "https://chsami.github.io/Microbot-Hub/AccountStarterPlugin/assets/card.png",
         "disable": false,
         "addedAt": "2026-11-29T21:31:48Z",
-        "sha256": "ae38b24b1338c8323647cd5c7056699d4b42fae69dddcd867f44dfecb597370b",
-        "url": "https://github.com/chsami/Microbot-Hub/releases/download/latest-release/accountstarterplugin-1.0.4.jar"
+        "sha256": "5cee9ff851179e13c60fb4b82841c7a2d4941cc7941a9c5e5477088e4c9ba54f",
+        "url": "https://github.com/chsami/Microbot-Hub/releases/download/latest-release/accountstarterplugin-1.0.7.jar"
     },
     {
         "internalName": "AutoMiningPlugin",
@@ -628,7 +628,7 @@
             "prifddinas",
             "microbot"
         ],
-        "version": "1.0.6",
+        "version": "1.0.7",
         "minClientVersion": "2.6.55",
         "authors": [
             "Dro"
@@ -637,8 +637,8 @@
         "cardUrl": "https://chsami.github.io/Microbot-Hub/DroElfPlugin/assets/card.png",
         "disable": false,
         "addedAt": "2026-11-12T09:48:43Z",
-        "sha256": "278940d8939c8e3bd9f74de39adc97deb518684d225f87c7450e1ffde889119b",
-        "url": "https://github.com/chsami/Microbot-Hub/releases/download/latest-release/droelfplugin-1.0.6.jar"
+        "sha256": "9d7ac795b2500135423f0a1153d97dd56623d79df89bfd27688dd4373893e6c7",
+        "url": "https://github.com/chsami/Microbot-Hub/releases/download/latest-release/droelfplugin-1.0.7.jar"
     },
     {
         "internalName": "ButterflyCatcherPlugin",
@@ -2160,8 +2160,8 @@
             "see1duck",
             "microbot"
         ],
-        "version": "0.0.24",
-        "minClientVersion": "2.6.24",
+        "version": "0.0.25",
+        "minClientVersion": "2.6.37",
         "authors": [
             "See1Duck"
         ],
@@ -2169,8 +2169,8 @@
         "cardUrl": "https://chsami.github.io/Microbot-Hub/MahoganyHomesPlugin/assets/card.png",
         "disable": false,
         "addedAt": "2025-09-24T20:16:06Z",
-        "sha256": "77dc3236a7811ff217a4594d63b7576e890c9c4018635117576ea9299b6d5ae7",
-        "url": "https://github.com/chsami/Microbot-Hub/releases/download/latest-release/mahoganyhomesplugin-0.0.24.jar"
+        "sha256": "3d104c15356acc17880194bac02187434f4c94d241afcb029c5898fcc3b10018",
+        "url": "https://github.com/chsami/Microbot-Hub/releases/download/latest-release/mahoganyhomesplugin-0.0.25.jar"
     },
     {
         "internalName": "AttackTimerMetronomePlugin",
@@ -2228,7 +2228,7 @@
             "training",
             "gem"
         ],
-        "version": "1.0.7",
+        "version": "1.0.8",
         "minClientVersion": "2.6.32",
         "authors": [
             "TaF"
@@ -2237,8 +2237,8 @@
         "cardUrl": "https://chsami.github.io/Microbot-Hub/GemCrabKillerPlugin/assets/GemStoneCrab.png",
         "disable": false,
         "addedAt": "2025-09-24T20:16:06Z",
-        "sha256": "be80ae2e0454f55e91f86e49325baf63adfa39650b84b2c0d5415c2f34453fc3",
-        "url": "https://github.com/chsami/Microbot-Hub/releases/download/latest-release/gemcrabkillerplugin-1.0.7.jar"
+        "sha256": "f9e964c0fc3d0822b595aa8031d1ef79f426e7df9b973a5c305364e290517d3a",
+        "url": "https://github.com/chsami/Microbot-Hub/releases/download/latest-release/gemcrabkillerplugin-1.0.8.jar"
     },
     {
         "internalName": "MageTrainingArenaPlugin",
@@ -3344,7 +3344,7 @@
             "xp",
             "microbot"
         ],
-        "version": "1.0.2",
+        "version": "1.0.3",
         "minClientVersion": "2.0.13",
         "authors": [
             "Unknown Author"
@@ -3353,8 +3353,8 @@
         "cardUrl": "",
         "disable": false,
         "addedAt": "2025-09-24T20:16:06Z",
-        "sha256": "210ed662d296a0c050ad3b5ff5190e7ed20bc85ae7eb41aa7904788fd5005eb7",
-        "url": "https://github.com/chsami/Microbot-Hub/releases/download/latest-release/tzhaarvenatorbowplugin-1.0.2.jar"
+        "sha256": "b945ae85a870e749b2493d8e86fe5e14556f79e94a585bf5ef795e99b913de4f",
+        "url": "https://github.com/chsami/Microbot-Hub/releases/download/latest-release/tzhaarvenatorbowplugin-1.0.3.jar"
     },
     {
         "internalName": "CraftingPlugin",
@@ -3563,7 +3563,7 @@
             "vorkath",
             "microbot"
         ],
-        "version": "1.3.21",
+        "version": "1.3.22",
         "minClientVersion": "1.9.9.1",
         "authors": [
             "Mocrosoft"
@@ -3572,8 +3572,8 @@
         "cardUrl": "https://chsami.github.io/Microbot-Hub/VorkathPlugin/assets/card.png",
         "disable": false,
         "addedAt": "2025-09-03T12:48:58Z",
-        "sha256": "756eb8438fc85592d2d966c93ee15d64ccf8854a07b54624591433b680937b96",
-        "url": "https://github.com/chsami/Microbot-Hub/releases/download/latest-release/vorkathplugin-1.3.21.jar"
+        "sha256": "1a6d1bc01aa1e1e49256dfc08af2c004adf90c8111bf33b1b4ffb797d1b59215",
+        "url": "https://github.com/chsami/Microbot-Hub/releases/download/latest-release/vorkathplugin-1.3.22.jar"
     },
     {
         "internalName": "FlipperPlugin",
@@ -3797,7 +3797,7 @@
         "cardUrl": "",
         "disable": false,
         "addedAt": "2025-09-24T20:16:06Z",
-        "sha256": "caf0c3b603e930db6eaad6be582fcfbd28b8fabf3e093be25b217849f0281fe2",
+        "sha256": "2b8d6df6b350c27ebe28e576eb605ab425097e2b17347cb6e3aa03944ec697cf",
         "url": "https://github.com/chsami/Microbot-Hub/releases/download/latest-release/demonicgorillaplugin-1.2.5.jar"
     },
     {
@@ -4001,7 +4001,7 @@
             "Farming",
             "Tree run"
         ],
-        "version": "1.2.9",
+        "version": "1.2.12",
         "minClientVersion": "2.6.43",
         "authors": [
             "Acun"
@@ -4010,8 +4010,8 @@
         "cardUrl": "https://chsami.github.io/Microbot-Hub/FarmTreeRunPlugin/assets/card.jpg",
         "disable": false,
         "addedAt": "2025-09-13T21:26:13Z",
-        "sha256": "337d271344bdfd1c235877aac493ee4a967f4bb7389975a3025a25bc5f3e66f9",
-        "url": "https://github.com/chsami/Microbot-Hub/releases/download/latest-release/farmtreerunplugin-1.2.9.jar"
+        "sha256": "796126760cbf34d10ed40433e6bfef43e4f9a3d090c0d50cfe06cb7c0c69c2c9",
+        "url": "https://github.com/chsami/Microbot-Hub/releases/download/latest-release/farmtreerunplugin-1.2.12.jar"
     },
     {
         "internalName": "ActionReplayPlugin",
@@ -4092,7 +4092,7 @@
             "money making",
             "skilling"
         ],
-        "version": "1.2.8",
+        "version": "1.2.9",
         "minClientVersion": "2.6.43",
         "authors": [
             "Mocrosoft"
@@ -4101,8 +4101,8 @@
         "cardUrl": "https://chsami.github.io/Microbot-Hub/HerbrunPlugin/assets/card.jpg",
         "disable": false,
         "addedAt": "2025-09-14T00:06:02Z",
-        "sha256": "5c7b437500cfc87f84e1d8b8ba2ad286caed902669aee984914f0b2624857c1d",
-        "url": "https://github.com/chsami/Microbot-Hub/releases/download/latest-release/herbrunplugin-1.2.8.jar"
+        "sha256": "9ca93693bd4722d0245e2401ce95cb17168195f4d3192160653daf6fa21e37b1",
+        "url": "https://github.com/chsami/Microbot-Hub/releases/download/latest-release/herbrunplugin-1.2.9.jar"
     },
     {
         "internalName": "DeadFallTrapHunterPlugin",

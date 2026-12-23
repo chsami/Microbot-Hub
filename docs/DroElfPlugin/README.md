@@ -22,11 +22,12 @@ Dro Elf Thieving pickpockets elves in Prifddinas. On start it locks onto the nea
 
 - **Low HP:** at or below **Eat below HP %** it eats. With nothing to eat (or **Use food** off) it stops and shows a message.
 - **Out of supplies:** if the bank has none of the food, Dodgy necklaces or Shadow Veil supplies it needs, it stops and names what is missing.
+- **No room after banking:** if your kept items, food and necklaces leave fewer than 2 free slots, it stops at the bank instead of walking back and forth. Lower **Food amount** or **Dodgy necklaces**, or remove items from **Keep items**.
 - **AFK breaks** are capped at 10 minutes so they stay under the game's idle logout.
 
 ## Full inventory
 
-With fewer than 2 free slots it drops empty Jugs, then food above the set amount, then the cheapest tradeable items worth less than **Keep items above value**. Untradeable items (Crystal shards, your own gear), coins, coin pouches, Enhanced crystal teleport seeds, supplies and anything in **Keep items** are never dropped. If that still doesn't free space, it banks.
+With fewer than 2 free slots it drops empty Jugs, then food above the set amount, then the cheapest tradeable items worth less than **Keep items above value**. Untradeable items (Crystal shards, your own gear), coins, coin pouches, Enhanced crystal teleport seeds, supplies and anything in **Keep items** are never dropped. If that still doesn't free space, it banks. When it banks, coins and Crystal shards are deposited too, unless you list them in **Keep items**.
 
 ## Walking
 
