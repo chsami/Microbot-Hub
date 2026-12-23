@@ -125,6 +125,8 @@ public class SlayerScript extends Script {
     private static final int TAKEN_NPC_COOLDOWN_MS = 30000;
     private static final int TAKEN_MESSAGE_WINDOW_MS = 5000;
     private final Map<Integer, Long> takenNpcCooldowns = new ConcurrentHashMap<>();
+    private static final int UNREACHABLE_NPC_COOLDOWN_MS = 60000;
+    private final Map<Integer, Long> unreachableNpcCooldowns = new ConcurrentHashMap<>();
     private volatile int lastAttackTargetIndex = -1;
     private volatile long lastAttackClickAt = 0;
     private volatile String lastAttackTargetName = null;
@@ -3062,6 +3064,7 @@ public class SlayerScript extends Script {
                     Rs2NpcModel anyAttacker = findAnyNpcAttackingUs();
                     if (anyAttacker != null) {
                         log.info("Fallback: Attacking {} that is attacking us (at task location)", anyAttacker.getName());
+                        rememberAttackTarget(anyAttacker);
                         if (anyAttacker.click("Attack")) {
                             sleepUntil(Rs2Player::isInteracting, 1000);
                         }
@@ -3120,6 +3123,7 @@ public class SlayerScript extends Script {
                     Rs2NpcModel anyAttacker = findAnyNpcAttackingUs();
                     if (anyAttacker != null) {
                         log.info("Fallback: Retaliating against {} (at task location, not in target list)", anyAttacker.getName());
+                        rememberAttackTarget(anyAttacker);
                         if (anyAttacker.click("Attack")) {
                             sleepUntil(Rs2Player::isInteracting, 1000);
                         }
@@ -3298,6 +3302,23 @@ public class SlayerScript extends Script {
         log.info(targetTakenMessage(lastAttackTargetName, TAKEN_NPC_COOLDOWN_MS / 1000));
     }
 
+    public void onCantReachMessage() {
+        int index = lastAttackTargetIndex;
+        long now = System.currentTimeMillis();
+        if (index < 0 || now - lastAttackClickAt > TAKEN_MESSAGE_WINDOW_MS) {
+            return;
+        }
+        unreachableNpcCooldowns.put(index, now + UNREACHABLE_NPC_COOLDOWN_MS);
+        log.info("{} can't be reached - not retaliating against it for {} seconds",
+                lastAttackTargetName == null ? "Target" : lastAttackTargetName, UNREACHABLE_NPC_COOLDOWN_MS / 1000);
+    }
+
+    private void rememberAttackTarget(Rs2NpcModel target) {
+        lastAttackTargetIndex = target.getIndex();
+        lastAttackTargetName = target.getName();
+        lastAttackClickAt = System.currentTimeMillis();
+    }
+
     /**
      * Hops to a new world to avoid crashed spots.
      * Uses the configured world list if provided, otherwise picks a random members world.
@@ -3339,6 +3360,7 @@ public class SlayerScript extends Script {
             crashDetectionStartTime = 0;
             lastWorldHopTime = System.currentTimeMillis();
             takenNpcCooldowns.clear();
+            unreachableNpcCooldowns.clear();
 
             log.info("Successfully hopped to world {}", world);
         } catch (Exception e) {
@@ -3428,10 +3450,14 @@ public class SlayerScript extends Script {
      * Used as a fallback when variant/target list doesn't match.
      */
     private Rs2NpcModel findAnyNpcAttackingUs() {
+        long now = System.currentTimeMillis();
+        unreachableNpcCooldowns.values().removeIf(expiry -> expiry <= now);
         return Microbot.getRs2NpcCache().query()
                 .where(npc -> npc.getName() != null)
                 .where(npc -> npc.getInteracting() == Microbot.getClient().getLocalPlayer())
                 .where(SlayerScript::isLivingTarget)
+                .where(npc -> !unreachableNpcCooldowns.containsKey(npc.getIndex()))
+                .where(Rs2NpcModel::isReachable)
                 .firstOnClientThread();
     }
 
