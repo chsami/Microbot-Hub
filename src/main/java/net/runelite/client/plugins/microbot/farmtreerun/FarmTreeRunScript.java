@@ -26,6 +26,7 @@ import net.runelite.client.plugins.microbot.util.npc.Rs2Npc;
 import net.runelite.client.plugins.microbot.util.npc.Rs2NpcModel;
 import net.runelite.client.plugins.microbot.util.player.Rs2Player;
 import net.runelite.client.plugins.microbot.util.walker.Rs2Walker;
+import net.runelite.client.util.Text;
 import org.slf4j.event.Level;
 
 import javax.inject.Inject;
@@ -1103,10 +1104,20 @@ public class FarmTreeRunScript extends Script {
                 && sleepUntil(() -> Rs2Inventory.itemQuantity(compostItemId) < compostBefore
                 || Microbot.getClient().getSkillExperience(Skill.FARMING) > xpBefore, COMPOST_TIMEOUT_MS);
         if (!compostApplied) {
-            Microbot.log("[FarmTreeRun] Compost not confirmed: patch=" + compostPatch
-                    + " attempt=" + compostAttempts + "/" + MAX_COMPOST_ATTEMPTS);
+            Microbot.log("[FarmTreeRun] " + compostNotConfirmedMessage(config.compostType(), compostPatch, compostAttempts));
         }
         return compostApplied;
+    }
+
+    static String compostNotConfirmedMessage(CompostType compostType, Patch patch, int attempt) {
+        String patchName = Text.titleCase(patch).replace("Priffddinas", "Prifddinas");
+        if (attempt < MAX_COMPOST_ATTEMPTS) {
+            return compostType + " not confirmed on the " + patchName
+                    + " (try " + attempt + " of " + MAX_COMPOST_ATTEMPTS + "). Trying again.";
+        }
+        return "Could not confirm " + compostType + " on the " + patchName + " after " + MAX_COMPOST_ATTEMPTS
+                + " tries. Planting the sapling anyway. If the patch was already composted, you can ignore this; "
+                + "otherwise this tree may grow without compost.";
     }
 
     private void handlePickingFruit(Rs2TileObjectModel fruitTreePatch, Patch patch, String exactAction) {

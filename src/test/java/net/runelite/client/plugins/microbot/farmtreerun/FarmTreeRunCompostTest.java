@@ -144,6 +144,23 @@ class FarmTreeRunCompostTest {
     }
 
     @Test
+    void lastUnconfirmedAttemptSaysTheSaplingIsPlantedAnyway() throws Exception {
+        useCompostType(CompostType.ULTRACOMPOST);
+
+        for (int i = 0; i <= FarmTreeRunScript.MAX_COMPOST_ATTEMPTS; i++) {
+            plant();
+        }
+
+        microbot.verify(() -> Microbot.log("[FarmTreeRun] Ultracompost not confirmed on the "
+                + "Prifddinas Crystal Tree Patch (try 1 of 3). Trying again."));
+        microbot.verify(() -> Microbot.log("[FarmTreeRun] Ultracompost not confirmed on the "
+                + "Prifddinas Crystal Tree Patch (try 2 of 3). Trying again."));
+        microbot.verify(() -> Microbot.log("[FarmTreeRun] Could not confirm Ultracompost on the "
+                + "Prifddinas Crystal Tree Patch after 3 tries. Planting the sapling anyway. "
+                + "If the patch was already composted, you can ignore this; otherwise this tree may grow without compost."));
+    }
+
+    @Test
     void failedSaplingClickDoesNotCompostAgain() throws Exception {
         useCompostType(CompostType.ULTRACOMPOST);
         duringCompostWait = () -> quantity = 0;
