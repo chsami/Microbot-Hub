@@ -26,6 +26,7 @@ import net.runelite.client.plugins.microbot.util.npc.Rs2Npc;
 import net.runelite.client.plugins.microbot.util.npc.Rs2NpcModel;
 import net.runelite.client.plugins.microbot.util.player.Rs2Player;
 import net.runelite.client.plugins.microbot.util.walker.Rs2Walker;
+import net.runelite.client.util.Text;
 import org.slf4j.event.Level;
 
 import javax.inject.Inject;
@@ -108,6 +109,8 @@ public class FarmTreeRunScript extends Script {
     public boolean run(FarmTreeRunConfig config) {
         preferHouseTravel = config.preferHouseTravel();
         houseAttemptTarget = null;
+        compostPatch = null;
+        gardenerPatch = null;
         Microbot.log("[FarmTreeRun] Starting diagnostic build; banking=" + config.banking());
         Microbot.enableAutoRunOn = false;
         Rs2Antiban.resetAntibanSettings();
@@ -543,12 +546,10 @@ public class FarmTreeRunScript extends Script {
             if (!Rs2Inventory.interact(net.runelite.api.ItemID.TELEPORT_TO_HOUSE, "Break")) return;
             sleepUntil(net.runelite.client.plugins.microbot.util.poh.PohTeleports::isInHouse, 8000);
         }
-        if (!canContinueInteraction() || !net.runelite.client.plugins.microbot.util.poh.PohTeleports.isInHouse()) return;
-        if (best instanceof net.runelite.client.plugins.microbot.util.poh.PohTransport) {
-            ((net.runelite.client.plugins.microbot.util.poh.PohTransport) best).execute();
-        } else {
-            Rs2Walker.walkTo(best.getDestination(), 3);
-        }
+    }
+
+    static int houseTabletCount(int selectedPatchCount) {
+        return selectedPatchCount + 3;
     }
 
     private boolean canContinueInteraction() {
@@ -752,7 +753,8 @@ public class FarmTreeRunScript extends Script {
                 addFirstTravelItem(items, net.runelite.api.ItemID.BOOK_OF_THE_DEAD, net.runelite.api.ItemID.KHAREDSTS_MEMOIRS);
             }
             if (config.preferHouseTravel()) {
-                items.add(new FarmingItem(net.runelite.api.ItemID.TELEPORT_TO_HOUSE, 10));
+                items.add(new FarmingItem(net.runelite.api.ItemID.TELEPORT_TO_HOUSE,
+                        houseTabletCount(treeSaplingsCount + fruitTreeSaplingsCount + hardTreeSaplingsCount)));
             }
             if (config.travelQuetzal()) {
                 addFirstTravelItem(items, net.runelite.api.ItemID.PERFECTED_QUETZAL_WHISTLEI,
@@ -1015,10 +1017,26 @@ public class FarmTreeRunScript extends Script {
                 : config.selectedTree().getPaymentId();
         int before = getInventoryQuantityIncludingLinked(paymentId);
         Rs2NpcModel treeGardener = Rs2Npc.getNearestNpcWithAction("Pay");
-        if (treeGardener != null && !Rs2Npc.interact(treeGardener, "Pay")) return false;
-
-        if (treeGardener == null) {
-            handleExoticGardeners();
+        if (treeGardener != null) {
+            gardenerPatch = null;
+            if (!Rs2Npc.interact(treeGardener, "Pay")) return false;
+        } else if (isFarmingGuildPatch(patch)) {
+            if (!handleExoticGardeners()) {
+                handleGardenerFailure(config, patch, action, false);
+                return false;
+            }
+            gardenerPatch = null;
+        } else {
+            var transformedGardener = findTransformedGardener(patch);
+            if (transformedGardener == null) {
+                handleGardenerFailure(config, patch, action, false);
+                return false;
+            }
+            if (!transformedGardener.click("Pay")) {
+                handleGardenerFailure(config, patch, action, true);
+                return false;
+            }
+            gardenerPatch = null;
         }
 
         long deadline = System.currentTimeMillis() + 8000;
@@ -1046,6 +1064,122 @@ public class FarmTreeRunScript extends Script {
         return false;
     }
 
+    static final int MAX_GARDENER_ATTEMPTS = 10;
+    private static final int GARDENER_SEARCH_DISTANCE = 20;
+    private Patch gardenerPatch;
+    private int gardenerAttempts;
+
+    private static boolean isFarmingGuildPatch(Patch patch) {
+        return patch == Patch.FARMING_GUILD_TREE_PATCH || patch == Patch.FARMING_GUILD_FRUIT_TREE_PATCH;
+    }
+
+    private static net.runelite.client.plugins.microbot.api.npc.models.Rs2NpcModel findTransformedGardener(Patch patch) {
+        return Microbot.getRs2NpcCache().query()
+                .where(npc -> offersPayment(npc.getNpc().getTransformedComposition()))
+                .nearestOnClientThread(patch.getLocation(), GARDENER_SEARCH_DISTANCE);
+    }
+
+    static boolean offersPayment(NPCComposition composition) {
+        return composition != null && composition.getActions() != null
+                && Arrays.asList(composition.getActions()).contains("Pay");
+    }
+
+    private void handleGardenerFailure(FarmTreeRunConfig config, Patch patch, PaymentKind action, boolean found) {
+        if (patch != gardenerPatch) {
+            gardenerPatch = patch;
+            gardenerAttempts = 0;
+        }
+        gardenerAttempts++;
+        if (gardenerAttempts < MAX_GARDENER_ATTEMPTS) {
+            if (gardenerAttempts == 1) {
+                Microbot.log("[FarmTreeRun] " + (found
+                        ? "Could not click Pay on the gardener at the " + patchName(patch) + " yet. Trying for a few more seconds."
+                        : "Gardener not found at the " + patchName(patch) + " yet. Looking for a few more seconds."));
+            }
+            return;
+        }
+        boolean protecting = isHardTreePatch(patch) ? shouldProtectHardTree(config)
+                : isFruitTreePatch(patch) ? shouldProtectFruitTree(config)
+                : shouldProtectTree(config);
+        String message = gardenerStopReason(patch, found, action == PaymentKind.CLEAR, protecting);
+        Microbot.log(message);
+        SwingUtilities.invokeLater(() -> Microbot.showMessage(message));
+        shutdown();
+    }
+
+    static String gardenerStopReason(Patch patch, boolean found, boolean clearing, boolean protecting) {
+        String problem = found
+                ? "Found the gardener at the " + patchName(patch) + " but could not click Pay"
+                : "Could not find the gardener at the " + patchName(patch);
+        String patchSetting = "'" + patchSettingName(patch) + "' under " + patchSettingSection(patch);
+        if (clearing) {
+            return problem + " to pay for clearing the tree. Turn off " + patchSetting + " to skip it, or clear the tree yourself"
+                    + (protecting ? " and turn off '" + protectSettingName(patch) + "' under Protection" : "")
+                    + ", then start again. Shut down.";
+        }
+        return problem + " to pay for protecting the tree. If it is not protected yet, pay the gardener yourself. "
+                + "Then turn off " + patchSetting + " for this run and start again. Shut down.";
+    }
+
+    static String patchSettingName(Patch patch) {
+        switch (patch) {
+            case GNOME_STRONGHOLD_FRUIT_TREE_PATCH:
+            case GNOME_STRONGHOLD_TREE_PATCH:
+                return "Gnome Stronghold";
+            case TREE_GNOME_VILLAGE_FRUIT_TREE_PATCH:
+                return "Tree gnome village";
+            case FARMING_GUILD_TREE_PATCH:
+            case FARMING_GUILD_FRUIT_TREE_PATCH:
+                return "Farming Guild";
+            case TAVERLEY_TREE_PATCH:
+                return "Taverley";
+            case FALADOR_TREE_PATCH:
+                return "Falador";
+            case LUMBRIDGE_TREE_PATCH:
+                return "Lumbridge";
+            case VARROCK_TREE_PATCH:
+                return "Varrock";
+            case BRIMHAVEN_FRUIT_TREE_PATCH:
+                return "Brimhaven";
+            case CATHERBY_FRUIT_TREE_PATCH:
+                return "Catherby";
+            case LLETYA_FRUIT_TREE_PATCH:
+                return "Lletya";
+            case FOSSIL_TREE_PATCH_A:
+            case FOSSIL_TREE_PATCH_B:
+            case FOSSIL_TREE_PATCH_C:
+                return "Fossil Island";
+            case AUBURNVALE_TREE_PATCH:
+                return "Auburnvale";
+            case KASTORI_FRUIT_TREE_PATCH:
+                return "Kastori";
+            case PRIFFDDINAS_CRYSTAL_TREE_PATCH:
+                return "Prifddinas (Crystal)";
+            case AVIUM_SAVANNAH_HARDWOOD_PATCH:
+                return "Locus Oasis (Avium Savannah)";
+            case ANGLERS_RETREAT_HARDWOOD_PATCH:
+                return "Anglers' Retreat";
+            default:
+                return patchName(patch);
+        }
+    }
+
+    static String patchSettingSection(Patch patch) {
+        return patch.kind == TreeKind.HARD_TREE ? "Hardwood patches"
+                : patch.kind == TreeKind.FRUIT_TREE ? "Fruit tree patches"
+                : "Tree patches";
+    }
+
+    static String protectSettingName(Patch patch) {
+        return patch.kind == TreeKind.HARD_TREE ? "Protect Hard trees"
+                : patch.kind == TreeKind.FRUIT_TREE ? "Protect fruit trees"
+                : "Protect trees";
+    }
+
+    private static String patchName(Patch patch) {
+        return Text.titleCase(patch).replace("Priffddinas", "Prifddinas");
+    }
+
     private boolean handlePlantingTree(Rs2TileObjectModel treePatch, Patch patch, FarmTreeRunConfig config) {
         // Skip if patch is not empty
         if (!isPatchEmpty(patch))
@@ -1053,7 +1187,7 @@ public class FarmTreeRunScript extends Script {
 
         int saplingToUse = getSaplingToUse(patch, config);
 
-        if (useCompostOnPatch(config, patch)) {
+        if (useCompostOnPatch(config, patch) && needsCompost(patch)) {
             boolean hasCompost = Rs2Inventory.hasItem(compostItemId);
             if (!hasCompost && !config.compostType().isReusable()) {
                 hasCompost = withdrawCompostFromLeprechaun(config.compostType());
@@ -1065,9 +1199,9 @@ public class FarmTreeRunScript extends Script {
                     return false;
                 }
             }
-            if (hasCompost) {
-                Rs2Inventory.useItemOnObject(compostItemId, treePatch.getId());
-                Rs2Player.waitForXpDrop(Skill.FARMING, 2000);
+            if (hasCompost && !applyCompost(treePatch.getId())) {
+                Rs2Inventory.deselect();
+                return false;
             }
         }
 
@@ -1078,6 +1212,45 @@ public class FarmTreeRunScript extends Script {
         }
         Rs2Inventory.deselect();
         return false;
+    }
+
+    static final int MAX_COMPOST_ATTEMPTS = 3;
+    private static final int COMPOST_TIMEOUT_MS = 10000;
+    private Patch compostPatch;
+    private int compostAttempts;
+    private boolean compostApplied;
+
+    private boolean needsCompost(Patch patch) {
+        if (patch != compostPatch) {
+            compostPatch = patch;
+            compostAttempts = 0;
+            compostApplied = false;
+        }
+        return !compostApplied && compostAttempts < MAX_COMPOST_ATTEMPTS;
+    }
+
+    private boolean applyCompost(int patchObjectId) {
+        compostAttempts++;
+        int compostBefore = Rs2Inventory.itemQuantity(compostItemId);
+        int xpBefore = Microbot.getClient().getSkillExperience(Skill.FARMING);
+        compostApplied = Rs2Inventory.useItemOnObject(compostItemId, patchObjectId)
+                && sleepUntil(() -> Rs2Inventory.itemQuantity(compostItemId) < compostBefore
+                || Microbot.getClient().getSkillExperience(Skill.FARMING) > xpBefore, COMPOST_TIMEOUT_MS);
+        if (!compostApplied) {
+            Microbot.log("[FarmTreeRun] " + compostNotConfirmedMessage(config.compostType(), compostPatch, compostAttempts));
+        }
+        return compostApplied;
+    }
+
+    static String compostNotConfirmedMessage(CompostType compostType, Patch patch, int attempt) {
+        String patchName = patchName(patch);
+        if (attempt < MAX_COMPOST_ATTEMPTS) {
+            return compostType + " not confirmed on the " + patchName
+                    + " (try " + attempt + " of " + MAX_COMPOST_ATTEMPTS + "). Trying again.";
+        }
+        return "Could not confirm " + compostType + " on the " + patchName + " after " + MAX_COMPOST_ATTEMPTS
+                + " tries. Planting the sapling anyway. If the patch was already composted, you can ignore this; "
+                + "otherwise this tree may grow without compost.";
     }
 
     private void handlePickingFruit(Rs2TileObjectModel fruitTreePatch, Patch patch, String exactAction) {
@@ -1391,9 +1564,9 @@ public class FarmTreeRunScript extends Script {
      * TODO: This method can be replaced/improved if we hardcode each gardener's id inside patch enum.
      * Note that Gagex is also not consistent with action names
      *
-     * @return true if gardener interaction successful, else false
+     * @return true if a farming guild gardener was found, else false
      */
-    private void handleExoticGardeners() {
+    private boolean handleExoticGardeners() {
         var nikkie = Microbot.getRs2NpcCache().query().withName("Nikkie").nearestOnClientThread();
 
         var rosie = Microbot.getRs2NpcCache().query().withName("Rosie").nearestOnClientThread();
@@ -1402,9 +1575,7 @@ public class FarmTreeRunScript extends Script {
         net.runelite.client.plugins.microbot.api.npc.models.Rs2NpcModel npcToInteract = null;
 
         if (rosie == null && nikkie == null) {
-            Microbot.log("Gardeners in farming guild not found. Report this bug.");
-            shutdown();
-
+            return false;
         } else if (nikkie != null && Rs2Player.distanceTo(nikkie.getWorldLocation()) <= 10) {
             npcToInteract = nikkie;
             paymentAction = "Pay (Fruit tree)";
@@ -1414,6 +1585,7 @@ public class FarmTreeRunScript extends Script {
         }
 
         if (npcToInteract != null) npcToInteract.click(paymentAction);
+        return true;
     }
 
     @Override

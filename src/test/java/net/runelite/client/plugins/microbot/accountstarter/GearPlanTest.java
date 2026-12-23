@@ -76,6 +76,33 @@ class GearPlanTest {
     }
 
     @Test
+    void needsCoverTheSpellCombatCastsWhenRunesAreShortOfTheTarget() {
+        assertNeedsCoverSpell(ApTask.MAGIC_10, 5, Map.of(1381, 1, 558, 46, 555, 81), Rs2CombatSpells.WATER_STRIKE, Rs2CombatSpells.WIND_STRIKE);
+        assertNeedsCoverSpell(ApTask.MAGIC_10, 9, Map.of(1381, 1, 558, 100, 557, 22), Rs2CombatSpells.EARTH_STRIKE, Rs2CombatSpells.WIND_STRIKE);
+        assertNeedsCoverSpell(ApTask.MAGIC_20, 13, Map.of(1381, 1, 558, 100, 554, 60), Rs2CombatSpells.FIRE_STRIKE, Rs2CombatSpells.WIND_STRIKE);
+    }
+
+    @Test
+    void needsCoverTheSpellCombatCastsWhenRunesReachTheTarget() {
+        assertNeedsCoverSpell(ApTask.MAGIC_10, 5, Map.of(1381, 1, 558, 110, 555, 110), Rs2CombatSpells.WATER_STRIKE, Rs2CombatSpells.WATER_STRIKE);
+        assertNeedsCoverSpell(ApTask.MAGIC_10, 9, Map.of(1381, 1, 558, 100, 557, 60), Rs2CombatSpells.EARTH_STRIKE, Rs2CombatSpells.EARTH_STRIKE);
+        assertNeedsCoverSpell(ApTask.MAGIC_20, 13, Map.of(1381, 1, 558, 400, 554, 1200), Rs2CombatSpells.FIRE_STRIKE, Rs2CombatSpells.FIRE_STRIKE);
+    }
+
+    private static void assertNeedsCoverSpell(ApTask task, int level, Map<Integer, Integer> bank, Rs2CombatSpells tenCasts,
+                                              Rs2CombatSpells expected) {
+        AccountSnapshot s = AccountSnapshot.builder().levels(Map.of(Skill.MAGIC, level)).bank(bank).build();
+        assertEquals(tenCasts, GearPlan.bestStrike(level, bank));
+        Rs2CombatSpells spell = GearPlan.magic(s, task.target()).getSpell();
+        assertEquals(expected, spell);
+        int staff = GearPlan.bestWeapon(Skill.MAGIC, s).getAsInt();
+        for (int rune : GearPlan.cost(spell).keySet()) {
+            if (GearPlan.staffFor(rune) == staff) continue;
+            assertTrue(Needs.forTask(task, s).stream().anyMatch(n -> n.getAnyOf().contains(rune)), spell + " needs rune " + rune);
+        }
+    }
+
+    @Test
     void magicCastsFollowXpNeeded() {
         AccountSnapshot s = AccountSnapshot.builder().levels(Map.of(Skill.MAGIC, 1)).build();
         Map<Integer, Integer> out = new HashMap<>();

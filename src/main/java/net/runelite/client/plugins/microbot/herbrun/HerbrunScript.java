@@ -10,6 +10,7 @@ import net.runelite.client.config.ConfigManager;
 import net.runelite.client.plugins.microbot.Microbot;
 import net.runelite.client.plugins.microbot.Rs2Leprechaun;
 import net.runelite.client.plugins.microbot.Script;
+import net.runelite.client.plugins.microbot.inventorysetups.InventorySetup;
 import net.runelite.client.plugins.microbot.questhelper.helpers.mischelpers.farmruns.CropState;
 import net.runelite.client.plugins.microbot.questhelper.helpers.mischelpers.farmruns.FarmingHandler;
 import net.runelite.client.plugins.microbot.questhelper.helpers.mischelpers.farmruns.FarmingPatch;
@@ -85,34 +86,19 @@ public class HerbrunScript extends Script {
             if (!Microbot.isLoggedIn()) return;
             if (!super.run()) return;
             if (!initialized) {
-                initialized = true;
                 HerbrunPlugin.status = "Gearing up";
                 populatePatches();
 
                 if (!sleepUntil(() -> !herbPatches.isEmpty(), 1000)) {
                     if (herbPatches.isEmpty()) {
+                        initialized = true;
                         return;
                     }
                 }
 
-                if (config.useInventorySetup()) {
-                    var inventorySetup = new Rs2InventorySetup(config.inventorySetup(), mainScheduledFuture);
-                    if (!inventorySetup.doesInventoryMatch() || !inventorySetup.doesEquipmentMatch()) {
-                        Rs2Walker.walkTo(Rs2Bank.getNearestBank().getWorldPoint(), 20);
-                        if (!inventorySetup.loadEquipment() || !inventorySetup.loadInventory()) {
-                            return;
-                        }
-                        Rs2Bank.closeBank();
-                    }
-                } else {
-                    if (!setupAutoInventory()) {
-                        return;
-                    }
+                if (!gearUp()) {
+                    return;
                 }
-
-                int allotmentRegions = allotmentsByRegion.size();
-                int flowerCount = flowerByRegion.size();
-                log("Will visit " + herbPatches.size() + " herb patches, " + allotmentRegions + " allotment locations, " + flowerCount + " flower patches");
             }
 
             if (currentPatch == null) {
@@ -186,6 +172,52 @@ public class HerbrunScript extends Script {
 
         }, 0, 1000, TimeUnit.MILLISECONDS);
 
+        return true;
+    }
+
+    boolean gearUp() {
+        if (!setupInventory()) {
+            log(setupFailedMessage());
+            Microbot.stopPlugin(plugin);
+            return false;
+        }
+        initialized = true;
+
+        int allotmentRegions = allotmentsByRegion.size();
+        int flowerCount = flowerByRegion.size();
+        log("Will visit " + herbPatches.size() + " herb patches, " + allotmentRegions + " allotment locations, " + flowerCount + " flower patches");
+        return true;
+    }
+
+    private String setupFailedMessage() {
+        if (!config.useInventorySetup()) {
+            return "Herb run stopped before visiting any patch: banking for the run did not finish (see the message above). Fix that, then start Herb runner again.";
+        }
+        InventorySetup setup = config.inventorySetup();
+        if (setup == null) {
+            return "Herb run stopped before visiting any patch: 'Use Inventory Setup' is on but no Inventory Setup is selected."
+                    + " Pick one under 'Inventory Setup Name' in the Herb runner settings, or turn off 'Use Inventory Setup'"
+                    + " to use automatic banking, then start Herb runner again.";
+        }
+        return "Herb run stopped before visiting any patch: could not load Inventory Setup \"" + setup.getName()
+                + "\" from the bank. Check that the bank is reachable and holds every item in the setup, then start Herb runner again.";
+    }
+
+    private boolean setupInventory() {
+        if (!config.useInventorySetup()) {
+            return setupAutoInventory();
+        }
+        if (config.inventorySetup() == null) {
+            return false;
+        }
+        var inventorySetup = new Rs2InventorySetup(config.inventorySetup(), mainScheduledFuture);
+        if (!inventorySetup.doesInventoryMatch() || !inventorySetup.doesEquipmentMatch()) {
+            Rs2Walker.walkTo(Rs2Bank.getNearestBank().getWorldPoint(), 20);
+            if (!inventorySetup.loadEquipment() || !inventorySetup.loadInventory()) {
+                return false;
+            }
+            Rs2Bank.closeBank();
+        }
         return true;
     }
 

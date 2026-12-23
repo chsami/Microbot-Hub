@@ -236,8 +236,8 @@ public final class PanelModel {
         int arrows = s.carried(GearPlan.BRONZE_ARROWS) + s.carried(GearPlan.IRON_ARROWS) + s.carried(GearPlan.TRAINING_ARROWS);
         if (arrows > 0) out.add("arrows " + arrows);
         int casts = Integer.MAX_VALUE;
-        for (Map.Entry<Integer, Integer> e : GearPlan.cost(GearPlan.magic(s.getLevels().getOrDefault(Skill.MAGIC, 1),
-                GearPlan.ownedMap(s), 0).getSpell()).entrySet()) {
+        for (Map.Entry<Integer, Integer> e : GearPlan.cost(GearPlan.bestStrike(s.getLevels().getOrDefault(Skill.MAGIC, 1),
+                GearPlan.carriedMap(s))).entrySet()) {
             int staff = GearPlan.staffFor(e.getKey());
             if (staff != 0 && s.getEquipment().containsKey(staff)) continue;
             casts = Math.min(casts, s.carried(e.getKey()) / e.getValue());

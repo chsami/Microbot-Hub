@@ -9,6 +9,8 @@ import net.runelite.client.plugins.microbot.accountstarter.logic.WildernessGuard
 import net.runelite.client.plugins.microbot.accountstarter.model.ApPath;
 import net.runelite.client.plugins.microbot.accountstarter.model.ApTask;
 import net.runelite.client.plugins.microbot.accountstarter.run.Reach;
+import net.runelite.client.plugins.microbot.shortestpath.pathfinder.CollisionMap;
+import net.runelite.client.plugins.microbot.shortestpath.pathfinder.SplitFlagMap;
 import org.junit.jupiter.api.Test;
 
 import java.util.ArrayList;
@@ -38,6 +40,12 @@ class SpotsTest {
             assertTrue(p.getY() < 3520, p.toString());
             assertTrue(WildernessGuard.destinationSafe(p, WildernessGuardTest.WILD), p.toString());
         }
+    }
+
+    @Test
+    void everyVarrockSpotCanBeStoodOn() {
+        CollisionMap map = new CollisionMap(SplitFlagMap.fromResources());
+        Spots.VARROCK.forEach((npc, p) -> assertFalse(map.isBlocked(p.getX(), p.getY(), p.getPlane()), npc + " " + p));
     }
 
     private static final Set<String> SAFE_THREE = Set.of("Lumbridge chickens", "Lumbridge goblins", "Lumbridge cows");
