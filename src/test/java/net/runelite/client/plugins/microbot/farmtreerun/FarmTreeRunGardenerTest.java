@@ -3,6 +3,8 @@ package net.runelite.client.plugins.microbot.farmtreerun;
 import net.runelite.api.NPC;
 import net.runelite.api.NPCComposition;
 import net.runelite.client.callback.ClientThread;
+import net.runelite.client.config.ConfigItem;
+import net.runelite.client.config.ConfigSection;
 import net.runelite.client.plugins.microbot.Microbot;
 import net.runelite.client.plugins.microbot.Script;
 import net.runelite.client.plugins.microbot.api.npc.Rs2NpcCache;
@@ -21,7 +23,11 @@ import org.mockito.MockedStatic;
 import java.lang.reflect.Field;
 import java.lang.reflect.Method;
 import java.util.Arrays;
+import java.util.HashMap;
+import java.util.HashSet;
+import java.util.Map;
 import java.util.Optional;
+import java.util.Set;
 import java.util.concurrent.ScheduledFuture;
 import java.util.function.Predicate;
 
@@ -31,11 +37,13 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyInt;
 import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.ArgumentMatchers.contains;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.RETURNS_SELF;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.mockStatic;
 import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
@@ -134,7 +142,11 @@ class FarmTreeRunGardenerTest {
     }
 
     private void assertRetriesThenStops(FarmTreeRunScript.Patch patch) throws Exception {
-        String reason = FarmTreeRunScript.missingGardenerStopReason(patch, true);
+        assertRetriesThenStops(patch, false, "Gardener not found at the ");
+    }
+
+    private void assertRetriesThenStops(FarmTreeRunScript.Patch patch, boolean found, String firstLog) throws Exception {
+        String reason = FarmTreeRunScript.gardenerStopReason(patch, found, true, false);
         try (MockedStatic<Microbot> microbot = mockStatic(Microbot.class);
              MockedStatic<Rs2Npc> npcs = mockStatic(Rs2Npc.class);
              MockedStatic<Rs2Inventory> inventory = mockStatic(Rs2Inventory.class)) {
@@ -145,6 +157,8 @@ class FarmTreeRunGardenerTest {
             }
             microbot.verify(() -> Microbot.stopPlugin(plugin), never());
             microbot.verify(() -> Microbot.log(reason), never());
+            microbot.verify(() -> Microbot.log(contains(firstLog)), times(1));
+            microbot.verify(() -> Microbot.log(anyString()), times(1));
 
             assertEquals(Boolean.FALSE, pay(patch, "CLEAR"));
             microbot.verify(() -> Microbot.log(reason));
@@ -153,10 +167,49 @@ class FarmTreeRunGardenerTest {
     }
 
     @Test
-    void stopReasonNamesThePatchAndThePayment() {
+    void failedPayClicksAreRetriedBeforeStopping() throws Exception {
+        Rs2NpcModel marcellus = mock(Rs2NpcModel.class);
+        when(marcellus.click("Pay")).thenReturn(false);
+        when(query.nearestOnClientThread(eq(SAVANNAH.getLocation()), anyInt())).thenReturn(marcellus);
+        assertRetriesThenStops(SAVANNAH, true, "Could not click Pay on the gardener at the ");
+        verify(marcellus, times(FarmTreeRunScript.MAX_GARDENER_ATTEMPTS)).click("Pay");
+    }
+
+    @Test
+    void clearingStopReasonNamesTheSettingsToTurnOff() {
         assertEquals("Could not find the gardener at the Avium Savannah Hardwood Patch to pay for clearing the tree. "
-                + "Clear the tree yourself or disable this patch, then start again. Shut down.",
-                FarmTreeRunScript.missingGardenerStopReason(SAVANNAH, true));
-        assertTrue(FarmTreeRunScript.missingGardenerStopReason(SAVANNAH, false).contains("protecting the tree"));
+                + "Turn off 'Locus Oasis (Avium Savannah)' under Hardwood patches to skip it, or clear the tree yourself "
+                + "and turn off 'Protect Hard trees' under Protection, then start again. Shut down.",
+                FarmTreeRunScript.gardenerStopReason(SAVANNAH, false, true, true));
+        assertFalse(FarmTreeRunScript.gardenerStopReason(SAVANNAH, false, true, false).contains("Protect"));
+    }
+
+    @Test
+    void protectingStopReasonRequiresTurningThePatchOff() {
+        String steps = " to pay for protecting the tree. If it is not protected yet, pay the gardener yourself. "
+                + "Then turn off 'Locus Oasis (Avium Savannah)' under Hardwood patches for this run and start again. Shut down.";
+        assertEquals("Could not find the gardener at the Avium Savannah Hardwood Patch" + steps,
+                FarmTreeRunScript.gardenerStopReason(SAVANNAH, false, false, true));
+        assertEquals("Found the gardener at the Avium Savannah Hardwood Patch but could not click Pay" + steps,
+                FarmTreeRunScript.gardenerStopReason(SAVANNAH, true, false, true));
+    }
+
+    @Test
+    void stopReasonSettingsExistInTheConfigPanel() throws Exception {
+        Map<String, String> sections = new HashMap<>();
+        for (Field field : FarmTreeRunConfig.class.getDeclaredFields()) {
+            ConfigSection section = field.getAnnotation(ConfigSection.class);
+            if (section != null) sections.put((String) field.get(null), section.name());
+        }
+        Set<String> settings = new HashSet<>();
+        for (Method method : FarmTreeRunConfig.class.getDeclaredMethods()) {
+            ConfigItem item = method.getAnnotation(ConfigItem.class);
+            if (item != null) settings.add(sections.get(item.section()) + "/" + item.name());
+        }
+        for (FarmTreeRunScript.Patch patch : FarmTreeRunScript.Patch.values()) {
+            String setting = FarmTreeRunScript.patchSettingSection(patch) + "/" + FarmTreeRunScript.patchSettingName(patch);
+            assertTrue(settings.contains(setting), setting);
+            assertTrue(settings.contains("Protection/" + FarmTreeRunScript.protectSettingName(patch)));
+        }
     }
 }

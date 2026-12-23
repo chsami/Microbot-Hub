@@ -1022,18 +1022,21 @@ public class FarmTreeRunScript extends Script {
             if (!Rs2Npc.interact(treeGardener, "Pay")) return false;
         } else if (isFarmingGuildPatch(patch)) {
             if (!handleExoticGardeners()) {
-                handleMissingGardener(patch, action);
+                handleGardenerFailure(config, patch, action, false);
                 return false;
             }
             gardenerPatch = null;
         } else {
             var transformedGardener = findTransformedGardener(patch);
             if (transformedGardener == null) {
-                handleMissingGardener(patch, action);
+                handleGardenerFailure(config, patch, action, false);
+                return false;
+            }
+            if (!transformedGardener.click("Pay")) {
+                handleGardenerFailure(config, patch, action, true);
                 return false;
             }
             gardenerPatch = null;
-            if (!transformedGardener.click("Pay")) return false;
         }
 
         long deadline = System.currentTimeMillis() + 8000;
@@ -1081,27 +1084,96 @@ public class FarmTreeRunScript extends Script {
                 && Arrays.asList(composition.getActions()).contains("Pay");
     }
 
-    private void handleMissingGardener(Patch patch, PaymentKind action) {
+    private void handleGardenerFailure(FarmTreeRunConfig config, Patch patch, PaymentKind action, boolean found) {
         if (patch != gardenerPatch) {
             gardenerPatch = patch;
             gardenerAttempts = 0;
         }
         gardenerAttempts++;
         if (gardenerAttempts < MAX_GARDENER_ATTEMPTS) {
-            Microbot.log("[FarmTreeRun] Gardener not found at the " + patchName(patch)
-                    + " (try " + gardenerAttempts + " of " + MAX_GARDENER_ATTEMPTS + "). Trying again.");
+            if (gardenerAttempts == 1) {
+                Microbot.log("[FarmTreeRun] " + (found
+                        ? "Could not click Pay on the gardener at the " + patchName(patch) + " yet. Trying for a few more seconds."
+                        : "Gardener not found at the " + patchName(patch) + " yet. Looking for a few more seconds."));
+            }
             return;
         }
-        String message = missingGardenerStopReason(patch, action == PaymentKind.CLEAR);
+        boolean protecting = isHardTreePatch(patch) ? shouldProtectHardTree(config)
+                : isFruitTreePatch(patch) ? shouldProtectFruitTree(config)
+                : shouldProtectTree(config);
+        String message = gardenerStopReason(patch, found, action == PaymentKind.CLEAR, protecting);
         Microbot.log(message);
         SwingUtilities.invokeLater(() -> Microbot.showMessage(message));
         shutdown();
     }
 
-    static String missingGardenerStopReason(Patch patch, boolean clearing) {
-        return "Could not find the gardener at the " + patchName(patch) + " to pay for "
-                + (clearing ? "clearing the tree. Clear the tree yourself" : "protecting the tree. Pay the gardener yourself")
-                + " or disable this patch, then start again. Shut down.";
+    static String gardenerStopReason(Patch patch, boolean found, boolean clearing, boolean protecting) {
+        String problem = found
+                ? "Found the gardener at the " + patchName(patch) + " but could not click Pay"
+                : "Could not find the gardener at the " + patchName(patch);
+        String patchSetting = "'" + patchSettingName(patch) + "' under " + patchSettingSection(patch);
+        if (clearing) {
+            return problem + " to pay for clearing the tree. Turn off " + patchSetting + " to skip it, or clear the tree yourself"
+                    + (protecting ? " and turn off '" + protectSettingName(patch) + "' under Protection" : "")
+                    + ", then start again. Shut down.";
+        }
+        return problem + " to pay for protecting the tree. If it is not protected yet, pay the gardener yourself. "
+                + "Then turn off " + patchSetting + " for this run and start again. Shut down.";
+    }
+
+    static String patchSettingName(Patch patch) {
+        switch (patch) {
+            case GNOME_STRONGHOLD_FRUIT_TREE_PATCH:
+            case GNOME_STRONGHOLD_TREE_PATCH:
+                return "Gnome Stronghold";
+            case TREE_GNOME_VILLAGE_FRUIT_TREE_PATCH:
+                return "Tree gnome village";
+            case FARMING_GUILD_TREE_PATCH:
+            case FARMING_GUILD_FRUIT_TREE_PATCH:
+                return "Farming Guild";
+            case TAVERLEY_TREE_PATCH:
+                return "Taverley";
+            case FALADOR_TREE_PATCH:
+                return "Falador";
+            case LUMBRIDGE_TREE_PATCH:
+                return "Lumbridge";
+            case VARROCK_TREE_PATCH:
+                return "Varrock";
+            case BRIMHAVEN_FRUIT_TREE_PATCH:
+                return "Brimhaven";
+            case CATHERBY_FRUIT_TREE_PATCH:
+                return "Catherby";
+            case LLETYA_FRUIT_TREE_PATCH:
+                return "Lletya";
+            case FOSSIL_TREE_PATCH_A:
+            case FOSSIL_TREE_PATCH_B:
+            case FOSSIL_TREE_PATCH_C:
+                return "Fossil Island";
+            case AUBURNVALE_TREE_PATCH:
+                return "Auburnvale";
+            case KASTORI_FRUIT_TREE_PATCH:
+                return "Kastori";
+            case PRIFFDDINAS_CRYSTAL_TREE_PATCH:
+                return "Prifddinas (Crystal)";
+            case AVIUM_SAVANNAH_HARDWOOD_PATCH:
+                return "Locus Oasis (Avium Savannah)";
+            case ANGLERS_RETREAT_HARDWOOD_PATCH:
+                return "Anglers' Retreat";
+            default:
+                return patchName(patch);
+        }
+    }
+
+    static String patchSettingSection(Patch patch) {
+        return patch.kind == TreeKind.HARD_TREE ? "Hardwood patches"
+                : patch.kind == TreeKind.FRUIT_TREE ? "Fruit tree patches"
+                : "Tree patches";
+    }
+
+    static String protectSettingName(Patch patch) {
+        return patch.kind == TreeKind.HARD_TREE ? "Protect Hard trees"
+                : patch.kind == TreeKind.FRUIT_TREE ? "Protect fruit trees"
+                : "Protect trees";
     }
 
     private static String patchName(Patch patch) {
