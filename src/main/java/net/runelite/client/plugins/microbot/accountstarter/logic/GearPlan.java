@@ -197,6 +197,10 @@ public final class GearPlan {
         return magic(magicLevel, owned, 0).getSpell();
     }
 
+    public static Magic magic(AccountSnapshot snap, int target) {
+        return magic(level(snap, Skill.MAGIC), ownedMap(snap), xpNeeded(snap, target));
+    }
+
     public static Magic magic(int magicLevel, Map<Integer, Integer> owned, int xpNeeded) {
         Rs2CombatSpells[] spells = {Rs2CombatSpells.FIRE_STRIKE, Rs2CombatSpells.EARTH_STRIKE, Rs2CombatSpells.WATER_STRIKE,
                 Rs2CombatSpells.WIND_STRIKE};
@@ -341,6 +345,12 @@ public final class GearPlan {
         for (Map<Integer, Integer> src : List.of(snap.getInventory(), snap.getEquipment(), snap.getBank())) {
             src.forEach((k, v) -> m.merge(k, v, Integer::sum));
         }
+        return m;
+    }
+
+    static Map<Integer, Integer> carriedMap(AccountSnapshot snap) {
+        Map<Integer, Integer> m = new HashMap<>(snap.getInventory());
+        snap.getEquipment().forEach((k, v) -> m.merge(k, v, Integer::sum));
         return m;
     }
 

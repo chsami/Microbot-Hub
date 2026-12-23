@@ -30,7 +30,7 @@ import java.awt.*;
 )
 @Slf4j
 public class FarmTreeRunPlugin extends Plugin {
-    public static final String version = "1.2.9";
+    public static final String version = "1.2.12";
     @Inject
     private FarmTreeRunConfig config;
     @Provides

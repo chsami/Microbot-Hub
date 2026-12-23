@@ -125,9 +125,12 @@ public class SlayerScript extends Script {
     private static final int TAKEN_NPC_COOLDOWN_MS = 30000;
     private static final int TAKEN_MESSAGE_WINDOW_MS = 5000;
     private final Map<Integer, Long> takenNpcCooldowns = new ConcurrentHashMap<>();
+    private static final int UNREACHABLE_NPC_COOLDOWN_MS = 60000;
+    private final Map<Integer, Long> unreachableNpcCooldowns = new ConcurrentHashMap<>();
     private volatile int lastAttackTargetIndex = -1;
     private volatile long lastAttackClickAt = 0;
     private volatile String lastAttackTargetName = null;
+    private volatile boolean lastAttackWasFallback = false;
     private boolean takenWaitAnnounced = false;
 
     private static final int DRAGONFIRE_BURN_WINDOW_MS = 10000;
@@ -3062,6 +3065,7 @@ public class SlayerScript extends Script {
                     Rs2NpcModel anyAttacker = findAnyNpcAttackingUs();
                     if (anyAttacker != null) {
                         log.info("Fallback: Attacking {} that is attacking us (at task location)", anyAttacker.getName());
+                        rememberAttackTarget(anyAttacker, true);
                         if (anyAttacker.click("Attack")) {
                             sleepUntil(Rs2Player::isInteracting, 1000);
                         }
@@ -3078,6 +3082,7 @@ public class SlayerScript extends Script {
             Rs2NpcModel superior = findNearbySuperior();
             if (superior != null) {
                 log.info("Superior monster detected: {}! Attacking.", superior.getName());
+                rememberAttackTarget(superior, false);
                 if (superior.click("Attack")) {
                     sleepUntil(Rs2Player::isInteracting, 1000);
                 }
@@ -3107,6 +3112,7 @@ public class SlayerScript extends Script {
             Rs2NpcModel attacker = findNpcAttackingUs(targetMonsters);
             if (attacker != null) {
                 log.info("Retaliating against target monster: {}", attacker.getName());
+                rememberAttackTarget(attacker, false);
                 if (attacker.click("Attack")) {
                     sleepUntil(Rs2Player::isInteracting, 1000);
                 }
@@ -3120,6 +3126,7 @@ public class SlayerScript extends Script {
                     Rs2NpcModel anyAttacker = findAnyNpcAttackingUs();
                     if (anyAttacker != null) {
                         log.info("Fallback: Retaliating against {} (at task location, not in target list)", anyAttacker.getName());
+                        rememberAttackTarget(anyAttacker, true);
                         if (anyAttacker.click("Attack")) {
                             sleepUntil(Rs2Player::isInteracting, 1000);
                         }
@@ -3242,9 +3249,7 @@ public class SlayerScript extends Script {
 
         // Attack the first NPC (prioritizes those attacking us, then closest)
         Rs2NpcModel target = attackableNpcs.get(0);
-        lastAttackTargetIndex = target.getIndex();
-        lastAttackTargetName = target.getName();
-        lastAttackClickAt = System.currentTimeMillis();
+        rememberAttackTarget(target, false);
         if (target.click("Attack")) {
             log.info("Attacking {}", target.getName());
             sleepUntil(Rs2Player::isInteracting, 1000);
@@ -3298,6 +3303,27 @@ public class SlayerScript extends Script {
         log.info(targetTakenMessage(lastAttackTargetName, TAKEN_NPC_COOLDOWN_MS / 1000));
     }
 
+    public void onCantReachMessage() {
+        int index = lastAttackTargetIndex;
+        long now = System.currentTimeMillis();
+        if (!lastAttackWasFallback || index < 0 || now - lastAttackClickAt > TAKEN_MESSAGE_WINDOW_MS) {
+            return;
+        }
+        Long previous = unreachableNpcCooldowns.put(index, now + UNREACHABLE_NPC_COOLDOWN_MS);
+        if (previous != null && previous > now) {
+            return;
+        }
+        log.info("{} can't be reached - not retaliating against it for {} seconds",
+                lastAttackTargetName == null ? "Target" : lastAttackTargetName, UNREACHABLE_NPC_COOLDOWN_MS / 1000);
+    }
+
+    private void rememberAttackTarget(Rs2NpcModel target, boolean fallback) {
+        lastAttackTargetIndex = target.getIndex();
+        lastAttackTargetName = target.getName();
+        lastAttackWasFallback = fallback;
+        lastAttackClickAt = System.currentTimeMillis();
+    }
+
     /**
      * Hops to a new world to avoid crashed spots.
      * Uses the configured world list if provided, otherwise picks a random members world.
@@ -3339,6 +3365,7 @@ public class SlayerScript extends Script {
             crashDetectionStartTime = 0;
             lastWorldHopTime = System.currentTimeMillis();
             takenNpcCooldowns.clear();
+            unreachableNpcCooldowns.clear();
 
             log.info("Successfully hopped to world {}", world);
         } catch (Exception e) {
@@ -3428,10 +3455,14 @@ public class SlayerScript extends Script {
      * Used as a fallback when variant/target list doesn't match.
      */
     private Rs2NpcModel findAnyNpcAttackingUs() {
+        long now = System.currentTimeMillis();
+        unreachableNpcCooldowns.values().removeIf(expiry -> expiry <= now);
         return Microbot.getRs2NpcCache().query()
                 .where(npc -> npc.getName() != null)
                 .where(npc -> npc.getInteracting() == Microbot.getClient().getLocalPlayer())
                 .where(SlayerScript::isLivingTarget)
+                .where(npc -> !unreachableNpcCooldowns.containsKey(npc.getIndex()))
+                .where(Rs2NpcModel::isReachable)
                 .firstOnClientThread();
     }
 
@@ -3811,6 +3842,7 @@ public class SlayerScript extends Script {
         activeJsonProfile = null;
         // Reset task completion loot delay
         taskCompletedLooting = false;
+        unreachableNpcCooldowns.clear();
         // Note: cannonPlaced is NOT reset here - we track actual cannon placement separately
     }
 
@@ -4536,8 +4568,10 @@ public class SlayerScript extends Script {
         resetPohState();
         resetCannonState();
         takenNpcCooldowns.clear();
+        unreachableNpcCooldowns.clear();
         lastAttackTargetIndex = -1;
         lastAttackTargetName = null;
+        lastAttackWasFallback = false;
         takenWaitAnnounced = false;
         lastDragonfireBurnAt = 0;
         retreatedFromDragonfire = false;

@@ -319,6 +319,45 @@ class VorkathScriptTest {
     }
 
     @Test
+    void matchedBankVisitWithoutBoltsInTheAmmoSlotStopsInsteadOfStartingATrip() {
+        String blocker = VorkathScript.tripStartBlocker(false, true, false);
+
+        assertEquals(VorkathScript.NO_AMMO_IN_SETUP_MESSAGE, blocker);
+        assertTrue(blocker.startsWith("Vorkath stopped:"));
+        assertTrue(blocker.contains("ammo slot of the 'vorkath' inventory setup"));
+        assertTrue(blocker.contains("start the script again at a bank"));
+    }
+
+    @Test
+    void matchedBankVisitWithoutRellekkaTabsStopsInsteadOfBouncingToTeleportToRellekka() {
+        boolean canTravel = VorkathScript.canTravelToRellekka(false, "Teleport to house"::equals, () -> true);
+        String blocker = VorkathScript.tripStartBlocker(true, canTravel, false);
+
+        assertEquals(VorkathScript.noRellekkaTravelMessage(false), blocker);
+        assertTrue(blocker.startsWith("Vorkath stopped:"));
+        assertTrue(blocker.contains("Add Rellekka teleport tabs to your 'vorkath' inventory setup"));
+        assertTrue(blocker.contains("start the script again at a bank"));
+    }
+
+    @Test
+    void matchedBankVisitWithPohInRellekkaButNoHouseTeleportStopsAndNamesTheSetting() throws NoSuchMethodException {
+        String label = VorkathConfig.class.getMethod("pohInRellekka").getAnnotation(ConfigItem.class).name();
+        boolean canTravel = VorkathScript.canTravelToRellekka(true, "Rellekka teleport"::equals, () -> false);
+        String blocker = VorkathScript.tripStartBlocker(true, canTravel, true);
+
+        assertEquals(VorkathScript.noRellekkaTravelMessage(true), blocker);
+        assertTrue(blocker.contains("Teleport to house tabs or the runes for Teleport to House"));
+        assertTrue(blocker.contains("'" + label + "'"));
+    }
+
+    @Test
+    void matchedBankVisitWithBoltsAndRellekkaTravelStartsTheTrip() {
+        assertNull(VorkathScript.tripStartBlocker(true, VorkathScript.canTravelToRellekka(false, "Rellekka teleport"::equals, () -> false), false));
+        assertNull(VorkathScript.tripStartBlocker(true, VorkathScript.canTravelToRellekka(true, name -> false, () -> true), true));
+        assertNull(VorkathScript.tripStartBlocker(true, VorkathScript.canTravelToRellekka(true, "Teleport to house"::equals, () -> false), true));
+    }
+
+    @Test
     void firebombSideStepGoesTwoTilesToTheChosenSide() {
         WorldPoint player = new WorldPoint(2273, 4057, 0);
 

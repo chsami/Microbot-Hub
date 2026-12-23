@@ -4,6 +4,7 @@ import net.runelite.api.coords.WorldPoint;
 import org.junit.jupiter.api.Test;
 
 import java.util.Arrays;
+import java.util.Collections;
 import java.util.Set;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -167,5 +168,29 @@ class MahoganyHomesScriptTest {
         MahoganyHomesScript script = new MahoganyHomesScript();
         script.plugin = new MahoganyHomesPlugin();
         return script;
+    }
+
+    @Test
+    void pickLadderPrefersReachableLadderOverNearerSealedOne() {
+        WorldPoint player = new WorldPoint(2614, 3314, 0);
+        WorldPoint sealed = new WorldPoint(2617, 3315, 0);
+        WorldPoint open = new WorldPoint(2610, 3320, 0);
+        assertEquals(open, MahoganyHomesScript.pickLadder(Arrays.asList(sealed, open),
+                open::equals, wp -> wp.distanceTo(player)));
+    }
+
+    @Test
+    void pickLadderFallsBackToNearestWhenNoneReachable() {
+        WorldPoint player = new WorldPoint(2614, 3314, 0);
+        WorldPoint near = new WorldPoint(2617, 3315, 0);
+        WorldPoint far = new WorldPoint(2610, 3320, 0);
+        assertEquals(near, MahoganyHomesScript.pickLadder(Arrays.asList(far, near),
+                wp -> false, wp -> wp.distanceTo(player)));
+    }
+
+    @Test
+    void pickLadderIsNullWithoutLadders() {
+        assertNull(MahoganyHomesScript.pickLadder(Collections.<WorldPoint>emptyList(),
+                wp -> true, wp -> 0));
     }
 }

@@ -833,6 +833,10 @@ public final class MudfootActivity implements Activity {
         }).orElse(null);
     }
 
+    static boolean questStartGone(String question) {
+        return question == null || !question.toLowerCase(Locale.ENGLISH).startsWith("start the ");
+    }
+
     private String converse(List<String> options) {
         StringBuilder read = new StringBuilder();
         BreakLock.lock();
@@ -844,8 +848,7 @@ public final class MudfootActivity implements Activity {
                 // (live 2026-12-08: unhandled, Harlan's start looped); "Yes." in the options is our consent to it
                 if (options.contains("Yes.") && Rs2Dialogue.acceptQuestStartDialogue()) {
                     read.append("yes. ");
-                    Global.sleepUntil(() -> !Rs2Dialogue.isInDialogue() || Rs2Dialogue.getQuestion() == null
-                            || !Rs2Dialogue.getQuestion().toLowerCase(Locale.ENGLISH).startsWith("start the "), 3000);
+                    Global.sleepUntil(() -> !Rs2Dialogue.isInDialogue() || questStartGone(Rs2Dialogue.getQuestion()), 3000);
                     continue;
                 }
                 if (Rs2Dialogue.hasSelectAnOption()) {

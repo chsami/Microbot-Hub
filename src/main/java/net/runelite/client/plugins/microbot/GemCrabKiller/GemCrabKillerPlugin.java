@@ -33,7 +33,7 @@ import java.time.Instant;
 @Slf4j
 public class GemCrabKillerPlugin extends Plugin {
 
-    public final static String version = "1.0.7";
+    public final static String version = "1.0.8";
     private final Map<Skill, Integer> startSkillExp = new EnumMap<>(Skill.class);
     @Inject
     GemCrabKillerScript gemCrabKillerScript;

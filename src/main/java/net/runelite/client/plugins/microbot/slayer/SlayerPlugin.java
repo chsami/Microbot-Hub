@@ -37,14 +37,14 @@ import java.awt.*;
         tags = {"slayer", "combat", "task"},
         authors = {"Big L"},
         version = SlayerPlugin.version,
-        minClientVersion = "2.1.11",
+        minClientVersion = "2.6.75",
         enabledByDefault = PluginConstants.DEFAULT_ENABLED,
         isExternal = PluginConstants.IS_EXTERNAL
 )
 @Slf4j
 public class SlayerPlugin extends Plugin {
 
-    static final String version = "1.1.13";
+    static final String version = "1.1.14";
 
     @Inject
     private SlayerConfig config;
@@ -171,6 +171,11 @@ public class SlayerPlugin extends Plugin {
 
     @Subscribe
     public void onChatMessage(ChatMessage event) {
+        if ((event.getType() == ChatMessageType.ENGINE || event.getType() == ChatMessageType.GAMEMESSAGE)
+                && isCantReachMessage(event.getMessage())) {
+            slayerScript.onCantReachMessage();
+            return;
+        }
         if (event.getType() != ChatMessageType.GAMEMESSAGE && event.getType() != ChatMessageType.SPAM) return;
         if (isTargetTakenMessage(event.getMessage())) {
             slayerScript.onTargetTakenMessage();
@@ -190,6 +195,10 @@ public class SlayerPlugin extends Plugin {
 
     static boolean isTargetTakenMessage(String message) {
         return message != null && message.contains("Someone else is fighting that");
+    }
+
+    static boolean isCantReachMessage(String message) {
+        return message != null && message.equalsIgnoreCase("I can't reach that!");
     }
 
     @Subscribe
