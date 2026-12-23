@@ -68,7 +68,7 @@ public final class Needs {
                     waterStrikeRunes(snap, out);
                     break;
                 }
-                runes(snap, lv.getOrDefault(Skill.MAGIC, 1), task.target(), out);
+                runes(snap, task.target(), out);
                 break;
             default:
                 break;
@@ -95,9 +95,9 @@ public final class Needs {
         return FOOD.stream().mapToInt(id -> s.getInventory().getOrDefault(id, 0) - s.getNotedInventory().getOrDefault(id, 0)).sum();
     }
 
-    private static void runes(AccountSnapshot snap, int magic, int target, List<Need> out) {
+    private static void runes(AccountSnapshot snap, int target, List<Need> out) {
         int xp = GearPlan.xpNeeded(snap, target);
-        GearPlan.Magic m = GearPlan.magic(magic, GearPlan.ownedMap(snap), xp);
+        GearPlan.Magic m = GearPlan.magic(snap, target);
         int casts = GearPlan.casts(m.getSpell(), xp); // worst case: every cast splashes, so one trip never runs short
         int worn = m.getStaff();
         GearPlan.cost(m.getSpell()).forEach((rune, per) -> {
