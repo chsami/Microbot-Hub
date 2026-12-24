@@ -68,7 +68,7 @@ public class ResupplyHandler implements BaseHandler {
 
     private boolean walkToSupplies() {
         if (debugLogging) {Microbot.log("Attempting to walk to supply area 1");}
-        sleepUntil(this::isAtSupplies, () -> Rs2Walker.walkWithState(supplyLocation, SUPPLY_REACHED_DISTANCE), SUPPLY_WALK_TIMEOUT_MS, 600);
+        sleepUntil(() -> isAtSupplies() || BossHandler.isFightActive(), () -> Rs2Walker.walkWithState(supplyLocation, SUPPLY_REACHED_DISTANCE), SUPPLY_WALK_TIMEOUT_MS, 600);
         if (!isAtSupplies()) {
             return false;
         }

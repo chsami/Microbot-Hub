@@ -3,6 +3,9 @@ package net.runelite.client.plugins.microbot.moonsofperil;
 import net.runelite.client.plugins.microbot.Microbot;
 import net.runelite.client.plugins.microbot.moonsofperil.enums.State;
 import net.runelite.client.plugins.microbot.moonsofperil.handlers.BaseHandler;
+import net.runelite.client.plugins.microbot.moonsofperil.enums.Widgets;
+import net.runelite.client.plugins.microbot.util.widget.Rs2Widget;
+import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.mockito.MockedStatic;
@@ -17,12 +20,23 @@ class MoonsOfPerilScriptTest {
     private final BaseHandler resupply = mock(BaseHandler.class);
     private final BaseHandler blueMoon = mock(BaseHandler.class);
     private MoonsOfPerilScript script;
+    private MockedStatic<Rs2Widget> widget;
 
     @BeforeEach
     void setUp() {
         script = new MoonsOfPerilScript(mock(MoonsOfPerilConfig.class));
         script.handlers.put(State.RESUPPLY, resupply);
         script.handlers.put(State.BLUE_MOON, blueMoon);
+        widget = mockStatic(Rs2Widget.class);
+    }
+
+    @AfterEach
+    void tearDown() {
+        widget.close();
+    }
+
+    private void setFightActive(boolean active) {
+        widget.when(() -> Rs2Widget.isWidgetVisible(Widgets.BOSS_HEALTH_BAR.getID())).thenReturn(active);
     }
 
     private State nextState() {
@@ -47,6 +61,19 @@ class MoonsOfPerilScriptTest {
             microbot.verify(() -> Microbot.log(contains("below the configured minimums")));
             assertResuppliesUntilTheLimit();
         }
+    }
+
+    @Test
+    void resumesTheFightInsteadOfResupplyingWhileTheHealthBarIsVisible() {
+        when(resupply.validate()).thenReturn(true);
+        when(blueMoon.validate()).thenReturn(true);
+
+        setFightActive(true);
+        assertEquals(State.BLUE_MOON, nextState());
+        assertEquals(State.BLUE_MOON, nextState());
+
+        setFightActive(false);
+        assertResuppliesUntilTheLimit();
     }
 
     @Test

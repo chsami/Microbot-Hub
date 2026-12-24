@@ -6,10 +6,12 @@ import net.runelite.api.gameval.ObjectID;
 import net.runelite.client.plugins.microbot.Microbot;
 import net.runelite.client.plugins.microbot.breakhandler.BreakHandlerScript;
 import net.runelite.client.plugins.microbot.moonsofperil.MoonsOfPerilConfig;
+import net.runelite.client.plugins.microbot.moonsofperil.enums.Widgets;
 import net.runelite.client.plugins.microbot.util.Global;
 import net.runelite.client.plugins.microbot.util.inventory.Rs2Inventory;
 import net.runelite.client.plugins.microbot.util.player.Rs2Player;
 import net.runelite.client.plugins.microbot.util.walker.Rs2Walker;
+import net.runelite.client.plugins.microbot.util.widget.Rs2Widget;
 import org.junit.jupiter.api.Test;
 import org.mockito.MockedStatic;
 
@@ -75,6 +77,7 @@ class ResupplyHandlerTest {
              MockedStatic<Global> global = mockStatic(Global.class);
              MockedStatic<Rs2Player> player = mockStatic(Rs2Player.class);
              MockedStatic<Rs2Walker> walker = mockStatic(Rs2Walker.class);
+             MockedStatic<Rs2Widget> widget = mockStatic(Rs2Widget.class);
              MockedStatic<Rs2Inventory> inventory = mockStatic(Rs2Inventory.class);
              MockedStatic<BreakHandlerScript> breakHandler = mockStatic(BreakHandlerScript.class)) {
             player.when(Rs2Player::getWorldLocation).thenReturn(new WorldPoint(1440, 9632, 0));
@@ -94,6 +97,33 @@ class ResupplyHandlerTest {
 
             assertEquals(List.of(false, false, false), arrivals);
             walker.verify(() -> Rs2Walker.walkWithState(new WorldPoint(1513, 9692, 0), ResupplyHandler.SUPPLY_REACHED_DISTANCE), times(3));
+            inventory.verifyNoInteractions();
+            breakHandler.verify(() -> BreakHandlerScript.setLockState(false));
+        }
+    }
+
+    @Test
+    void stopsWalkingToSuppliesWhenAFightIsActive() {
+        try (MockedStatic<Microbot> microbot = mockStatic(Microbot.class);
+             MockedStatic<Global> global = mockStatic(Global.class);
+             MockedStatic<Rs2Player> player = mockStatic(Rs2Player.class);
+             MockedStatic<Rs2Walker> walker = mockStatic(Rs2Walker.class);
+             MockedStatic<Rs2Widget> widget = mockStatic(Rs2Widget.class);
+             MockedStatic<Rs2Inventory> inventory = mockStatic(Rs2Inventory.class);
+             MockedStatic<BreakHandlerScript> breakHandler = mockStatic(BreakHandlerScript.class)) {
+            player.when(Rs2Player::getWorldLocation).thenReturn(new WorldPoint(1440, 9632, 0));
+            widget.when(() -> Rs2Widget.isWidgetVisible(Widgets.BOSS_HEALTH_BAR.getID())).thenReturn(true);
+            List<Boolean> walkEnded = new ArrayList<>();
+            global.when(() -> Global.sleepUntil(any(BooleanSupplier.class), any(Runnable.class), anyLong(), anyInt()))
+                    .thenAnswer(invocation -> {
+                        BooleanSupplier ended = invocation.getArgument(0);
+                        walkEnded.add(ended.getAsBoolean());
+                        return true;
+                    });
+
+            new ResupplyHandler(mock(MoonsOfPerilConfig.class)).execute();
+
+            assertEquals(List.of(true), walkEnded);
             inventory.verifyNoInteractions();
             breakHandler.verify(() -> BreakHandlerScript.setLockState(false));
         }

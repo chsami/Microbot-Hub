@@ -7,6 +7,7 @@ import net.runelite.client.plugins.microbot.Script;
 
 import net.runelite.client.plugins.microbot.moonsofperil.enums.State;
 import net.runelite.client.plugins.microbot.moonsofperil.handlers.BaseHandler;
+import net.runelite.client.plugins.microbot.moonsofperil.handlers.BossHandler;
 import net.runelite.client.plugins.microbot.util.Rs2InventorySetup;
 
 import java.util.*;
@@ -108,6 +109,9 @@ public class MoonsOfPerilScript extends Script {
     /* ---------- Supplies ------------------------------------------------- */
     private boolean needsResupply()
     {
+        if (BossHandler.isFightActive()) {
+            return false;
+        }
         net.runelite.client.plugins.microbot.moonsofperil.handlers.BaseHandler resupply = handlers.get(net.runelite.client.plugins.microbot.moonsofperil.enums.State.RESUPPLY);
         if (resupply == null || !resupply.validate()) {
             resupplyAttempts = 0;
