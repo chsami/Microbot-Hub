@@ -5,6 +5,7 @@ import net.runelite.api.coords.WorldPoint;
 import net.runelite.api.widgets.Widget;
 import net.runelite.client.plugins.microbot.Microbot;
 import net.runelite.client.plugins.microbot.Script;
+import net.runelite.client.plugins.microbot.ScriptPauseController;
 import net.runelite.client.plugins.microbot.globval.enums.InterfaceTab;
 import net.runelite.client.plugins.microbot.util.antiban.Rs2Antiban;
 import net.runelite.client.plugins.microbot.util.antiban.Rs2AntibanSettings;
@@ -95,7 +96,7 @@ public class TutorialIslandScript extends Script {
                     else configureAuto();
                 }
                 if (assistMode) {
-                    if (Microbot.pauseAllScripts.get()) {
+                    if (Microbot.pauseAllScripts.get() || ScriptPauseController.isPaused()) {
                         assist.clear();
                         return;
                     }

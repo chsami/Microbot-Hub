@@ -5,6 +5,7 @@ import net.runelite.api.ObjectID;
 import net.runelite.api.coords.WorldPoint;
 import net.runelite.client.input.MouseAdapter;
 import net.runelite.client.plugins.microbot.Microbot;
+import net.runelite.client.plugins.microbot.ScriptPauseController;
 import net.runelite.client.plugins.microbot.api.npc.models.Rs2NpcModel;
 import net.runelite.client.plugins.microbot.api.tileobject.models.Rs2TileObjectModel;
 import net.runelite.client.plugins.microbot.util.dialogues.Rs2Dialogue;
@@ -56,7 +57,7 @@ public final class TutorialAssist extends MouseAdapter {
     }
 
     private MouseEvent filter(MouseEvent event) {
-        if (continuing && !BotEventGuard.isSynthetic() && !Microbot.pauseAllScripts.get()) {
+        if (continuing && !BotEventGuard.isSynthetic() && !Microbot.pauseAllScripts.get() && !ScriptPauseController.isPaused()) {
             event.consume();
         }
         return event;

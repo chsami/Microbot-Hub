@@ -26,7 +26,7 @@ import java.awt.*;
         isExternal = PluginConstants.IS_EXTERNAL
 )
 public class TutorialIslandPlugin extends Plugin {
-    public static final String version = "1.4.1";
+    public static final String version = "1.4.2";
 
     private boolean toggleMusic;
     private boolean toggleRoofs;
