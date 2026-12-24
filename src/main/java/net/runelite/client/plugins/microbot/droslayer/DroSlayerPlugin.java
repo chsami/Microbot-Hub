@@ -43,7 +43,7 @@ import java.awt.*;
 @Slf4j
 public class DroSlayerPlugin extends Plugin {
 
-    public static final String version = "1.3.107";
+    public static final String version = "1.3.108";
 
     @Inject
     private DroSlayerConfig config;
