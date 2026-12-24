@@ -38,7 +38,7 @@ import java.util.regex.Pattern;
 )
 @Slf4j
 public class TemporossPlugin extends Plugin {
-    public static final String version = "2.24.12";
+    public static final String version = "2.24.13";
     @Inject
     private TemporossConfig config;
 
@@ -140,7 +140,7 @@ public class TemporossPlugin extends Plugin {
             TemporossScript.state = TemporossScript.state.next;
         }
 
-        if (TemporossScript.INTENSITY >= TemporossScript.thresholdForfeitIntensity && TemporossScript.state == State.THIRD_COOK) {
+        if (TemporossScript.shouldForfeit()) {
             return;
         }
 
@@ -153,13 +153,17 @@ public class TemporossPlugin extends Plugin {
             TemporossScript.state = TemporossScript.state.next == null ? State.THIRD_CATCH : TemporossScript.state.next;
         }
 
-        // The scheduled SECOND_FILL never runs — in EVERY cycle. Pre-pool-1 that is the
+        // The scheduled SECOND_FILL never runs on mass worlds — in EVERY cycle. Pre-pool-1 that is the
         // hold-through-pool-1 strategy (pool 1 cannot end the round, essence starts full); after
         // it, the cycle is catch-and-cook batches with the emergency fill / endgame dump as the
         // single cannon trip. Loading happens via the opening INITIAL_FILL and EMERGENCY_FILL only.
-        if (TemporossScript.state == State.SECOND_FILL) {
+        if (skipsScheduledFill(TemporossScript.state, TemporossScript.temporossConfig.solo())) {
             TemporossScript.state = State.THIRD_CATCH;
         }
+    }
+
+    static boolean skipsScheduledFill(State state, boolean solo) {
+        return state == State.SECOND_FILL && !solo;
     }
 
     @Subscribe
