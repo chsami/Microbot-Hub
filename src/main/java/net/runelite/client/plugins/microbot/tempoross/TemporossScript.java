@@ -585,9 +585,18 @@ public class TemporossScript extends Script {
     }
 
     public void handleForfeit() {
-        if ((INTENSITY >= thresholdForfeitIntensity && state == State.THIRD_COOK)) {
+        if (shouldForfeit()) {
             forfeit();
         }
+    }
+
+    static boolean shouldForfeit() {
+        return INTENSITY >= thresholdForfeitIntensity && state == State.THIRD_COOK
+                && !(temporossConfig.solo() && cachedCookedFish > 0);
+    }
+
+    static int poolApproachEnergy(boolean solo, int lowEnergy) {
+        return solo ? 0 : lowEnergy;
     }
 
     private void forfeit() {
@@ -2454,8 +2463,7 @@ public class TemporossScript extends Script {
                 || TemporossScript.state == State.INITIAL_FILL || TemporossScript.state == State.THIRD_COOK
                 || TemporossScript.state == State.SECOND_CATCH || TemporossScript.state == State.SECOND_COOK
                 || fillWithScraps)
-            && TemporossScript.ENERGY <= thresholdLowEnergy
-            && !temporossConfig.solo()) {
+            && TemporossScript.ENERGY <= poolApproachEnergy(temporossConfig.solo(), thresholdLowEnergy)) {
             log("Energy " + TemporossScript.ENERGY + "% — pool phase, heading for the spirit pool");
             poolPhaseActive = true;
             TemporossScript.state = State.ATTACK_TEMPOROSS;
@@ -2783,8 +2791,9 @@ public class TemporossScript extends Script {
                     // Entered via the state chain after the final load, with the pool phase not
                     // actually here yet? Fish instead of idling at the mark — the chain used to park
                     // the bot at the pool from 20%+ down to zero doing nothing.
-                    if (!poolPhaseActive && ENERGY > thresholdLowEnergy) {
-                        log("Pool not open yet at " + ENERGY + "%, fishing until ~" + thresholdLowEnergy + "%");
+                    int approachEnergy = poolApproachEnergy(temporossConfig.solo(), thresholdLowEnergy);
+                    if (!poolPhaseActive && ENERGY > approachEnergy) {
+                        log("Pool not open yet at " + ENERGY + "%, fishing until ~" + approachEnergy + "%");
                         state = State.THIRD_CATCH;
                         return;
                     }
