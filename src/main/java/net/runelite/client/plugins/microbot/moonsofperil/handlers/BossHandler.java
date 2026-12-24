@@ -139,6 +139,10 @@ public final class BossHandler {
         }
     }
 
+    public static boolean isFightActive() {
+        return Rs2Widget.isWidgetVisible(Widgets.BOSS_HEALTH_BAR.getID());
+    }
+
     public boolean isOutOfFood() {
         return Rs2Player.getHealthPercentage() < healthPercentage && Rs2Inventory.getInventoryFood().isEmpty();
     }
