@@ -471,7 +471,9 @@ public class FarmTreeRunScript extends Script {
     private boolean walkToLocation(WorldPoint location) {
         if (!canContinueInteraction()) return false;
         if (!isNearPatch(Rs2Player.getWorldLocation(), location)) {
-            tryPreferredHouseTravel(location);
+            if (tryPreferredHouseTravel(location)) {
+                return canContinueInteraction() && isNearPatch(Rs2Player.getWorldLocation(), location);
+            }
             if (!canContinueInteraction()) return false;
             reportLoopStatus("Walking to patch=" + location);
             if (!Rs2Walker.walkTo(location, 3)) return false;
@@ -488,15 +490,50 @@ public class FarmTreeRunScript extends Script {
 
     private boolean preferHouseTravel;
     private WorldPoint houseAttemptTarget;
+    private static final int MAX_HOUSE_ATTEMPTS = 2;
+    private int houseAttemptCount;
 
-    private void tryPreferredHouseTravel(WorldPoint target) {
-        if (!preferHouseTravel || target.equals(houseAttemptTarget)) return;
+    private boolean tryPreferredHouseTravel(WorldPoint target) {
+        if (!preferHouseTravel) return false;
+        if (!target.equals(houseAttemptTarget)) houseAttemptCount = 0;
         houseAttemptTarget = target;
-        if (!Rs2Inventory.hasItem(net.runelite.api.ItemID.TELEPORT_TO_HOUSE)) return;
+        if (houseAttemptCount >= MAX_HOUSE_ATTEMPTS) {
+            Microbot.log("[FarmTreeRun][POH] Max retries reached for " + target + "; delegating to normal WebWalker");
+            return false;
+        }
+        houseAttemptCount++;
+        WorldPoint start = Rs2Player.getWorldLocation();
+        Microbot.log("[FarmTreeRun][POH] Attempt " + houseAttemptCount + "/" + MAX_HOUSE_ATTEMPTS
+                + " target=" + target + " start=" + start);
+        // Keep destination-specific transports under WebWalker's control. The
+        // house Nexus is only a fallback for the ordinary tree patches below;
+        // forcing it here breaks spirit trees, fairy rings, the Farming Guild
+        // ornate jewellery box, the crystal and nearby walking routes.
+        if (!isNexusPreferredDestination(target)) return false;
+        // Keep nearby patches in the same area on foot. This is especially
+        // important for the two Farming Guild tree patches.
+        if (Rs2Player.getWorldLocation().distanceTo(target) <= 120) return false;
+        if (!Rs2Inventory.hasItem(net.runelite.api.ItemID.TELEPORT_TO_HOUSE)) return false;
+        // Enter the POH once, then let WebWalker choose the configured
+        // destination-specific transport (Nexus, spirit tree, fairy ring,
+        // jewellery box, crystal or walking) instead of hard-coding one here.
+        houseAttemptTarget = target;
+        if (!net.runelite.client.plugins.microbot.util.poh.PohTeleports.isInHouse()) {
+            if (!Rs2Inventory.interact(net.runelite.api.ItemID.TELEPORT_TO_HOUSE, "Break")) {
+                return true;
+            }
+            sleepUntil(net.runelite.client.plugins.microbot.util.poh.PohTeleports::isInHouse, 8000);
+        }
+        if (preferHouseTravel && canContinueInteraction() && net.runelite.client.plugins.microbot.util.poh.PohTeleports.isInHouse()) {
+            boolean walked = Rs2Walker.walkTo(target, 3);
+            Microbot.log("[FarmTreeRun][POH] Rs2Walker.walkTo(" + target + ")=" + walked
+                    + " end=" + Rs2Player.getWorldLocation());
+            return true;
+        }
         var pathConfig = net.runelite.client.plugins.microbot.util.walker.Rs2PathApi.getPathfinderConfig();
-        if (pathConfig == null) return;
+        if (pathConfig == null) return false;
         var saved = net.runelite.client.plugins.microbot.shortestpath.PohPanel.getAvailableTransports(pathConfig.getAllTransports());
-        if (saved == pathConfig.getAllTransports()) return;
+        if (saved == pathConfig.getAllTransports()) return false;
         Set<WorldPoint> houseOrigins = new HashSet<>();
         for (var transports : saved.values()) for (var transport : transports) {
             if (transport instanceof net.runelite.client.plugins.microbot.util.poh.PohTransport)
@@ -510,24 +547,65 @@ public class FarmTreeRunScript extends Script {
                     instanceof net.runelite.client.plugins.microbot.util.poh.data.NexusPortal;
             boolean ring = transport.getType() == net.runelite.client.plugins.microbot.shortestpath.TransportType.FAIRY_RING
                     && houseOrigins.contains(transport.getOrigin());
-            if (!nexus && !ring) continue;
+            boolean spiritTree = transport.getType() == net.runelite.client.plugins.microbot.shortestpath.TransportType.SPIRIT_TREE;
+            if (!nexus && !ring && !spiritTree) continue;
+            // Brimhaven is reached through the Ardougne Nexus teleport, then
+            // the walker handles the remaining route to the boat/patch.
+            if (near(target, Patch.BRIMHAVEN_FRUIT_TREE_PATCH.location, 180) && nexus
+                    && ((net.runelite.client.plugins.microbot.util.poh.PohTransport) transport).getTeleport()
+                    != net.runelite.client.plugins.microbot.util.poh.data.NexusPortal.ARDOUGNE) {
+                continue;
+            }
             int distance = transport.getDestination().distanceTo(target);
             if (distance > 120) continue;
-            int score = distance + (nexus ? 0 : 1000);
+            // Preserve WebWalker's natural transport preference: spirit tree
+            // for tree destinations, then Nexus, then the house fairy ring.
+            int priority = spiritTree ? 0 : nexus ? 500 : 1000;
+            int score = distance + priority;
             if (score < bestScore) { best = transport; bestScore = score; }
         }
-        if (best == null) return;
+        if (best == null) return false;
+        // Mark only after a usable transport has been selected. This allows a
+        // failed Nexus interaction to be retried instead of disabling travel.
+        houseAttemptTarget = target;
         Microbot.log("[FarmTreeRun] Preferred house exit=" + best.getDestination());
         if (!net.runelite.client.plugins.microbot.util.poh.PohTeleports.isInHouse()) {
-            if (!Rs2Inventory.interact(net.runelite.api.ItemID.TELEPORT_TO_HOUSE, "Break")) return;
+            if (!Rs2Inventory.interact(net.runelite.api.ItemID.TELEPORT_TO_HOUSE, "Break")) {
+                houseAttemptTarget = null;
+                return true;
+            }
             sleepUntil(net.runelite.client.plugins.microbot.util.poh.PohTeleports::isInHouse, 8000);
         }
-        if (!canContinueInteraction() || !net.runelite.client.plugins.microbot.util.poh.PohTeleports.isInHouse()) return;
-        if (best instanceof net.runelite.client.plugins.microbot.util.poh.PohTransport) {
-            ((net.runelite.client.plugins.microbot.util.poh.PohTransport) best).execute();
-        } else {
-            Rs2Walker.walkTo(best.getDestination(), 3);
+        if (!canContinueInteraction() || !net.runelite.client.plugins.microbot.util.poh.PohTeleports.isInHouse()) {
+            houseAttemptTarget = null;
+            return true;
         }
+        boolean executed;
+        if (best instanceof net.runelite.client.plugins.microbot.util.poh.PohTransport) {
+            executed = ((net.runelite.client.plugins.microbot.util.poh.PohTransport) best).execute();
+        } else {
+            executed = Rs2Walker.walkTo(best.getDestination(), 3);
+        }
+        if (!executed) {
+            houseAttemptTarget = null;
+            Microbot.log("[FarmTreeRun] Preferred house transport failed; retrying instead of walking from POH");
+        }
+        // true means a house-travel attempt was handled. walkToLocation will
+        // re-check the player's real location and will not start a bad route.
+        return true;
+    }
+
+    private static boolean isNexusPreferredDestination(WorldPoint target) {
+        return near(target, Patch.TAVERLEY_TREE_PATCH.location, 180)
+                || near(target, Patch.LUMBRIDGE_TREE_PATCH.location, 180)
+                || near(target, Patch.FALADOR_TREE_PATCH.location, 180)
+                || near(target, Patch.VARROCK_TREE_PATCH.location, 180);
+    }
+
+    private static boolean near(WorldPoint first, WorldPoint second, int radius) {
+        return first != null && second != null
+                && first.getPlane() == second.getPlane()
+                && first.distanceTo(second) <= radius;
     }
 
     private boolean canContinueInteraction() {
@@ -703,13 +781,14 @@ public class FarmTreeRunScript extends Script {
                 }
             }
 
+            // Farm Tree Runner uses direct travel tablets/runes for its
+            // configured patches. Do not route Catherby/Brimhaven through the
+            // POH just because a house tablet exists in the bank.
+            boolean useHouseNexusRoute = false;
             if (config.travelTablets()) {
-                addAvailableTravelItem(net.runelite.api.ItemID.VARROCK_TELEPORT, 2);
-                addAvailableTravelItem(net.runelite.api.ItemID.LUMBRIDGE_TELEPORT, 1);
-                addAvailableTravelItem(net.runelite.api.ItemID.FALADOR_TELEPORT, 2);
                 addAvailableTravelItem(net.runelite.api.ItemID.CAMELOT_TELEPORT, 1);
-                if (!config.preferHouseTravel()) addAvailableTravelItem(net.runelite.api.ItemID.TELEPORT_TO_HOUSE, 3);
-            } else {
+                addAvailableTravelItem(net.runelite.api.ItemID.ARDOUGNE_TELEPORT, 1);
+            } else if (!useHouseNexusRoute) {
             items.add(new FarmingItem(ItemID.LAW_RUNE, 10));
             items.add(new FarmingItem(ItemID.FIRE_RUNE, 30));
             items.add(new FarmingItem(ItemID.AIR_RUNE, 30));
@@ -719,8 +798,13 @@ public class FarmTreeRunScript extends Script {
             if (config.travelKourendBook()) {
                 addFirstTravelItem(net.runelite.api.ItemID.BOOK_OF_THE_DEAD, net.runelite.api.ItemID.KHAREDSTS_MEMOIRS);
             }
-            if (config.preferHouseTravel()) {
-                items.add(new FarmingItem(net.runelite.api.ItemID.TELEPORT_TO_HOUSE, 10));
+            // Ten house tablets are mandatory for every farming cycle. They
+            // are the universal POH entry supply, independent of the patch
+            // currently being visited or the selected direct teleport.
+            int houseTabletsInInventory = Rs2Inventory.count(net.runelite.api.ItemID.TELEPORT_TO_HOUSE);
+            int houseTabletsToWithdraw = Math.max(0, 10 - houseTabletsInInventory);
+            if (houseTabletsToWithdraw > 0) {
+                items.add(new FarmingItem(net.runelite.api.ItemID.TELEPORT_TO_HOUSE, houseTabletsToWithdraw));
             }
             if (config.travelQuetzal()) {
                 addFirstTravelItem(net.runelite.api.ItemID.PERFECTED_QUETZAL_WHISTLEI,
