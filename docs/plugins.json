@@ -34,7 +34,7 @@
             "efficientwalker",
             "microbot"
         ],
-        "version": "1.3.107",
+        "version": "1.3.108",
         "minClientVersion": "2.6.55",
         "authors": [
             "droplugins"
@@ -43,8 +43,8 @@
         "cardUrl": "https://chsami.github.io/Microbot-Hub/DroSlayerPlugin/assets/card.png",
         "disable": false,
         "addedAt": "2026-11-14T21:25:20Z",
-        "sha256": "ee2186487b9134cd05c99fc790db510125bb736b7542c861ed80222a6b8ce280",
-        "url": "https://github.com/chsami/Microbot-Hub/releases/download/latest-release/droslayerplugin-1.3.107.jar"
+        "sha256": "aff07a33472288e3147ed77b169621af70615a8515b2ccf0e27e0df3186993d2",
+        "url": "https://github.com/chsami/Microbot-Hub/releases/download/latest-release/droslayerplugin-1.3.108.jar"
     },
     {
         "internalName": "SlayerPlugin",
@@ -1327,7 +1327,7 @@
             "TutorialIsland",
             "microbot"
         ],
-        "version": "1.3.20",
+        "version": "1.4.2",
         "minClientVersion": "1.9.9.2",
         "authors": [
             "Mocrosoft"
@@ -1336,8 +1336,8 @@
         "cardUrl": "https://chsami.github.io/Microbot-Hub/TutorialIslandPlugin/assets/card.png",
         "disable": false,
         "addedAt": "2025-09-03T12:48:58Z",
-        "sha256": "ed08188ef35f0576f517f811eb800572fc4d57e38c5af1c960b5e80e35ced442",
-        "url": "https://github.com/chsami/Microbot-Hub/releases/download/latest-release/tutorialislandplugin-1.3.20.jar"
+        "sha256": "97886ad77c3604904008d502c9a65c25fb4bc98f783526fb8892c9d89e270164",
+        "url": "https://github.com/chsami/Microbot-Hub/releases/download/latest-release/tutorialislandplugin-1.4.2.jar"
     },
     {
         "internalName": "AutoFarmerPlugin",
@@ -2359,7 +2359,7 @@
             "microbot",
             "smithing"
         ],
-        "version": "1.0.13",
+        "version": "1.0.14",
         "minClientVersion": "2.6.48",
         "authors": [
             "Unknown Author"
@@ -2368,8 +2368,8 @@
         "cardUrl": "",
         "disable": false,
         "addedAt": "2025-09-24T20:16:06Z",
-        "sha256": "74bb2cead0c853c686dafc95e65bb1d5e66d48e974ee103a2ccbb84ba844bcfd",
-        "url": "https://github.com/chsami/Microbot-Hub/releases/download/latest-release/giantsfoundryplugin-1.0.13.jar"
+        "sha256": "177bd1cfb9774662ccc24d4a212f35a94657a06cfd1dc84a73dd95935101a4ac",
+        "url": "https://github.com/chsami/Microbot-Hub/releases/download/latest-release/giantsfoundryplugin-1.0.14.jar"
     },
     {
         "internalName": "EnsouledHeadSlayerPlugin",
@@ -2430,7 +2430,7 @@
             "fishing",
             "skilling"
         ],
-        "version": "2.24.12",
+        "version": "2.24.13",
         "minClientVersion": "2.6.43",
         "authors": [
             "See1Duck",
@@ -2440,8 +2440,8 @@
         "cardUrl": "",
         "disable": false,
         "addedAt": "2025-09-24T20:16:06Z",
-        "sha256": "f4e6fce4d3b73acfe20445e27df846738922dcc598823eac1f278bc51e9d8425",
-        "url": "https://github.com/chsami/Microbot-Hub/releases/download/latest-release/temporossplugin-2.24.12.jar"
+        "sha256": "d34260df9d2f11274493f261f6a6a69bb7ee35095e3bfb89de438135f19c4a8a",
+        "url": "https://github.com/chsami/Microbot-Hub/releases/download/latest-release/temporossplugin-2.24.13.jar"
     },
     {
         "internalName": "PVirewatchKillerPlugin",
@@ -2986,7 +2986,7 @@
             "combat",
             "microbot"
         ],
-        "version": "1.0.17",
+        "version": "1.0.18",
         "minClientVersion": "2.2.4",
         "authors": [
             "The Funk"
@@ -2995,8 +2995,8 @@
         "cardUrl": "https://chsami.github.io/Microbot-Hub/MoonsOfPerilPlugin/assets/card.png",
         "disable": false,
         "addedAt": "2025-09-09T16:26:30Z",
-        "sha256": "9531f6627c1b369505420fce10bc9eac26fb369b9eb0ad2b3127559c1b645039",
-        "url": "https://github.com/chsami/Microbot-Hub/releases/download/latest-release/moonsofperilplugin-1.0.17.jar"
+        "sha256": "9bf8c9b96e94cb20510642033acb8dd97f69a8975d669eeef5ddb8c3bda51000",
+        "url": "https://github.com/chsami/Microbot-Hub/releases/download/latest-release/moonsofperilplugin-1.0.18.jar"
     },
     {
         "internalName": "GotrPlugin",
@@ -3145,7 +3145,7 @@
             "mm",
             "barrows"
         ],
-        "version": "2.5.30",
+        "version": "2.5.31",
         "minClientVersion": "2.1.0",
         "authors": [
             "Gage"
@@ -3154,8 +3154,8 @@
         "cardUrl": "https://chsami.github.io/Microbot-Hub/BarrowsPlugin/assets/card.png",
         "disable": false,
         "addedAt": "2025-09-09T10:13:40Z",
-        "sha256": "f2b2155acc6d25ae66a594588c8575e9593d94b84e6b2e41506938a91898627a",
-        "url": "https://github.com/chsami/Microbot-Hub/releases/download/latest-release/barrowsplugin-2.5.30.jar"
+        "sha256": "a66f0b5acb45d69456e8653f4029a2b976fb6d9c90e144f66cb8a85f0ac9a0f1",
+        "url": "https://github.com/chsami/Microbot-Hub/releases/download/latest-release/barrowsplugin-2.5.31.jar"
     },
     {
         "internalName": "EventDismissPlugin",

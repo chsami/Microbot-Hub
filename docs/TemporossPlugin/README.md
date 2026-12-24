@@ -12,7 +12,9 @@ point range.
 - Tethers to the mast or totem for every colossal wave, repairs both when damaged
 - Douses fires on its routes, dodges fire clouds, and sidesteps fires when out of water
 - Stops catching at ~49% energy so the bag is cooked and loaded before the last wave
-- Stages at the spirit pool around 5% energy and harpoons it back to 97–98%
+- On mass worlds, stages at the spirit pool around 2-3% energy and harpoons it back to 97–98%
+- Solo: catches and cooks 19 fish at a time, loads them into the cannon after each batch, and
+  goes to the spirit pool when energy reaches 0% or the pool is visible
 - Optionally hops to a configured world on startup and uses the harpoon special attack
 - Auto-equips the best Tempoross gear from the bank (Spirit Angler > Angler per slot, best
   wieldable harpoon, Imcando off-hand hammer), and re-checks after every reward collection so
@@ -41,7 +43,8 @@ All decision thresholds are randomized slightly each game.
 ## Known limitations
 
 - Tuned for **mass worlds**; solo mode is functional but far less exercised
-- The forfeit-at-high-intensity behaviour is intentional: a round that reaches ~92%+ storm
-  intensity during the final cook is already lost, and requeuing is faster than being washed out
+- On mass worlds the bot forfeits on purpose when the storm reaches about 91-96% during the final
+  cook: the round is already lost and requeuing is faster. In solo it first loads any cooked fish
+  into the cannon, and only forfeits when it reaches that point with no cooked fish
 - Requires a current Microbot client (see `minClientVersion`) — the plugin relies on newer
   cache/query APIs
