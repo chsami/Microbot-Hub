@@ -59,7 +59,7 @@ public class GiantsFoundryScript extends Script {
                 }
                 final Rs2ItemModel weapon = get(EquipmentInventorySlot.WEAPON);
                 final Rs2ItemModel shield = get(EquipmentInventorySlot.SHIELD);
-                if ((weapon != null || shield != null) && !weapon.getName().equalsIgnoreCase("preform")) {
+                if (hasBlockingEquipment(weapon, shield)) {
                     Microbot.showMessage(("Please start the script without any weapon or shield in your equipment slot."));
                     sleep(5000);
                     return;
@@ -99,6 +99,11 @@ public class GiantsFoundryScript extends Script {
     public void shutdown() {
         GiantsFoundryState.reset();
         super.shutdown();
+    }
+
+    static boolean hasBlockingEquipment(Rs2ItemModel weapon, Rs2ItemModel shield) {
+        if (weapon == null) return shield != null;
+        return !weapon.getName().equalsIgnoreCase("preform");
     }
 
     public boolean hasCommission() {
