@@ -2381,7 +2381,7 @@ public class TemporossScript extends Script {
         }
     }
 
-    private void handleStateLoop() {
+    void handleStateLoop() {
         Supplier<TemporossNpcSnapshot> poolSnapshot = () -> {
             Rs2NpcModel livePool = Microbot.getRs2NpcCache().query().withId(NpcID.SPIRIT_POOL)
                 .where(npc -> npc.getNpc() != null && npc.getNpc().getComposition() != null
@@ -2437,7 +2437,7 @@ public class TemporossScript extends Script {
         // dock from any mid/late state and let the pool render on the way. (The early states are
         // excluded because ENERGY is a parsed-widget zero at game start; SECOND_FILL is excluded by
         // design — the final load finishes before the last pool.)
-        // SECOND_FILL joins the pool trigger only when the remaining load is scraps — a real bag
+        // SECOND_FILL joins the pool trigger on mass worlds only when the remaining load is scraps — a real bag
         // still finishes loading first (the strategy's final-load rule), but a couple of leftover
         // fish are not worth a cannon trip while the pool opens.
         // Endgame dump: the next pool kills the boss (essence low) and the load window is already
@@ -2458,7 +2458,8 @@ public class TemporossScript extends Script {
             TemporossScript.state = State.EMERGENCY_FILL;
         }
 
-        boolean fillWithScraps = TemporossScript.state == State.SECOND_FILL && cachedAllFish <= 3;
+        boolean fillWithScraps = TemporossScript.state == State.SECOND_FILL
+                && (temporossConfig.solo() || cachedAllFish <= 3);
         if ((TemporossScript.state == State.THIRD_CATCH || TemporossScript.state == State.EMERGENCY_FILL
                 || TemporossScript.state == State.INITIAL_FILL || TemporossScript.state == State.THIRD_COOK
                 || TemporossScript.state == State.SECOND_CATCH || TemporossScript.state == State.SECOND_COOK
@@ -2793,7 +2794,9 @@ public class TemporossScript extends Script {
                     // the bot at the pool from 20%+ down to zero doing nothing.
                     int approachEnergy = poolApproachEnergy(temporossConfig.solo(), thresholdLowEnergy);
                     if (!poolPhaseActive && ENERGY > approachEnergy) {
-                        log("Pool not open yet at " + ENERGY + "%, fishing until ~" + approachEnergy + "%");
+                        log("Spirit pool not open yet (Tempoross energy " + ENERGY + "%), " + (temporossConfig.solo()
+                                ? "going back to fishing until it opens"
+                                : "fishing until about " + approachEnergy + "%"));
                         state = State.THIRD_CATCH;
                         return;
                     }
