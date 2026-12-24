@@ -19,6 +19,8 @@ public class ResupplyHandler implements BaseHandler {
 
     static final int BREAM_FISHING_SPOT_ID = ObjectID.RIVER_FISHING_SPOT;
     static final long FISHING_STALL_TIMEOUT_MS = 60_000;
+    static final long SUPPLY_WALK_TIMEOUT_MS = 90_000;
+    static final int SUPPLY_REACHED_DISTANCE = 3;
     static final int[] FISHING_TOOL_IDS = {ItemID.BIG_NET, ItemID.KNIFE};
 
     private final int minMoonlightPotions;
@@ -42,7 +44,11 @@ public class ResupplyHandler implements BaseHandler {
     @Override
     public State execute() {
         BreakHandlerScript.setLockState(true);
-        walkToSupplies();
+        if (!walkToSupplies()) {
+            Microbot.log("Could not reach the supply area, skipping this resupply attempt.");
+            BreakHandlerScript.setLockState(false);
+            return State.IDLE;
+        }
         makeMoonlightPotions(potionBatchSize);
         obtainBream();
         BossHandler.rechargeRunEnergy();
@@ -60,10 +66,19 @@ public class ResupplyHandler implements BaseHandler {
         return false;
     }
 
-    private void walkToSupplies() {
+    private boolean walkToSupplies() {
         if (debugLogging) {Microbot.log("Attempting to walk to supply area 1");}
-        Rs2Walker.walkWithState(supplyLocation, 0);
+        sleepUntil(this::isAtSupplies, () -> Rs2Walker.walkWithState(supplyLocation, SUPPLY_REACHED_DISTANCE), SUPPLY_WALK_TIMEOUT_MS, 600);
+        if (!isAtSupplies()) {
+            return false;
+        }
         if (debugLogging) {Microbot.log("Arrived at supply area 1");}
+        return true;
+    }
+
+    private boolean isAtSupplies() {
+        WorldPoint playerLocation = Rs2Player.getWorldLocation();
+        return playerLocation != null && playerLocation.distanceTo(supplyLocation) <= SUPPLY_REACHED_DISTANCE;
     }
 
     private void makeMoonlightPotions(int moonlightPotionsQuantum) {

@@ -20,12 +20,15 @@ public class MoonsOfPerilScript extends Script {
 	private Rs2InventorySetup eclipseClones;
 
     @Getter
-    private net.runelite.client.plugins.microbot.moonsofperil.enums.State state = net.runelite.client.plugins.microbot.moonsofperil.enums.State.IDLE;
+    net.runelite.client.plugins.microbot.moonsofperil.enums.State state = net.runelite.client.plugins.microbot.moonsofperil.enums.State.IDLE;
     public static boolean test = false;
     public static volatile net.runelite.client.plugins.microbot.moonsofperil.enums.State CURRENT_STATE = net.runelite.client.plugins.microbot.moonsofperil.enums.State.IDLE;
 	private final MoonsOfPerilConfig config;
 
-    private final Map<net.runelite.client.plugins.microbot.moonsofperil.enums.State, net.runelite.client.plugins.microbot.moonsofperil.handlers.BaseHandler> handlers = new EnumMap<>(net.runelite.client.plugins.microbot.moonsofperil.enums.State.class);
+    static final int MAX_RESUPPLY_ATTEMPTS = 3;
+    private int resupplyAttempts;
+
+    final Map<net.runelite.client.plugins.microbot.moonsofperil.enums.State, net.runelite.client.plugins.microbot.moonsofperil.handlers.BaseHandler> handlers = new EnumMap<>(net.runelite.client.plugins.microbot.moonsofperil.enums.State.class);
 
 	@Inject
 	public MoonsOfPerilScript(MoonsOfPerilConfig config) {
@@ -40,6 +43,7 @@ public class MoonsOfPerilScript extends Script {
         this.eclipseClones = new Rs2InventorySetup(config.eclipseEquipmentClones(), mainScheduledFuture);
 
         initHandlers();
+        resupplyAttempts = 0;
 
         Microbot.enableAutoRunOn = false;
         mainScheduledFuture = scheduledExecutorService.scheduleWithFixedDelay(() -> {
@@ -82,7 +86,7 @@ public class MoonsOfPerilScript extends Script {
     /* ------------------------------------------------------------------ */
     /* state logic                */
     /* ------------------------------------------------------------------ */
-    private net.runelite.client.plugins.microbot.moonsofperil.enums.State determineState() {
+    net.runelite.client.plugins.microbot.moonsofperil.enums.State determineState() {
         /* 1 ─ In case of death */
         if (isPlayerDead())                 return net.runelite.client.plugins.microbot.moonsofperil.enums.State.DEATH;
 
@@ -93,9 +97,9 @@ public class MoonsOfPerilScript extends Script {
         if (needsResupply())                  return net.runelite.client.plugins.microbot.moonsofperil.enums.State.RESUPPLY;
 
         /* 4 ─ boss phases in order */
-        if (eclipseMoonSequence())       return net.runelite.client.plugins.microbot.moonsofperil.enums.State.ECLIPSE_MOON;
-        if (blueMoonSequence())         return net.runelite.client.plugins.microbot.moonsofperil.enums.State.BLUE_MOON;
-        if (bloodMoonSequence())         return net.runelite.client.plugins.microbot.moonsofperil.enums.State.BLOOD_MOON;
+        if (eclipseMoonSequence())       return startBoss(net.runelite.client.plugins.microbot.moonsofperil.enums.State.ECLIPSE_MOON);
+        if (blueMoonSequence())         return startBoss(net.runelite.client.plugins.microbot.moonsofperil.enums.State.BLUE_MOON);
+        if (bloodMoonSequence())         return startBoss(net.runelite.client.plugins.microbot.moonsofperil.enums.State.BLOOD_MOON);
 
         /* 5 ─ nothing to do */
         return net.runelite.client.plugins.microbot.moonsofperil.enums.State.IDLE;
@@ -104,12 +108,25 @@ public class MoonsOfPerilScript extends Script {
     /* ---------- Supplies ------------------------------------------------- */
     private boolean needsResupply()
     {
-        // Skip while we're already resupplying
-        if (state == net.runelite.client.plugins.microbot.moonsofperil.enums.State.RESUPPLY) {
+        net.runelite.client.plugins.microbot.moonsofperil.handlers.BaseHandler resupply = handlers.get(net.runelite.client.plugins.microbot.moonsofperil.enums.State.RESUPPLY);
+        if (resupply == null || !resupply.validate()) {
+            resupplyAttempts = 0;
             return false;
         }
-        net.runelite.client.plugins.microbot.moonsofperil.handlers.BaseHandler resupply = handlers.get(net.runelite.client.plugins.microbot.moonsofperil.enums.State.RESUPPLY);
-        return resupply != null && resupply.validate();
+        if (resupplyAttempts >= MAX_RESUPPLY_ATTEMPTS) {
+            return false;
+        }
+        resupplyAttempts++;
+        return true;
+    }
+
+    private net.runelite.client.plugins.microbot.moonsofperil.enums.State startBoss(net.runelite.client.plugins.microbot.moonsofperil.enums.State boss)
+    {
+        if (resupplyAttempts >= MAX_RESUPPLY_ATTEMPTS) {
+            Microbot.log("Supplies are still below the configured minimums after " + MAX_RESUPPLY_ATTEMPTS + " resupply attempts, going to the next boss anyway.");
+        }
+        resupplyAttempts = 0;
+        return boss;
     }
 
     /* ---------- Eclipse Moon -------------------------------------------- */
