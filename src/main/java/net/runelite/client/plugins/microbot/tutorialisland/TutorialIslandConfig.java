@@ -15,10 +15,20 @@ public interface TutorialIslandConfig extends Config {
     String toggleShiftDrop = "toggleShiftDrop";
     String toggleDevOverlay = "toggleDevOverlay";
 
+    @ConfigItem(
+            keyName = "assistMode",
+            name = "Assist mode",
+            description = "Highlight the next target and advance Continue prompts. You control all movement, clicks and dialogue choices.",
+            position = 0
+    )
+    default boolean assistMode() {
+        return false;
+    }
+
     @ConfigSection(
             name = "QOL Settings",
             description = "Configure in-game settings",
-            position = 0
+            position = 1
     )
     String qolSection = "qol";
 
@@ -69,7 +79,7 @@ public interface TutorialIslandConfig extends Config {
     @ConfigSection(
             name = "Overlay Settings",
             description = "Configure overlay settings",
-            position = 1,
+            position = 2,
             closedByDefault = true
     )
     String overlaySection = "overlay";

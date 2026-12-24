@@ -8,6 +8,7 @@ The **Tutorial Island Plugin** provides an automated way to complete the Tutoria
 
 | Feature                                   | Description                             |
 |-------------------------------------------|-----------------------------------------|
+| **Assist mode**                           | Highlights the next world target in green and advances Continue prompts. You control movement, clicks, menus and dialogue choices. |
 | **Toggle Music**                          | Turns off in-game music                 |
 | **Toggle Roofs**                          | Turns on hide roofs in-game             |
 | **Toggle Disable Level-up Notifications** | Turns on disable level-up notifications |
@@ -23,7 +24,7 @@ The **Tutorial Island Plugin** provides an automated way to complete the Tutoria
 ---
 
 ## How It Works
-1. Change the settings to your liking.
+1. Enable **Assist mode** for manual play with dialogue assistance. Leave it off for automatic completion.
 2. Activate the plugin with your new account on tutorial island.
 3. Enjoy! :)
 
