@@ -5,6 +5,7 @@ import net.runelite.api.coords.WorldPoint;
 import net.runelite.api.widgets.Widget;
 import net.runelite.client.plugins.microbot.Microbot;
 import net.runelite.client.plugins.microbot.Script;
+import net.runelite.client.plugins.microbot.ScriptPauseController;
 import net.runelite.client.plugins.microbot.globval.enums.InterfaceTab;
 import net.runelite.client.plugins.microbot.util.antiban.Rs2Antiban;
 import net.runelite.client.plugins.microbot.util.antiban.Rs2AntibanSettings;
@@ -47,6 +48,8 @@ public class TutorialIslandScript extends Script {
     private static final int QUEST_SCROLL_CLOSE = 16;
     private static final int BRONZE_SWORD = net.runelite.api.gameval.ItemID.BRONZE_SWORD;
     private final TutorialIslandPlugin plugin;
+    private final TutorialAssist assist = new TutorialAssist();
+    private volatile boolean assistMode;
     private final int NameCreation = 558;
     private boolean toggledSettings = false;
     private boolean toggledMusic = false;
@@ -61,15 +64,50 @@ public class TutorialIslandScript extends Script {
         this.plugin = plugin;
     }
 
-    public boolean run(TutorialIslandConfig config) {
+    public TutorialAssist getAssist() {
+        return assist;
+    }
+
+    public boolean isAssistMode() {
+        return assistMode;
+    }
+
+    private void configureAuto() {
         Microbot.enableAutoRunOn = false;
         Rs2Antiban.resetAntibanSettings();
         Rs2AntibanSettings.naturalMouse = true;
         Rs2AntibanSettings.moveMouseRandomly = true;
         Rs2AntibanSettings.simulateMistakes = true;
+    }
+
+    public boolean run(TutorialIslandConfig config) {
+        assistMode = config.assistMode();
+        if (!assistMode) configureAuto();
         mainScheduledFuture = scheduledExecutorService.scheduleWithFixedDelay(() -> {
             try {
-                if (!Microbot.isLoggedIn()) return;
+                if (!Microbot.isLoggedIn()) {
+                    assist.clear();
+                    return;
+                }
+                if (assistMode != config.assistMode()) {
+                    assist.clear();
+                    assistMode = config.assistMode();
+                    if (assistMode) Rs2Antiban.resetAntibanSettings();
+                    else configureAuto();
+                }
+                if (assistMode) {
+                    if (Microbot.pauseAllScripts.get() || ScriptPauseController.isPaused()) {
+                        assist.clear();
+                        return;
+                    }
+                    CalculateStatus();
+                    if (status == Status.FINISHED) {
+                        shutdown();
+                    } else {
+                        assist.update(Microbot.getVarbitPlayerValue(281), status == Status.NAME || status == Status.CHARACTER);
+                    }
+                    return;
+                }
                 if (!super.run()) return;
 
                 CalculateStatus();
@@ -180,6 +218,7 @@ public class TutorialIslandScript extends Script {
                         break;
                 }
             } catch (Exception ex) {
+                assist.clear();
                 ex.printStackTrace();
             }
         }, 0, 600, TimeUnit.MILLISECONDS);
@@ -188,8 +227,9 @@ public class TutorialIslandScript extends Script {
 
     @Override
     public void shutdown() {
+        assist.clear();
         super.shutdown();
-        Rs2Antiban.resetAntibanSettings();
+        if (!assistMode) Rs2Antiban.resetAntibanSettings();
     }
 
     private boolean isNameCreationVisible() {

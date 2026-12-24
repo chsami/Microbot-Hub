@@ -31,8 +31,14 @@ public class TutorialIslandOverlay extends OverlayPanel {
 
             panelComponent.getChildren().add(LineComponent.builder().build());
 
+            TutorialIslandScript script = plugin.tutorialIslandScript;
+            boolean assisted = script.isAssistMode();
+            if (assisted) {
+                script.getAssist().draw(graphics, getBounds());
+            }
             panelComponent.getChildren().add(LineComponent.builder()
-                    .left(Microbot.status)
+                    .left(assisted ? script.getAssist().getStatus() : Microbot.status)
+                    .right(assisted ? "ASSIST" : "AUTO")
                     .build());
             
             if (plugin.isToggleDevOverlay()) {

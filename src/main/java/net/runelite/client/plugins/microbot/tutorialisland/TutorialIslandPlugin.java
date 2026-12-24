@@ -4,6 +4,7 @@ import com.google.inject.Provides;
 import net.runelite.client.config.ConfigManager;
 import net.runelite.client.eventbus.Subscribe;
 import net.runelite.client.events.ConfigChanged;
+import net.runelite.client.input.MouseManager;
 import net.runelite.client.plugins.Plugin;
 import net.runelite.client.plugins.PluginDescriptor;
 import net.runelite.client.plugins.microbot.PluginConstants;
@@ -25,7 +26,7 @@ import java.awt.*;
         isExternal = PluginConstants.IS_EXTERNAL
 )
 public class TutorialIslandPlugin extends Plugin {
-    public static final String version = "1.3.20";
+    public static final String version = "1.4.2";
 
     private boolean toggleMusic;
     private boolean toggleRoofs;
@@ -50,6 +51,8 @@ public class TutorialIslandPlugin extends Plugin {
     @Inject
     private OverlayManager overlayManager;
     @Inject
+    private MouseManager mouseManager;
+    @Inject
     private TutorialIslandOverlay tutorialIslandOverlay;
 
     @Inject
@@ -68,10 +71,12 @@ public class TutorialIslandPlugin extends Plugin {
             overlayManager.add(tutorialIslandOverlay);
         }
         
+        mouseManager.registerMouseListener(tutorialIslandScript.getAssist());
         tutorialIslandScript.run(config);
     }
 
     protected void shutDown() {
+        mouseManager.unregisterMouseListener(tutorialIslandScript.getAssist());
         tutorialIslandScript.shutdown();
         overlayManager.remove(tutorialIslandOverlay);
     }
