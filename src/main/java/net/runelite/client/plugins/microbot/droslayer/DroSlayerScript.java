@@ -110,6 +110,7 @@ public class DroSlayerScript extends Script {
     // coordinates when an inventory teleport can put us beside a bank first.  This is intentionally
     // independent from Rs2Walker/minigame teleports: these are direct inventory-item interactions only.
     private static final int DUNGEON_INTERIOR_Y = 6400;
+    private static final int MASTER_DUNGEON_RADIUS = 100;
     private static final WorldPoint FEROX_LANDING = new WorldPoint(3151, 3635, 0);
     private static final WorldPoint FEROX_POOL = new WorldPoint(3128, 3637, 0);
     private DroSlayerState stateAfterFerox = DroSlayerState.BANKING;
@@ -135,7 +136,7 @@ public class DroSlayerScript extends Script {
     // teleport is required in either case.
     private static final int EMERGENCY_ESCAPE_HP_PERCENT = 20;
     private static final long EMERGENCY_ESCAPE_RETRY_MS = 2500L;
-    private boolean postTaskEscapeAttempted = false;
+    private boolean leftTaskDungeon = false;
     private boolean wildernessMasterBeforeRestore;
     private long lastEmergencyEscapeAttemptAt = 0L;
 
@@ -1516,11 +1517,22 @@ public class DroSlayerScript extends Script {
         traceDroAction("handlePostTaskEscapeToSurface");
         if (playerLocation == null) return true;
         if (wildernessMasterBeforeRestore) return false;
-        if (isLikelyDungeonInterior(playerLocation) && hasBankEscapeTeleportInInventory()) {
+        if (!isLikelyDungeonInterior(playerLocation)) {
+            leftTaskDungeon = true;
+            return false;
+        }
+        if (leftTaskDungeon || isInMasterDungeon(playerLocation)) return false;
+        if (hasBankEscapeTeleportInInventory()) {
             beginFeroxRecovery(DroSlayerState.GETTING_TASK, "post-task dungeon escape");
             return true;
         }
         return false;
+    }
+
+    private boolean isInMasterDungeon(WorldPoint playerLocation) {
+        WorldPoint masterLocation = config.slayerMaster().getLocation();
+        return isLikelyDungeonInterior(masterLocation)
+                && playerLocation.distanceTo2D(masterLocation) <= MASTER_DUNGEON_RADIUS;
     }
 
     private boolean isLikelyDungeonInterior(WorldPoint point) {
@@ -1814,7 +1826,6 @@ public class DroSlayerScript extends Script {
 
         if (landed) {
             DroSlayerRuntime.clearRouteFailures();
-            postTaskEscapeAttempted = false;
         } else {
             log.warn("Inventory escape teleport did not leave the dungeon; local exit fallback remains available");
         }
@@ -6970,7 +6981,7 @@ public class DroSlayerScript extends Script {
         templeRestoreLastClick = 0;
         // Reset task completion loot delay
         taskCompletedLooting = false;
-        postTaskEscapeAttempted = false;
+        leftTaskDungeon = false;
         // Note: cannonPlaced is NOT reset here - we track actual cannon placement separately
     }
 

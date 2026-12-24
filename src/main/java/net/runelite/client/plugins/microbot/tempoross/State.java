@@ -13,7 +13,9 @@ public enum State {
     SECOND_FILL(() -> getCookedFish() == 0, ATTACK_TEMPOROSS),
     // Cook the whole bag. The old "energy < 50 with 16+ fish" bail-out moved to THIRD_CATCH, where
     // it belongs: at the cutoff we stop catching, but everything caught still gets cooked.
-    THIRD_COOK(() -> getCookedFish() == ((TemporossScript.temporossConfig.solo() && TemporossScript.ESSENCE > 20) ? 19 : getAllFish()) || TemporossScript.INTENSITY >= 92, SECOND_FILL),
+    THIRD_COOK(() -> getCookedFish() >= ((TemporossScript.temporossConfig.solo() && TemporossScript.ESSENCE > 20) ? 19 : getAllFish())
+            || getRawFish() == 0
+            || (TemporossScript.INTENSITY >= 92 && (!TemporossScript.temporossConfig.solo() || getCookedFish() > 0)), SECOND_FILL),
     THIRD_CATCH(() -> {
         // Bag full (or the solo essence target) always ends the catch.
         if (getAllFish() >= ((TemporossScript.temporossConfig.solo() && TemporossScript.ESSENCE > 20)
@@ -41,7 +43,8 @@ public enum State {
     }, THIRD_COOK),
     EMERGENCY_FILL(() -> getAllFish() == 0, THIRD_CATCH),
     INITIAL_FILL(() -> getCookedFish() == 0, THIRD_CATCH),
-    SECOND_COOK(() -> getCookedFish() == (TemporossScript.temporossConfig.solo() ? 17 : getAllFish()), INITIAL_FILL),
+    SECOND_COOK(() -> getCookedFish() >= (TemporossScript.temporossConfig.solo() ? 17 : getAllFish())
+            || getRawFish() == 0, INITIAL_FILL),
     SECOND_CATCH(() -> getAllFish() >= (TemporossScript.temporossConfig.solo() ? 17 : getTotalAvailableFishSlots()), SECOND_COOK),
     INITIAL_COOK(() -> getRawFish() == 0, SECOND_CATCH),
     // A live double spot overrides the opening target — stay on it until it dies or the bag is

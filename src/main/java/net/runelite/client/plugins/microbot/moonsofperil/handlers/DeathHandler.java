@@ -7,7 +7,7 @@ import net.runelite.client.plugins.microbot.Microbot;
 import net.runelite.client.plugins.microbot.breakhandler.BreakHandlerScript;
 import net.runelite.client.plugins.microbot.moonsofperil.enums.State;
 import net.runelite.client.plugins.microbot.moonsofperil.MoonsOfPerilConfig;
-import net.runelite.client.plugins.microbot.moonsofperil.MoonsOfPerilScript;
+import net.runelite.client.plugins.microbot.moonsofperil.MoonsOfPerilPlugin;
 import net.runelite.client.plugins.microbot.util.bank.Rs2Bank;
 import net.runelite.client.plugins.microbot.util.inventory.Rs2Inventory;
 import net.runelite.client.plugins.microbot.util.inventory.Rs2ItemModel;
@@ -20,9 +20,13 @@ import static net.runelite.client.plugins.microbot.util.Global.sleepUntil;
 import java.util.List;
 
 public class DeathHandler implements BaseHandler {
-    private final MoonsOfPerilScript script = null;
+    static final int MAX_GRAVE_ATTEMPTS = 3;
+
     private final boolean shutdownOnDeath;
     private final boolean debugLogging;
+    private boolean gravePending;
+    private boolean travelItemsReady;
+    private int graveAttempts;
 
     public DeathHandler(MoonsOfPerilConfig cfg) {
         this.shutdownOnDeath = cfg.shutdownOnDeath();
@@ -31,25 +35,51 @@ public class DeathHandler implements BaseHandler {
 
     @Override
     public boolean validate() {
-        return Rs2Player.isInArea(new WorldPoint(3221, 3219, 0), 30); // true if near lumbridge spawn point
+        boolean nearLumbridge = isNearLumbridgeSpawn();
+        if (nearLumbridge && !shutdownOnDeath) {
+            gravePending = true;
+            graveAttempts = 0;
+            travelItemsReady = false;
+        }
+        return nearLumbridge || gravePending;
     }
 
     @Override
     public State execute() {
-        if (debugLogging) {Microbot.log("Player detected near Lumbridge spawn. Starting death handler sequence");}
         if (shutdownOnDeath) {
-            Microbot.showMessage("Script shut down due to player death");
-            script.shutdown();
+            String message = "Player is at the Lumbridge respawn point and 'Shutdown on death' is on, so the script stopped.";
+            Microbot.log(message);
+            Microbot.showMessage(message, 8_000);
+            Microbot.stopPlugin(MoonsOfPerilPlugin.class);
+            return null;
         }
 
-        if (retrieveTravelItems()) {
-            sleep(1_200);
-            if (retrieveDeathItems()) {
+        if (isNearLumbridgeSpawn()) {
+            if (debugLogging) {Microbot.log("Player detected near Lumbridge spawn. Starting death handler sequence");}
+        } else {
+            graveAttempts++;
+            gravePending = graveAttempts < MAX_GRAVE_ATTEMPTS;
+            if (debugLogging) {Microbot.log("Grave not looted yet. Retry " + graveAttempts + " of " + MAX_GRAVE_ATTEMPTS);}
+        }
+
+        if (!travelItemsReady) {
+            travelItemsReady = retrieveTravelItems();
+            if (travelItemsReady) {
                 sleep(1_200);
-                equipDeathItems();
-                }
             }
+        }
+        if (travelItemsReady && retrieveDeathItems()) {
+            gravePending = false;
+            sleep(1_200);
+            equipDeathItems();
+        } else if (graveAttempts >= MAX_GRAVE_ATTEMPTS) {
+            Microbot.log("Could not loot the grave after " + MAX_GRAVE_ATTEMPTS + " retries, continuing without the items left in it.");
+        }
         return null;
+    }
+
+    private boolean isNearLumbridgeSpawn() {
+        return Rs2Player.isInArea(new WorldPoint(3221, 3219, 0), 30);
     }
 
     /**
