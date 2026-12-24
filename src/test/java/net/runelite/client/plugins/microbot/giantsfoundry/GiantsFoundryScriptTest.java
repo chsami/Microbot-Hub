@@ -10,6 +10,7 @@ import net.runelite.client.plugins.microbot.api.tileobject.models.Rs2TileObjectM
 import net.runelite.client.plugins.microbot.util.Global;
 import net.runelite.client.plugins.microbot.util.dialogues.Rs2Dialogue;
 import net.runelite.client.plugins.microbot.util.inventory.Rs2Inventory;
+import net.runelite.client.plugins.microbot.util.inventory.Rs2ItemModel;
 import net.runelite.client.plugins.microbot.util.player.Rs2Player;
 import net.runelite.client.plugins.microbot.util.widget.Rs2Widget;
 import org.junit.jupiter.api.AfterEach;
@@ -138,6 +139,23 @@ class GiantsFoundryScriptTest {
         assertFalse(GiantsFoundryScript.ruinedHandInTimedOut(0, 1_000_000));
         assertFalse(GiantsFoundryScript.ruinedHandInTimedOut(1_000, 1_000 + GiantsFoundryScript.RUINED_HAND_IN_TIMEOUT_MS));
         assertTrue(GiantsFoundryScript.ruinedHandInTimedOut(1_000, 1_001 + GiantsFoundryScript.RUINED_HAND_IN_TIMEOUT_MS));
+    }
+
+    @Test
+    void anItemInTheShieldSlotWithAnEmptyWeaponSlotIsBlocked() {
+        assertTrue(GiantsFoundryScript.hasBlockingEquipment(null, mock(Rs2ItemModel.class)));
+    }
+
+    @Test
+    void onlyAPreformOrEmptyHandsPassTheEquipmentCheck() {
+        Rs2ItemModel preform = mock(Rs2ItemModel.class);
+        when(preform.getName()).thenReturn("Preform");
+        Rs2ItemModel sword = mock(Rs2ItemModel.class);
+        when(sword.getName()).thenReturn("Rune sword");
+
+        assertFalse(GiantsFoundryScript.hasBlockingEquipment(null, null));
+        assertFalse(GiantsFoundryScript.hasBlockingEquipment(preform, null));
+        assertTrue(GiantsFoundryScript.hasBlockingEquipment(sword, null));
     }
 
     @Test
