@@ -30,7 +30,7 @@ public enum CellType {
 
     public static int GetShieldTier(int shieldID) {
         switch (shieldID) {
-            case ObjectID.GOTR_CELL_TILE_INACTIVE_NOOP:
+            case ObjectID.GOTR_CELL_TILE_INACTIVE:
                 return 0;
             case ObjectID.GOTR_CELL_TILE_TIER1:
                 return 1;

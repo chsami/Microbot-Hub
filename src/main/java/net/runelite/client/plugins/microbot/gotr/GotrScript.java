@@ -309,7 +309,7 @@ public class GotrScript extends Script {
             for (Rs2TileObjectModel shieldCell : shieldCells) {
                 if (CellType.GetShieldTier(shieldCell.getId()) < cellTier) {
                     Microbot.log("Upgrading power cell at " + shieldCell.getWorldLocation());
-                    shieldCell.click("Place-cell");
+                    if (!shieldCell.click("Place-cell")) continue;
                     sleepUntil(() -> !Rs2Player.isMoving());
                     return true;
                 }
