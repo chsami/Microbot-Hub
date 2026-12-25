@@ -206,7 +206,7 @@ public class FlippersChaserPlugin extends Plugin {
                 }
                 conn.getInputStream(); // Ensure the request is sent
             } catch (Exception e) {
-                e.printStackTrace();
+                log.warn("Flippers Chaser: Discord notification failed ({})", e.getClass().getSimpleName());
             }
         }
 

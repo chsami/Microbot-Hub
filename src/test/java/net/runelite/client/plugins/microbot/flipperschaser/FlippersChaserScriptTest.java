@@ -27,6 +27,7 @@ import java.lang.reflect.Field;
 import java.util.Collections;
 import java.util.List;
 
+import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNull;
@@ -445,5 +446,12 @@ class FlippersChaserScriptTest {
         NPC npc = mock(NPC.class);
         when(npc.getName()).thenReturn(name);
         return npc;
+    }
+
+    @Test
+    void overlayNeverShowsTheWebhookUrl() {
+        assertEquals("On", FlippersChaserOverlay.webhookStatus(true, "https://example.com/hook/token"));
+        assertEquals("On, no URL set", FlippersChaserOverlay.webhookStatus(true, ""));
+        assertEquals("Off", FlippersChaserOverlay.webhookStatus(false, "https://example.com/hook/token"));
     }
 }

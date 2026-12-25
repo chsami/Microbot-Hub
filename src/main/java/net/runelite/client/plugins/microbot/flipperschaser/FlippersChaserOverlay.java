@@ -33,16 +33,14 @@ public class FlippersChaserOverlay extends OverlayPanel {
 
         panelComponent.getChildren().add(LineComponent.builder()
             .left("Discord Webhook")
-            .right(Boolean.toString(plugin.config.useDiscordWebhook()))
+            .right(webhookStatus(plugin.config.useDiscordWebhook(), plugin.config.discordWebhookUrl()))
             .build());
 
-        if (plugin.config.useDiscordWebhook()) {
-            panelComponent.getChildren().add(LineComponent.builder()
-                .left("Webhook URL")
-                .right(plugin.config.discordWebhookUrl())
-                .build());
-        }
-
         return super.render(graphics);
+    }
+
+    static String webhookStatus(boolean enabled, String url) {
+        if (!enabled) return "Off";
+        return url == null || url.isBlank() ? "On, no URL set" : "On";
     }
 }
