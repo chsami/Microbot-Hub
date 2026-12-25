@@ -37,7 +37,7 @@ import java.nio.charset.StandardCharsets;
         tags = {"service", "automation", "combat", "microbot"},
         authors = {"Bttqjs"},
         version = FlippersChaserPlugin.version,
-        minClientVersion = "2.0.7",
+        minClientVersion = "2.1.28",
         cardUrl = "https://chsami.github.io/Microbot-Hub/FlippersChaserPlugin/assets/card.jpg",
         iconUrl = "https://chsami.github.io/Microbot-Hub/FlippersChaserPlugin/assets/icon.jpg",
         enabledByDefault = PluginConstants.DEFAULT_ENABLED,

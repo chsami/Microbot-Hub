@@ -170,11 +170,13 @@ public class FlippersChaserScript extends Script {
     boolean pickUpFlippers() {
         if (Rs2Inventory.hasItem(ItemID.MUDSKIPPER_FLIPPERS)) return true;
         if (flippersDroppedAt == 0) flippersDroppedAt = now();
-        if (Rs2Inventory.isFull() || now() - flippersDroppedAt > FLIPPERS_PICKUP_TIMEOUT_MS) {
+        boolean full = Rs2Inventory.isFull();
+        if (now() - flippersDroppedAt > FLIPPERS_PICKUP_TIMEOUT_MS || (full && !Rs2Player.useFood())) {
             stopUrgently(FLIPPERS_PICKUP_FAILED_REASON, FLIPPERS_PICKUP_FAILED_DISCORD);
             return false;
         }
         Microbot.status = PICKING_UP_FLIPPERS_STATUS;
+        if (full && !sleepUntil(() -> !Rs2Inventory.isFull(), 2000)) return false;
         Rs2TileItemModel flippers = Microbot.getRs2TileItemCache().query().withId(ItemID.MUDSKIPPER_FLIPPERS).nearest();
         if (flippers == null || !flippers.pickup()) return false;
         return sleepUntil(() -> Rs2Inventory.hasItem(ItemID.MUDSKIPPER_FLIPPERS), 5000);

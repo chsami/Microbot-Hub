@@ -237,11 +237,40 @@ class FlippersChaserScriptTest {
     }
 
     @Test
+    void fullInventoryEatsToMakeRoomForTheFlippers() {
+        FlippersChaserPlugin plugin = mock(FlippersChaserPlugin.class);
+        when(plugin.isFlippersObtained()).thenReturn(true);
+        when(plugin.teleportHome()).thenReturn(true);
+        Rs2TileItemModel flippers = mock(Rs2TileItemModel.class);
+        when(flippers.pickup()).thenReturn(true);
+        try (MockedStatic<Microbot> microbot = mockStatic(Microbot.class);
+             MockedStatic<Rs2Inventory> inventory = mockStatic(Rs2Inventory.class);
+             MockedStatic<Rs2Player> player = mockStatic(Rs2Player.class)) {
+            microbot.when(Microbot::getClient).thenReturn(mock(Client.class));
+            stubGroundItemQuery(microbot, flippers);
+            inventory.when(() -> Rs2Inventory.hasItem(6666)).thenReturn(false, true);
+            inventory.when(() -> Rs2Inventory.hasItem(ItemID.POH_TABLET_TELEPORTTOHOUSE)).thenReturn(true);
+            inventory.when(Rs2Inventory::isFull).thenReturn(true, false);
+            player.when(Rs2Player::useFood).thenReturn(true);
+
+            FlippersChaserScript script = new FlippersChaserScript();
+            script.bind(plugin);
+            script.tick();
+
+            player.verify(Rs2Player::useFood, times(1));
+            verify(flippers).pickup();
+            verify(plugin).handleSuccess();
+            verify(plugin, never()).notifyFailure(any());
+        }
+    }
+
+    @Test
     void flippersThatCannotBePickedUpStopWithoutLeaving() {
         FlippersChaserPlugin plugin = mock(FlippersChaserPlugin.class);
         when(plugin.isFlippersObtained()).thenReturn(true);
         try (MockedStatic<Microbot> microbot = mockStatic(Microbot.class);
-             MockedStatic<Rs2Inventory> inventory = mockStatic(Rs2Inventory.class)) {
+             MockedStatic<Rs2Inventory> inventory = mockStatic(Rs2Inventory.class);
+             MockedStatic<Rs2Player> player = mockStatic(Rs2Player.class)) {
             inventory.when(() -> Rs2Inventory.hasItem(6666)).thenReturn(false);
             inventory.when(Rs2Inventory::isFull).thenReturn(true);
 
