@@ -13,6 +13,8 @@ import java.util.function.Predicate;
 import java.util.stream.Collectors;
 
 final class MmCavesDecisions {
+    static final long ROUTE_PAUSE_MS = 3000;
+
     private MmCavesDecisions() {
     }
 
@@ -28,6 +30,12 @@ final class MmCavesDecisions {
                 .collect(Collectors.joining(", "));
         return "MM Caves stopped: no lit light source found. Carry or wear one of: " + accepted
                 + ". Unlit torches and candles do not count, so light them first.";
+    }
+
+    static long progressTimeAfterPause(long lastProgressTime, long lastTickTime, long now) {
+        long idle = now - lastTickTime;
+        if (lastTickTime == 0 || idle <= ROUTE_PAUSE_MS) return lastProgressTime;
+        return Math.min(now, lastProgressTime + idle);
     }
 
     static String routeStallMessage(DungeonRoute route, int index, int stallLimitMs) {

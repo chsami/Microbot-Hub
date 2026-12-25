@@ -27,7 +27,7 @@ import java.util.concurrent.ConcurrentHashMap;
         tags = {"mm", "mm2", "caves", "chinning", "bursting", "ranged", "magic"},
         authors = { "FreakJoost" },
         version = MmCavesPlugin.version,
-        minClientVersion = "2.0.6",
+        minClientVersion = "2.1.8",
         isExternal = true,
         enabledByDefault = false
 )

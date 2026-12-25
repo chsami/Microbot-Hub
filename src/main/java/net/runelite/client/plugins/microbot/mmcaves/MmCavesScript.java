@@ -68,6 +68,7 @@ public class MmCavesScript extends Script {
     private final MmCavesHoverTracker hoverTracker = new MmCavesHoverTracker();
     private volatile int routeWaypointIndex;
     private long lastRouteProgressTime;
+    private long lastRouteTickTime;
     private long lastRouteClickTime;
     private int obstacleWaitLoggedIndex = -1;
 
@@ -158,6 +159,7 @@ public class MmCavesScript extends Script {
         unreadySamples = 0;
         routeWaypointIndex = 0;
         lastRouteProgressTime = System.currentTimeMillis();
+        lastRouteTickTime = 0;
         lastRouteClickTime = 0;
         obstacleWaitLoggedIndex = -1;
         hoverTracker.stop();
@@ -193,7 +195,10 @@ public class MmCavesScript extends Script {
                         handleEnterDungeon();
                         break;
                     case FOLLOW_ROUTE:
+                        lastRouteProgressTime = MmCavesDecisions.progressTimeAfterPause(
+                                lastRouteProgressTime, lastRouteTickTime, System.currentTimeMillis());
                         handleFollowRoute();
+                        lastRouteTickTime = System.currentTimeMillis();
                         break;
                     case CHECK_EMPTY_CAVE:
                         handleCheckEmptyCave();

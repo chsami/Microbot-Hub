@@ -149,6 +149,14 @@ class MmCavesDecisionsTest {
     }
 
     @Test
+    void timeSpentPausedDoesNotCountTowardsTheRouteStall() {
+        assertEquals(1000, MmCavesDecisions.progressTimeAfterPause(1000, 10000, 10600));
+        assertEquals(61000, MmCavesDecisions.progressTimeAfterPause(1000, 10000, 70000));
+        assertEquals(70000, MmCavesDecisions.progressTimeAfterPause(10000, 9000, 70000));
+        assertEquals(1000, MmCavesDecisions.progressTimeAfterPause(1000, 0, 70000));
+    }
+
+    @Test
     void stallAtAnObstacleTellsThePlayerWhichFarSideTileToStandOn() {
         DungeonRoute route = DungeonRoute.HOLE_2;
         assertEquals("MM Caves stopped: stuck on Hole 2 - middle route for 33 seconds at the Vine. Trying to log out."
