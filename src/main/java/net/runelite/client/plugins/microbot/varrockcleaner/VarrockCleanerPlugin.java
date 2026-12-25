@@ -15,7 +15,7 @@ import javax.inject.Inject;
         description = "Varrock Museum Cleaner",
         tags = {"varrock", "museum", "cleaner"},
         version = VarrockCleanerPlugin.version,
-        minClientVersion = "2.0.13",
+        minClientVersion = "2.1.8",
         cardUrl = "",
         iconUrl = "",
         enabledByDefault = PluginConstants.DEFAULT_ENABLED,

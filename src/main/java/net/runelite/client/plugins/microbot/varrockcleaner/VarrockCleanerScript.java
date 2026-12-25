@@ -16,9 +16,10 @@ import org.slf4j.event.Level;
 
 import java.util.ArrayList;
 import java.util.Arrays;
-import java.util.Collection;
-import java.util.LinkedHashSet;
+import java.util.HashMap;
+import java.util.HashSet;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.TimeUnit;
 import java.util.function.Predicate;
@@ -42,6 +43,7 @@ public class VarrockCleanerScript extends Script {
     static final String ANTIQUE_LAMP = "Antique lamp";
     static final int MAX_CRATE_ATTEMPTS = 5;
     static final String CRATE_REASON = "Museum Cleaner stopped: your finds did not go into the Storage crate after " + MAX_CRATE_ATTEMPTS + " tries. Add them to the crate yourself, then start again.";
+    static final String FULL_BAG_REASON = "Museum Cleaner stopped: your inventory is full and there is nothing left to clean. Drop or bank the items you do not need, then start again.";
     private static final String[] RARE_ITEMS = {
             "Old symbol",
             "Ancient symbol",
@@ -58,7 +60,7 @@ public class VarrockCleanerScript extends Script {
     private volatile boolean kitRefused;
     private boolean triedToolsRack;
     private int crateAttempts;
-    private String[] itemsToKeep;
+    private Map<Integer, Integer> itemsBrought;
 
     public boolean run(VarrockCleanerConfig config) {
         shutdown();
@@ -66,15 +68,11 @@ public class VarrockCleanerScript extends Script {
         kitRefused = false;
         triedToolsRack = false;
         crateAttempts = 0;
-        itemsToKeep = null;
+        itemsBrought = null;
 
         mainScheduledFuture = scheduledExecutorService.scheduleWithFixedDelay(() -> {
             try {
                 if (!Microbot.isLoggedIn() || !super.run()) return;
-
-                if (itemsToKeep == null) {
-                    itemsToKeep = keptItems(Rs2Inventory.items().map(Rs2ItemModel::getName).collect(Collectors.toList()));
-                }
 
                 switch (currentState) {
                     case TAKE_UNCLEANED:
@@ -107,15 +105,28 @@ public class VarrockCleanerScript extends Script {
         return missing;
     }
 
-    static String[] keptItems(Collection<String> brought) {
-        Set<String> kept = new LinkedHashSet<>();
-        for (String name : brought) {
-            if (name != null && !name.equalsIgnoreCase(UNCLEANED_FIND)) kept.add(name);
+    static Map<Integer, Integer> countItems(List<Rs2ItemModel> items) {
+        Map<Integer, Integer> counts = new HashMap<>();
+        for (Rs2ItemModel item : items) {
+            if (!UNCLEANED_FIND.equalsIgnoreCase(item.getName())) counts.merge(item.getId(), 1, Integer::sum);
         }
-        kept.add(ANTIQUE_LAMP);
-        kept.addAll(Arrays.asList(WORN_KIT));
-        kept.addAll(Arrays.asList(CARRIED_KIT));
-        return kept.toArray(new String[0]);
+        return counts;
+    }
+
+    static Set<Integer> slotsToDrop(List<Rs2ItemModel> carried, Map<Integer, Integer> brought) {
+        Map<Integer, Integer> seen = new HashMap<>();
+        Set<Integer> slots = new HashSet<>();
+        for (Rs2ItemModel item : carried) {
+            if (isAlwaysKept(item.getName())) continue;
+            if (seen.merge(item.getId(), 1, Integer::sum) > brought.getOrDefault(item.getId(), 0)) slots.add(item.getSlot());
+        }
+        return slots;
+    }
+
+    private static boolean isAlwaysKept(String name) {
+        return ANTIQUE_LAMP.equalsIgnoreCase(name)
+                || Arrays.stream(WORN_KIT).anyMatch(item -> item.equalsIgnoreCase(name))
+                || Arrays.stream(CARRIED_KIT).anyMatch(item -> item.equalsIgnoreCase(name));
     }
 
     static boolean isKitRefusal(ChatMessageType type, String message) {
@@ -211,9 +222,16 @@ public class VarrockCleanerScript extends Script {
         return Rs2Inventory.contains(RARE_ITEMS);
     }
 
-    private void takeUncleanedFinds() {
+    void takeUncleanedFinds() {
         if (!prepareKit()) return;
+        if (itemsBrought == null) {
+            itemsBrought = countItems(Rs2Inventory.items().collect(Collectors.toList()));
+        }
         if (Rs2Inventory.isFull()) {
+            if (!Rs2Inventory.contains(UNCLEANED_FIND) && !hasRareItems() && unwantedSlots().isEmpty()) {
+                stopWithReason(FULL_BAG_REASON);
+                return;
+            }
             currentState = State.CLEAN_FIND;
             return;
         }
@@ -227,8 +245,12 @@ public class VarrockCleanerScript extends Script {
 
     void cleanFinds() {
         if (!prepareKit()) return;
+        if (!Rs2Inventory.contains("Uncleaned find")) {
+            currentState = State.STORAGE_CRATE;
+            return;
+        }
         kitRefused = false;
-        if (Rs2Inventory.contains("Uncleaned find") && Microbot.getRs2TileObjectCache().query().interact(ObjectID.SPECIMEN_TABLE_24556, "Clean")) {
+        if (Microbot.getRs2TileObjectCache().query().interact(ObjectID.SPECIMEN_TABLE_24556, "Clean")) {
             sleepUntil(() -> kitRefused || !Rs2Inventory.contains("Uncleaned find"), 30000);
             if (kitRefused) {
                 stopWithReason(KIT_REFUSED_REASON);
@@ -257,8 +279,13 @@ public class VarrockCleanerScript extends Script {
         }
     }
 
-    private void dropUnwantedItems() {
-        if (Rs2Inventory.dropAllExcept(true, InteractOrder.STANDARD, itemsToKeep)) {
+    private Set<Integer> unwantedSlots() {
+        return slotsToDrop(Rs2Inventory.items().collect(Collectors.toList()), itemsBrought);
+    }
+
+    void dropUnwantedItems() {
+        Set<Integer> slots = unwantedSlots();
+        if (Rs2Inventory.dropAll(item -> slots.contains(item.getSlot()), InteractOrder.STANDARD)) {
             currentState = State.TAKE_UNCLEANED;
         }
     }

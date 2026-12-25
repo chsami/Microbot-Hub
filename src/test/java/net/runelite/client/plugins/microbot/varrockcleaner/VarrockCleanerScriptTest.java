@@ -18,6 +18,7 @@ import java.util.Arrays;
 import java.util.Collections;
 import java.util.HashSet;
 import java.util.List;
+import java.util.Map;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
@@ -68,10 +69,39 @@ public class VarrockCleanerScriptTest {
 
     @Test
     public void keepsTheItemsThePlayerBroughtAndTheKit() {
-        List<String> kept = Arrays.asList(VarrockCleanerScript.keptItems(Arrays.asList("Staff of air", "Hammer", "Rune pickaxe", "Trowel", "Uncleaned find", "Uncleaned find")));
-        assertTrue(kept.containsAll(Arrays.asList("Staff of air", "Hammer", "Rune pickaxe", "Antique lamp", "Leather gloves", "Leather boots", "Rock pick", "Trowel", "Specimen brush")));
-        assertFalse(kept.contains("Uncleaned find"));
-        assertEquals(kept.size(), new HashSet<>(kept).size());
+        Map<Integer, Integer> brought = VarrockCleanerScript.countItems(Arrays.asList(
+                item(1, "Staff of air", 0), item(2, "Hammer", 1), item(3, "Bones", 2), item(4, "Uncleaned find", 3)));
+        List<Rs2ItemModel> carried = Arrays.asList(
+                item(1, "Staff of air", 0), item(2, "Hammer", 1), item(3, "Bones", 2), item(3, "Bones", 3),
+                item(5, "Broken glass", 4), item(6, "Antique lamp", 5), item(7, "Trowel", 6), item(8, "Rock pick", 7),
+                item(9, "Specimen brush", 8), item(10, "Leather gloves", 9), item(11, "Leather boots", 10));
+        assertEquals(new HashSet<>(Arrays.asList(3, 4)), VarrockCleanerScript.slotsToDrop(carried, brought));
+    }
+
+    @Test
+    public void keepsABroughtItemThatWasMovedToAnotherSlot() {
+        Map<Integer, Integer> brought = VarrockCleanerScript.countItems(Collections.singletonList(item(1, "Staff of air", 0)));
+        assertTrue(VarrockCleanerScript.slotsToDrop(Collections.singletonList(item(1, "Staff of air", 20)), brought).isEmpty());
+    }
+
+    @Test
+    public void fullBagWithNothingToCleanStopsWithAReason() {
+        VarrockCleanerScript script = new VarrockCleanerScript();
+        List<Rs2ItemModel> bag = Collections.singletonList(item(3, "Bones", 0));
+        List<String> kit = Arrays.asList("Rock pick", "Trowel", "Specimen brush");
+        try (MockedStatic<Microbot> micro = mockStatic(Microbot.class);
+             MockedStatic<Rs2Inventory> inventory = mockStatic(Rs2Inventory.class);
+             MockedStatic<Rs2Equipment> equipment = mockStatic(Rs2Equipment.class, TRUE_FOR_BOOLEANS)) {
+            inventory.when(() -> Rs2Inventory.contains(any(String[].class))).thenAnswer(invocation -> kit.contains(invocation.<String>getArgument(0)));
+            inventory.when(Rs2Inventory::items).thenAnswer(invocation -> bag.stream());
+            inventory.when(Rs2Inventory::isFull).thenReturn(true);
+
+            script.takeUncleanedFinds();
+
+            micro.verify(() -> Microbot.stopPlugin(VarrockCleanerPlugin.class));
+            micro.verify(Microbot::getRs2TileObjectCache, never());
+            assertEquals(VarrockCleanerScript.FULL_BAG_REASON, Microbot.status);
+        }
     }
 
     @Test
@@ -138,5 +168,13 @@ public class VarrockCleanerScriptTest {
             micro.verify(Microbot::getRs2TileObjectCache, never());
             assertEquals("Museum Cleaner stopped: make room in your inventory for Rock pick from the Tools rack, then start again.", Microbot.status);
         }
+    }
+
+    private static Rs2ItemModel item(int id, String name, int slot) {
+        Rs2ItemModel item = mock(Rs2ItemModel.class);
+        when(item.getId()).thenReturn(id);
+        when(item.getName()).thenReturn(name);
+        when(item.getSlot()).thenReturn(slot);
+        return item;
     }
 }
