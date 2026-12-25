@@ -302,6 +302,27 @@ class ShootingStarWorldFilterTest
 	}
 
 	@Test
+	void sameAccountCreditSentAgainAfterARefusalKeepsTheF2pFilter()
+	{
+		when(client.getVarpValue(VarPlayerID.ACCOUNT_CREDIT)).thenReturn(MEMBERSHIP_DAYS);
+		logInTo(F2P_WORLD, EnumSet.noneOf(WorldType.class));
+		gameMessage(ShootingStarPlugin.MEMBERS_WORLD_REFUSAL);
+
+		fire(GameState.HOPPING);
+		logInTo(F2P_WORLD, EnumSet.noneOf(WorldType.class));
+		accountCredit(MEMBERSHIP_DAYS);
+
+		assertTrue(plugin.isMembersWorldRefused());
+		assertTrue(plugin.isHideMembersWorlds());
+		assertFalse(plugin.isHideF2PWorlds());
+
+		accountCredit(MEMBERSHIP_DAYS + 1);
+
+		assertFalse(plugin.isMembersWorldRefused());
+		assertFalse(plugin.isHideMembersWorlds());
+	}
+
+	@Test
 	void accountCreditAfterARefusalSwitchesBackToTheMembersFilter()
 	{
 		logInTo(F2P_WORLD, EnumSet.noneOf(WorldType.class));

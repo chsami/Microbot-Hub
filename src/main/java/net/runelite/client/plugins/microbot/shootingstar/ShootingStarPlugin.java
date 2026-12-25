@@ -65,7 +65,7 @@ import net.runelite.client.util.ImageUtil;
 	description = "Finds & Travels to shooting stars",
 	authors = { "g-mason0" },
 	version = ShootingStarPlugin.version,
-	minClientVersion = "1.9.8",
+	minClientVersion = "2.1.8",
 	tags = {"mining",  "skilling", "star", "shooting"},
 	iconUrl = "https://chsami.github.io/Microbot-Hub/ShootingStarPlugin/assets/icon.png",
 	cardUrl = "https://chsami.github.io/Microbot-Hub/ShootingStarPlugin/assets/card.png",
@@ -126,6 +126,7 @@ public class ShootingStarPlugin extends Plugin
 	private volatile boolean worldFilterResolved;
 	@Getter
 	private volatile boolean membersWorldRefused;
+	private int refusedAccountCredit;
 
 	private Set<String> blacklistedLocations = new HashSet<>();
 
@@ -274,6 +275,11 @@ public class ShootingStarPlugin extends Plugin
 			return;
 		}
 
+		if (membersWorldRefused && event.getValue() <= refusedAccountCredit)
+		{
+			return;
+		}
+
 		log.info("Shooting Star: membership confirmed after login, showing members-world stars");
 		log.debug("Shooting Star: account credit {} arrived after login", event.getValue());
 		membersWorldRefused = false;
@@ -303,6 +309,7 @@ public class ShootingStarPlugin extends Plugin
 		{
 			log.info("Shooting Star: the game refused a members world, so this account is treated as free-to-play and members-world stars are hidden");
 		}
+		refusedAccountCredit = Microbot.getClient().getVarpValue(VarPlayerID.ACCOUNT_CREDIT);
 		membersWorldRefused = true;
 		worldFilterResolved = true;
 		applyWorldFilter(false);
