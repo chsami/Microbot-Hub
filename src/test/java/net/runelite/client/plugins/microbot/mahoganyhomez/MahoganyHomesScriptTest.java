@@ -193,4 +193,25 @@ class MahoganyHomesScriptTest {
         assertNull(MahoganyHomesScript.pickLadder(Collections.<WorldPoint>emptyList(),
                 wp -> true, wp -> 0));
     }
+
+    @Test
+    void homeLadderRejectsSameLadderInNeighbouringHouses() {
+        assertTrue(MahoganyHomesScript.isHomeLadder(Home.ROSS, new WorldPoint(2617, 3315, 0), 0));
+        assertTrue(MahoganyHomesScript.isHomeLadder(Home.ROSS, new WorldPoint(2617, 3315, 1), 1));
+        assertFalse(MahoganyHomesScript.isHomeLadder(Home.ROSS, new WorldPoint(2617, 3323, 0), 0));
+        assertFalse(MahoganyHomesScript.isHomeLadder(Home.ROSS, new WorldPoint(2617, 3323, 1), 1));
+        assertFalse(MahoganyHomesScript.isHomeLadder(Home.ROSS, new WorldPoint(2610, 3306, 0), 0));
+    }
+
+    @Test
+    void homeLadderRejectsLadderOnAnotherFloor() {
+        assertFalse(MahoganyHomesScript.isHomeLadder(Home.ROSS, new WorldPoint(2617, 3315, 1), 0));
+        assertFalse(MahoganyHomesScript.isHomeLadder(Home.ROSS, null, 0));
+    }
+
+    @Test
+    void homeLadderKeepsBothStaircasesOfNoella() {
+        assertTrue(MahoganyHomesScript.isHomeLadder(Home.NOELLA, new WorldPoint(2655, 3322, 0), 0));
+        assertTrue(MahoganyHomesScript.isHomeLadder(Home.NOELLA, new WorldPoint(2662, 3321, 0), 0));
+    }
 }
