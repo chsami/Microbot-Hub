@@ -28,6 +28,7 @@ import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.mockStatic;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.times;
+import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 class ShootingStarWalkBeforeHopTest
@@ -43,6 +44,8 @@ class ShootingStarWalkBeforeHopTest
 	private MockedStatic<Rs2Player> player;
 	private MockedStatic<Rs2Walker> walker;
 	private ShootingStarScript script;
+	private ShootingStarPlugin plugin;
+	private ShootingStarConfig config;
 	private Client client;
 	private boolean onClientThread;
 
@@ -69,8 +72,9 @@ class ShootingStarWalkBeforeHopTest
 		microbot.when(Microbot::getClientThread).thenReturn(clientThread);
 		walker.when(() -> Rs2Walker.walkWithState(any(WorldPoint.class), anyInt())).thenReturn(WalkerState.MOVING);
 		player.when(Rs2Player::getWorld).thenReturn(MEMBERS_WORLD);
-		ShootingStarPlugin plugin = mock(ShootingStarPlugin.class);
-		script = new ShootingStarScript(plugin, mock(ShootingStarConfig.class));
+		plugin = mock(ShootingStarPlugin.class);
+		config = mock(ShootingStarConfig.class);
+		script = new ShootingStarScript(plugin, config);
 		ShootingStarScript.state = ShootingStarState.WALKING;
 		Microbot.cantHopWorld = false;
 	}
@@ -282,6 +286,61 @@ class ShootingStarWalkBeforeHopTest
 
 		microbot.verify(() -> Microbot.hopToWorld(OTHER_STAR_WORLD));
 		walker.verify(() -> Rs2Walker.walkWithState(any(WorldPoint.class), anyInt()), never());
+	}
+
+	@Test
+	void refusedMembersWorldIsNotHoppedToAgain()
+	{
+		standAt(FAR_AWAY, false);
+		when(plugin.isMembersWorldRefused()).thenReturn(true);
+		Star star = star(true);
+		Microbot.status = "";
+
+		script.handleWalking(star);
+
+		microbot.verify(() -> Microbot.hopToWorld(anyInt()), never());
+		verify(star).setSelected(false);
+		assertEquals(ShootingStarState.WAITING_FOR_STAR, ShootingStarScript.state);
+		assertEquals(ShootingStarPlugin.MEMBERS_STAR_CLEARED_STATUS, Microbot.status);
+	}
+
+	@Test
+	void refusedMembersWorldInNearestStarModeSaysTheScriptFindsTheNextStar()
+	{
+		standAt(FAR_AWAY, false);
+		when(plugin.isMembersWorldRefused()).thenReturn(true);
+		when(config.useNearestHighTierStar()).thenReturn(true);
+		Microbot.status = "";
+
+		script.handleWalking(star(true));
+
+		assertEquals(ShootingStarState.WAITING_FOR_STAR, ShootingStarScript.state);
+		assertEquals(ShootingStarPlugin.MEMBERS_STAR_SKIPPED_STATUS, Microbot.status);
+	}
+
+	@Test
+	void startingToMineReplacesTheMembersStarClearedStatus()
+	{
+		standAt(AT_STAR, false);
+		player.when(Rs2Player::getWorld).thenReturn(STAR_WORLD);
+		Microbot.status = ShootingStarPlugin.MEMBERS_STAR_CLEARED_STATUS;
+
+		script.handleWalking(star(false));
+
+		assertEquals("Mining star at " + LOCATION.getLocationName() + " (world " + STAR_WORLD + ")", Microbot.status);
+	}
+
+	@Test
+	void refusedMembersWorldStillAllowsF2pStars()
+	{
+		standAt(AT_STAR, false);
+		when(plugin.isMembersWorldRefused()).thenReturn(true);
+		microbot.when(() -> Microbot.hopToWorld(STAR_WORLD)).thenReturn(true);
+
+		script.handleWalking(star(false));
+
+		microbot.verify(() -> Microbot.hopToWorld(STAR_WORLD));
+		assertEquals(ShootingStarState.WALKING, ShootingStarScript.state);
 	}
 
 	private void standAt(WorldPoint location, boolean onMembersWorld)
