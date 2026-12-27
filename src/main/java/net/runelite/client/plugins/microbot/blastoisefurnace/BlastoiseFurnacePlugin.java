@@ -35,7 +35,7 @@ import static net.runelite.client.plugins.microbot.blastoisefurnace.BlastoiseFur
 )
 @Slf4j
 public class BlastoiseFurnacePlugin extends Plugin {
-    final static String version = "1.2.10";
+    final static String version = "1.2.11";
     @Inject
     private BlastoiseFurnaceConfig config;
 

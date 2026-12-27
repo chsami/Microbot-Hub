@@ -201,11 +201,6 @@ public class MahoganyHomesScript extends Script {
                 if (accessible != null) interactWithObject(accessible);
                 return;
             }
-            if (home == Home.ROSS) {
-                log("Ross home, trying to use ladder.");
-                tryToUseLadder(home);
-                return;
-            }
             log("Local Path Distance is too far or unreachable, switching to WebWalker.");
 
             WalkerState state = Rs2Walker.walkWithStateUntil(object.getWorldLocation(), 3,
@@ -348,8 +343,12 @@ public class MahoganyHomesScript extends Script {
     private List<Rs2TileObjectModel> laddersOnPlane(Home home, int plane) {
         return Microbot.getRs2TileObjectCache().query()
                 .withIds(Arrays.stream(home.getLadders()).mapToInt(Integer::intValue).toArray())
-                .where(obj -> obj.getWorldLocation().getPlane() == plane && obj.getTileObject() instanceof GameObject)
+                .where(obj -> isHomeLadder(home, obj.getWorldLocation(), plane) && obj.getTileObject() instanceof GameObject)
                 .toList();
+    }
+
+    static boolean isHomeLadder(Home home, WorldPoint ladder, int plane) {
+        return isOnPlane(ladder, plane) && home.getArea().contains2D(ladder);
     }
 
     private static boolean isLadderReachable(Rs2TileObjectModel ladder) {

@@ -65,7 +65,7 @@ import net.runelite.client.util.ImageUtil;
 	description = "Finds & Travels to shooting stars",
 	authors = { "g-mason0" },
 	version = ShootingStarPlugin.version,
-	minClientVersion = "1.9.8",
+	minClientVersion = "2.1.8",
 	tags = {"mining",  "skilling", "star", "shooting"},
 	iconUrl = "https://chsami.github.io/Microbot-Hub/ShootingStarPlugin/assets/icon.png",
 	cardUrl = "https://chsami.github.io/Microbot-Hub/ShootingStarPlugin/assets/card.png",
@@ -76,7 +76,10 @@ import net.runelite.client.util.ImageUtil;
 public class ShootingStarPlugin extends Plugin
 {
 
-	static final String version = "1.4.14";
+	static final String version = "1.4.15";
+	static final String MEMBERS_WORLD_REFUSAL = "You'd have to be a member to log into that world.";
+	static final String MEMBERS_STAR_CLEARED_STATUS = "Free-to-play account: members star cleared, select a free-to-play star in the panel";
+	static final String MEMBERS_STAR_SKIPPED_STATUS = "Free-to-play account: skipped members-world star, finding a free-to-play star";
 
 	@Getter
 	private final CopyOnWriteArrayList<Star> starList = new CopyOnWriteArrayList<>();
@@ -121,6 +124,9 @@ public class ShootingStarPlugin extends Plugin
 	@Getter
 	private volatile boolean hideF2PWorlds;
 	private volatile boolean worldFilterResolved;
+	@Getter
+	private volatile boolean membersWorldRefused;
+	private int refusedAccountCredit;
 
 	private Set<String> blacklistedLocations = new HashSet<>();
 
@@ -149,6 +155,7 @@ public class ShootingStarPlugin extends Plugin
 		starList.clear();
 		lastWorld = -1;
 		worldFilterResolved = false;
+		membersWorldRefused = false;
 		apiTickCounter.set(0);
 		overlayManager.remove(shootingStarOverlay);
 	}
@@ -223,6 +230,7 @@ public class ShootingStarPlugin extends Plugin
 		if (event.getGameState() == GameState.LOGIN_SCREEN)
 		{
 			worldFilterResolved = false;
+			membersWorldRefused = false;
 			return;
 		}
 
@@ -267,6 +275,14 @@ public class ShootingStarPlugin extends Plugin
 			return;
 		}
 
+		if (membersWorldRefused && event.getValue() <= refusedAccountCredit)
+		{
+			return;
+		}
+
+		log.info("Shooting Star: membership confirmed after login, showing members-world stars");
+		log.debug("Shooting Star: account credit {} arrived after login", event.getValue());
+		membersWorldRefused = false;
 		applyWorldFilter(true);
 		updateHiddenStars();
 		updatePanelList(true);
@@ -276,10 +292,41 @@ public class ShootingStarPlugin extends Plugin
 	public void onChatMessage(ChatMessage event) {
 		if (event.getType() != ChatMessageType.GAMEMESSAGE) return;
 
+		if (event.getMessage().equalsIgnoreCase(MEMBERS_WORLD_REFUSAL)) {
+			onMembersWorldRefused();
+			return;
+		}
+
 		if (event.getMessage().equalsIgnoreCase("oh dear, you are dead!") && config.shutdownOnDeath()) {
 			Rs2Walker.setTarget(null);
 			Microbot.stopPlugin(this);
 		}
+	}
+
+	private void onMembersWorldRefused()
+	{
+		if (!membersWorldRefused)
+		{
+			log.info("Shooting Star: the game refused a members world, so this account is treated as free-to-play and members-world stars are hidden");
+		}
+		refusedAccountCredit = Microbot.getClient().getVarpValue(VarPlayerID.ACCOUNT_CREDIT);
+		membersWorldRefused = true;
+		worldFilterResolved = true;
+		applyWorldFilter(false);
+		updateHiddenStars();
+
+		Star selectedStar = getSelectedStar();
+		if (selectedStar != null && selectedStar.isMemberWorld())
+		{
+			selectedStar.setSelected(false);
+			Microbot.status = membersStarClearedStatus(config.useNearestHighTierStar());
+		}
+		updatePanelList(true);
+	}
+
+	static String membersStarClearedStatus(boolean autoSelectStar)
+	{
+		return autoSelectStar ? MEMBERS_STAR_SKIPPED_STATUS : MEMBERS_STAR_CLEARED_STATUS;
 	}
 
 	private void applyWorldFilter(boolean membersAccount)
@@ -290,7 +337,13 @@ public class ShootingStarPlugin extends Plugin
 
 	private static boolean isMembersAccount()
 	{
-		return Microbot.getClient().getVarpValue(VarPlayerID.ACCOUNT_CREDIT) > 0 || isOnMembersWorld();
+		int accountCredit = Microbot.getClient().getVarpValue(VarPlayerID.ACCOUNT_CREDIT);
+		Set<WorldType> worldTypes = Microbot.getClient().getWorldType();
+		boolean membersAccount = accountCredit > 0 || worldTypes.contains(WorldType.MEMBERS);
+		log.info("Shooting Star: {} (account credit {}, world {}, world types {})",
+			membersAccount ? "members account detected, free-to-play stars hidden" : "free-to-play account detected, members-world stars hidden",
+			accountCredit, Microbot.getClient().getWorld(), worldTypes);
+		return membersAccount;
 	}
 
 	static boolean isOnMembersWorld()

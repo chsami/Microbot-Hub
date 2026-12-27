@@ -23,6 +23,7 @@ import net.runelite.client.plugins.microbot.util.tile.Rs2Tile;
 
 
 import java.util.*;
+import java.util.function.BooleanSupplier;
 
 import static net.runelite.client.plugins.microbot.util.Global.sleep;
 import static net.runelite.client.plugins.microbot.util.Global.sleepUntil;
@@ -212,6 +213,14 @@ public final class BossHandler {
                                             int bossNpcID,
                                             WorldPoint[] attackTiles, Rs2InventorySetup inventorySetup)
     {
+        normalAttackSequence(sigilNpcID, bossNpcID, attackTiles, inventorySetup, () -> false);
+    }
+
+    public void normalAttackSequence(int sigilNpcID,
+                                            int bossNpcID,
+                                            WorldPoint[] attackTiles, Rs2InventorySetup inventorySetup,
+                                            BooleanSupplier specialStarted)
+    {
         if (debugLogging) {Microbot.log("Script has entered the normal attack sequence loop");}
         WorldPoint lastSigilSW = null;
         WorldPoint currentTarget = null;
@@ -222,7 +231,7 @@ public final class BossHandler {
         Rs2Player.toggleRunEnergy(true);
         sleep(150);
 
-        while (sigilMoves <= 3 && isNormalAttackSequence(sigilNpcID))
+        while (sigilMoves <= 3 && !specialStarted.getAsBoolean() && isNormalAttackSequence(sigilNpcID))
         {
             /* 1 ─ detect a new sigil square */
             Rs2NpcModel sigil = Microbot.getRs2NpcCache().query().withId(sigilNpcID).nearest();
@@ -268,6 +277,11 @@ public final class BossHandler {
                 if (debugLogging) {Microbot.log("Not on the attack tile yet, holding the attack until the walk click lands");}
                 sleep(300);
                 continue;
+            }
+
+            if (specialStarted.getAsBoolean()) {
+                if (debugLogging) {Microbot.log("Special attack started, stopping the normal attack sequence");}
+                break;
             }
 
             /* 4 ─ attack the boss whenever not in combat */
