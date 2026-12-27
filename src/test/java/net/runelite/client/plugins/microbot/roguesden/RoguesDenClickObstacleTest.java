@@ -379,7 +379,7 @@ class RoguesDenClickObstacleTest {
     }
 
     @Test
-    void walksToStandStepInsteadOfReopeningPassedGrill()throws Exception {
+    void walksToStandStepInsteadOfReopeningPassedGrill() throws Exception {
         Obstacles.OBSTACLES = GRILL_MAZE;
         RoguesDenScript script = new RoguesDenScript();
         script.currentObstacleIndex = 1;
@@ -504,7 +504,9 @@ class RoguesDenClickObstacleTest {
             microbot.verify(() -> Microbot.log(anyString()), times(1));
             microbot.verify(() -> Microbot.log(
                     "Can't find the grill at 3038, 5068 (overlay step '3: Open')."
-                            + " Open it yourself if the script doesn't continue."));
+                            + " If the script doesn't continue, open it yourself and stop on the next marked tile."
+                            + " If you walked further than that, stand on a marked tile and turn the plugin off and on"
+                            + " so it continues from there."));
             verify(query, times(3)).toList();
             walker.verifyNoInteractions();
         }

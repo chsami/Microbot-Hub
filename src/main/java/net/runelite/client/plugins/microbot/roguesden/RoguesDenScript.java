@@ -566,7 +566,9 @@ public class RoguesDenScript extends Script {
         if (obstacle == missingGrillObstacle) return;
         missingGrillObstacle = obstacle;
         Microbot.log("Can't find the grill at " + tileText(obstacle.getTile()) + " (overlay step '"
-                + overlayStep(obstacle) + "'). Open it yourself if the script doesn't continue.");
+                + overlayStep(obstacle) + "'). If the script doesn't continue, open it yourself and stop on the next marked tile."
+                + " If you walked further than that, stand on a marked tile and turn the plugin off and on"
+                + " so it continues from there.");
     }
 
     static Rs2TileObjectModel routeGrill(List<Rs2TileObjectModel> grills, WorldPoint obstacleTile, WorldPoint playerLocation) {
