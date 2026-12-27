@@ -1,8 +1,11 @@
 package net.runelite.client.plugins.microbot.droscriptmaker.builder;
 
+import java.util.ArrayList;
+import java.util.List;
 import net.runelite.client.plugins.microbot.droscriptmaker.catalog.LocationCatalog;
 import net.runelite.client.plugins.microbot.droscriptmaker.catalog.PresetBlockLibrary;
 import net.runelite.client.plugins.microbot.droscriptmaker.model.HumanizationLevel;
+import net.runelite.client.plugins.microbot.droscriptmaker.model.ScriptArchetype;
 import net.runelite.client.plugins.microbot.droscriptmaker.model.ScriptBlueprint;
 import net.runelite.client.plugins.microbot.droscriptmaker.model.ScriptStep;
 import net.runelite.client.plugins.microbot.droscriptmaker.model.StepActionType;
@@ -106,7 +109,9 @@ public final class SettingsBlueprintAssembler
         }
 
         // 7. Auto-enable BANK_AND_RESUPPLY state when full if user checked autoBankWhenFull and recording didn't already bank
-        if (o.autoBankWhenFull && !analyzed.stateMachine.hasBanking && !hasAnyBankingStep(analyzed) && hasGatherOrCombatStep(analyzed))
+        //    (power-drop recordings keep dropping)
+        if (o.autoBankWhenFull && !analyzed.stateMachine.hasBanking && !hasAnyBankingStep(analyzed) && hasGatherOrCombatStep(analyzed)
+                && analyzed.stateMachine.archetype != ScriptArchetype.GATHER_DROP)
         {
             analyzed.stateMachine.hasBanking = true;
             PresetBlockLibrary.PresetBlock bankPreset = PresetBlockLibrary.findById("bank_and_deposit");
@@ -117,6 +122,7 @@ public final class SettingsBlueprintAssembler
                 s.inventorySetupName = analyzed.defaults.inventorySetupName;
                 s.reloadInventorySetupAtBank = o.useInventorySetup;
                 s.label = "Bank At " + LocationCatalog.formatBankName(bankEnum);
+                s.keepItemNames.addAll(itemsToKeepWhenBanking(analyzed));
                 analyzed.whenFullSteps.add(s);
             }
         }
@@ -133,6 +139,21 @@ public final class SettingsBlueprintAssembler
         }
 
         return analyzed;
+    }
+
+    /** Tools seen in the recording plus the enabled food and prayer potion, so an added bank trip never deposits them. */
+    private static List<String> itemsToKeepWhenBanking(ScriptBlueprint bp)
+    {
+        List<String> keep = new ArrayList<>(bp.stateMachine.keepToolItems);
+        if (bp.defaults.enableAutoEat && !bp.defaults.foodName.isEmpty())
+        {
+            keep.add(bp.defaults.foodName);
+        }
+        if (bp.defaults.enableAutoPrayer && bp.defaults.prayerPotionName != null && !bp.defaults.prayerPotionName.trim().isEmpty())
+        {
+            keep.add(bp.defaults.prayerPotionName.trim());
+        }
+        return keep;
     }
 
     private static boolean hasStepType(ScriptBlueprint bp, StepActionType type)

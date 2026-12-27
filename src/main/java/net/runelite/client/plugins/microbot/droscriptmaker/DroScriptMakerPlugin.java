@@ -58,7 +58,7 @@ import org.slf4j.LoggerFactory;
 )
 public class DroScriptMakerPlugin extends Plugin
 {
-    public static final String VERSION = "1.0.0";
+    public static final String VERSION = "1.0.1";
     private static final Logger log = LoggerFactory.getLogger(DroScriptMakerPlugin.class);
 
     @Inject

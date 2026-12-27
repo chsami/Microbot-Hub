@@ -16,6 +16,7 @@ import net.runelite.client.plugins.microbot.droscriptmaker.io.ParsedRecording;
 import net.runelite.client.plugins.microbot.droscriptmaker.model.AnalysisResult;
 import net.runelite.client.plugins.microbot.droscriptmaker.model.HumanRhythmProfile;
 import net.runelite.client.plugins.microbot.droscriptmaker.model.OverlayStyle;
+import net.runelite.client.plugins.microbot.droscriptmaker.model.ScriptArchetype;
 import net.runelite.client.plugins.microbot.droscriptmaker.model.ScriptBlueprint;
 import net.runelite.client.plugins.microbot.droscriptmaker.model.ScriptStep;
 import net.runelite.client.plugins.microbot.droscriptmaker.model.StepActionType;
@@ -103,6 +104,33 @@ class V2PresetsAndRhythmTest
         assertEquals(StepActionType.GEAR_UP_INVENTORY_SETUP, setupBp.onStartSteps.get(0).type);
         assertEquals(1, setupBp.whenFullSteps.size());
         assertTrue(setupBp.whenFullSteps.get(0).reloadInventorySetupAtBank);
+    }
+
+    @Test
+    void addedBankTripKeepsToolsFoodAndPrayerPotions()
+    {
+        ScriptBlueprint bp = baseCombatBlueprint();
+        bp.stateMachine.keepToolItems.add("Rune axe");
+        SettingsBlueprintAssembler.UserOptions opt = new SettingsBlueprintAssembler.UserOptions();
+        opt.enableAutoEat = true;
+        opt.foodName = "Shark";
+        opt.enableAutoPrayer = true;
+
+        SettingsBlueprintAssembler.apply(bp, opt);
+
+        assertEquals(List.of("Rune axe", "Shark", "Prayer potion"), bp.whenFullSteps.get(0).keepItemNames);
+    }
+
+    @Test
+    void powerDropRecordingKeepsDroppingInsteadOfBanking()
+    {
+        ScriptBlueprint bp = baseCombatBlueprint();
+        bp.stateMachine.archetype = ScriptArchetype.GATHER_DROP;
+
+        SettingsBlueprintAssembler.apply(bp, new SettingsBlueprintAssembler.UserOptions());
+
+        assertFalse(bp.stateMachine.hasBanking);
+        assertTrue(bp.whenFullSteps.isEmpty());
     }
 
     @Test
