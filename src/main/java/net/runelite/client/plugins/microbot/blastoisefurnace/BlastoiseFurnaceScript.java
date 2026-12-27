@@ -137,13 +137,12 @@ public class BlastoiseFurnaceScript extends Script {
                         init = true;
                         return;
                     }
-                    checkAndTopOffCoffer();
-                    init = true;
+                    init = checkAndTopOffCoffer();
                     return;
                 }
 
-                if (!fullCoffer()) {
-                    checkAndTopOffCoffer();
+                if (!fullCoffer() && !checkAndTopOffCoffer()) {
+                    return;
                 }
 
                 boolean hasGauntlets;
@@ -888,15 +887,24 @@ public class BlastoiseFurnaceScript extends Script {
         return 72000;
     }
 
-    public void checkAndTopOffCoffer() {
+    private static int availableCoins() {
+        return Rs2Bank.count(COINS) + Rs2Inventory.itemQuantity(COINS);
+    }
+
+    static String cofferStopMessage(int needed, int found) {
+        return String.format(Locale.US, "The Blast Furnace coffer is empty and needs %,d coins, but only %,d were found in your bank and inventory."
+                + "\nAdd coins to your bank, then start the script again.", needed, found);
+    }
+
+    public boolean checkAndTopOffCoffer() {
         int lvl = Microbot.getClient().getRealSkillLevel(Skill.SMITHING);
-        if (lvl < 60) return;
+        if (lvl < 60) return true;
 
         int inCoffer = Microbot.getVarbitValue(BLAST_FURNACE_COFFER);
         int required = evaluateCofferDeposit();
         int delta = required - inCoffer;
 
-        if (delta == 0) return;
+        if (delta == 0) return true;
 
         boolean underfilled = delta > 0;
         int amount = Math.abs(delta);
@@ -906,22 +914,41 @@ public class BlastoiseFurnaceScript extends Script {
                 Rs2Bank.openBank();
                 sleepUntil(Rs2Bank::isOpen, 5000);
                 Rs2Bank.depositAllExcept(KEEP_ITEMS);
+                sleepUntil(() -> !Rs2Inventory.isFull(), 1800);
             }
         }
 
         if (underfilled) {
             if (!Rs2Bank.isOpen()) {
                 Rs2Bank.openBank();
-                sleepUntil(Rs2Bank::isOpen, 5000);
+                if (!sleepUntil(Rs2Bank::isOpen, 5000)) {
+                    log.warn("Bank did not open for the coffer coins, retrying");
+                    Microbot.status = "Couldn't open the bank, retrying. Open it by hand if this stays.";
+                    return false;
+                }
             }
 
-            if (!Rs2Bank.hasBankItem(COINS, amount)) {
+            sleepUntil(() -> availableCoins() >= amount, 1800);
+            if (!super.run()) return false;
+
+            int found = availableCoins();
+            if (found < amount) {
+                if (inCoffer > 0) {
+                    log.warn("Not enough coins to top up the coffer (needed {}, found {}), continuing with {} coins in the coffer", amount, found, inCoffer);
+                    return true;
+                }
+                log.warn("Not enough coins for the empty coffer (needed {}, found {}), stopping", amount, found);
+                Microbot.status = "Not enough coins for the coffer, stopped";
+                Microbot.showMessage(cofferStopMessage(amount, found));
                 Microbot.stopPlugin(plugin);
-                return;
+                return false;
             }
 
-            Rs2Bank.withdrawX(COINS, amount);
-            sleep(600, 900);
+            int carried = Rs2Inventory.itemQuantity(COINS);
+            if (carried < amount) {
+                Rs2Bank.withdrawX(COINS, amount - carried);
+                sleep(600, 900);
+            }
             Rs2Bank.closeBank();
             sleepUntil(() -> !Rs2Bank.isOpen());
         }
@@ -950,6 +977,7 @@ public class BlastoiseFurnaceScript extends Script {
             log.warn("Unexpected coffer dialogue state. delta = {}", delta);
             Rs2Dialogue.clickContinue();
         }
+        return true;
     }
 
     public boolean fullCoffer() {
