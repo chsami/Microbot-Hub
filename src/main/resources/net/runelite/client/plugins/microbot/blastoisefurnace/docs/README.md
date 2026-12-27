@@ -49,6 +49,7 @@ The **Blastoise Furnace Plugin** is an automation tool for Old School RuneScape,
    Pauses or stops if requirements are not met, or if unexpected events occur.
     - If the conveyor belt opens an option prompt, the script picks the Yes option and writes the question and the chosen option to the log.
     - Stops after 3 trips in a row where ore did not go on the belt, logs out and shows a message with the reason.
+    - At 60+ Smithing, if the coffer is empty and you do not have enough coins to fill it, the script stops and shows how many coins it needs and how many it found. If the coffer still has some coins, it keeps going.
 
 ---
 
@@ -67,6 +68,7 @@ The plugin provides a configuration panel (`BlastoiseFurnaceConfig`) where you c
 - Microbot RuneLite client
 - Sufficient Smithing level for the selected bar
 - Required ores in the bank/inventory
+- At 60+ Smithing: 72,000 coins in the bank/inventory for the coffer, or 20 coins per second until the next BreakHandler break
 - Access to a supported furnace (e.g., Blast Furnace)
 
 ---
