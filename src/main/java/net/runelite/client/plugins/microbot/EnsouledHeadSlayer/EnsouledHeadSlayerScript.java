@@ -6,6 +6,7 @@ import net.runelite.api.coords.WorldArea;
 import net.runelite.api.coords.WorldPoint;
 import net.runelite.client.plugins.microbot.Microbot;
 import net.runelite.client.plugins.microbot.Script;
+import net.runelite.client.plugins.microbot.api.npc.models.Rs2NpcModel;
 import net.runelite.client.plugins.microbot.globval.enums.InterfaceTab;
 import net.runelite.client.plugins.microbot.util.Rs2InventorySetup;
 import net.runelite.client.plugins.microbot.util.antiban.Rs2Antiban;
@@ -27,7 +28,6 @@ import java.util.HashMap;
 import java.util.Map;
 import java.util.Objects;
 import java.util.concurrent.TimeUnit;
-import java.util.stream.Collectors;
 
 import static net.runelite.client.plugins.microbot.EnsouledHeadSlayer.EnsouledHeadSlayerScript.*;
 import static net.runelite.client.plugins.microbot.util.antiban.enums.ActivityIntensity.MODERATE;
@@ -39,6 +39,8 @@ public class EnsouledHeadSlayerScript extends Script {
     private Rs2InventorySetup inventorySetup = null;
     private final WorldArea SUMMON_AREA = new WorldArea(ALTAR_LOCATION, 40, 40);
     private boolean firstRun = true;
+    private static final long REANIMATION_TIMEOUT_MS = 30_000;
+    long lastReanimationAt = 0;
 
     {
         Microbot.enableAutoRunOn = false;
@@ -99,7 +101,7 @@ public class EnsouledHeadSlayerScript extends Script {
         return true;
     }
 
-    private void handleReanimatingAndKilling(EnsouledHeadSlayerConfig config) {
+    void handleReanimatingAndKilling(EnsouledHeadSlayerConfig config) {
         if (Rs2Player.getHealthPercentage() < 50) {
             Rs2Player.eatAt(50);
         }
@@ -116,10 +118,11 @@ public class EnsouledHeadSlayerScript extends Script {
         }
         Rs2Combat.enableAutoRetialiate();
         var ensouledHead = Rs2Inventory.count("ensouled");
-        if (ensouledHead == 0 && !Rs2Combat.inCombat() && Rs2Player.getInteracting() == null) {
-            // Reanimated monsters have a delayed attack animation, so we wait and check if we're still not in combat before trying to bank
-            sleep(1600, 2400);
-            if (Rs2Combat.inCombat()) {
+        if (isFightingReanimated()) {
+            lastReanimationAt = 0;
+        }
+        if (ensouledHead == 0 && !isAwaitingReanimation() && !isInFight()) {
+            if (sleepUntil(this::isInFight, Rs2Random.between(1600, 2400))) {
                 return;
             }
             Microbot.log("No ensouled heads found in inventory, banking...");
@@ -136,12 +139,8 @@ public class EnsouledHeadSlayerScript extends Script {
             return;
         }
 
-        var enemy = Microbot.getRs2NpcCache().query()
-                .where(n -> n.getName() != null && n.getName().contains("Reanimated") && n.isInteractingWithPlayer())
-                .toList().stream()
-                .filter(x -> !x.getNpc().isDead() && x.getWorldLocation().distanceTo(Rs2Player.getWorldLocation()) <= 2)
-                .collect(Collectors.toList());
-        if (enemy.isEmpty() && Rs2Player.getInteracting() == null && Microbot.getRs2TileObjectCache().query().withId(ENSOULED_GROUND_GRAPHICS).nearest() == null) {
+        var enemy = findReanimatedEnemy();
+        if (enemy == null && Rs2Player.getInteracting() == null && Microbot.getRs2TileObjectCache().query().withId(ENSOULED_GROUND_GRAPHICS).nearest() == null) {
             var ensouledHeadItem = Rs2Inventory.get("ensouled");
             var spell = ensouledHeadItem == null ? null : headForName(ensouledHeadItem.getName());
             if (spell != null) {
@@ -155,16 +154,39 @@ public class EnsouledHeadSlayerScript extends Script {
                 Rs2Magic.cast(spell.getMagicSpell());
                 sleepUntil(() -> Rs2Tab.getCurrentTab() == InterfaceTab.INVENTORY, 1000);
                 Rs2Inventory.interact(ensouledHeadItem);
+                lastReanimationAt = System.currentTimeMillis();
                 sleepUntil(() -> Microbot.getRs2TileObjectCache().query().withId(ENSOULED_GROUND_GRAPHICS).nearest() != null, 4000);
                 sleepUntil(() -> Microbot.getRs2TileObjectCache().query().withId(ENSOULED_GROUND_GRAPHICS).nearest() == null, 4000);
-                sleep(3500, 4500);
+                if (sleepUntil(this::isFightingReanimated, Rs2Random.between(3500, 4500))) {
+                    lastReanimationAt = 0;
+                }
             }
-        } else {
-            var animmatedEnemy = enemy.stream().findFirst().orElse(null);
-            if (animmatedEnemy != null && !animmatedEnemy.getNpc().isDead()) {
-                animmatedEnemy.click("Attack");
-            }
+        } else if (enemy != null) {
+            enemy.click("Attack");
         }
+    }
+
+    private Rs2NpcModel findReanimatedEnemy() {
+        return Microbot.getRs2NpcCache().query()
+                .where(n -> isReanimated(n.getName()) && n.isInteractingWithPlayer() && !n.getNpc().isDead())
+                .first();
+    }
+
+    private boolean isFightingReanimated() {
+        var target = Rs2Player.getInteracting();
+        return (target != null && isReanimated(target.getName())) || findReanimatedEnemy() != null;
+    }
+
+    private boolean isInFight() {
+        return Rs2Combat.inCombat() || Rs2Player.getInteracting() != null || findReanimatedEnemy() != null;
+    }
+
+    private boolean isAwaitingReanimation() {
+        return System.currentTimeMillis() - lastReanimationAt < REANIMATION_TIMEOUT_MS;
+    }
+
+    private static boolean isReanimated(String name) {
+        return name != null && name.contains("Reanimated");
     }
 
     private int attempts = 0;
@@ -332,6 +354,7 @@ public class EnsouledHeadSlayerScript extends Script {
     public void shutdown() {
         BOT_STATE = EnsouledHeadSlayerStatus.BANKING;
         firstRun = true;
+        lastReanimationAt = 0;
         super.shutdown();
     }
 
