@@ -89,7 +89,7 @@ public class BloodMoonHandler implements BaseHandler {
                 specialAttack2Sequence();
             }
             else if (net.runelite.client.plugins.microbot.moonsofperil.handlers.BossHandler.isNormalAttackSequence(sigilNpcID)) {
-                boss.normalAttackSequence(sigilNpcID, bossNpcID, ATTACK_TILES, equipmentNormal);
+                boss.normalAttackSequence(sigilNpcID, bossNpcID, ATTACK_TILES, equipmentNormal, this::isSpecialAttack1Sequence);
             }
             sleep(300);
         }

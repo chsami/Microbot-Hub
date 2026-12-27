@@ -316,6 +316,36 @@ class BossHandlerTest {
     }
 
     @Test
+    void normalAttackSequenceHoldsTheAttackWhenASpecialStartsMidPass() {
+        Rs2InventorySetup setup = mock(Rs2InventorySetup.class);
+        when(setup.doesEquipmentMatch()).thenReturn(true);
+        Rs2NpcCache cache = npcCacheWithSigilIterations(3);
+        Rs2NpcQueryable queryable = cache.query();
+        AtomicInteger specialChecks = new AtomicInteger();
+
+        try (MockedStatic<Microbot> microbot = mockStatic(Microbot.class);
+             MockedStatic<Global> global = mockStatic(Global.class);
+             MockedStatic<Rs2Player> player = mockStatic(Rs2Player.class);
+             MockedStatic<Rs2Prayer> prayer = mockStatic(Rs2Prayer.class);
+             MockedStatic<Rs2Combat> combat = mockStatic(Rs2Combat.class);
+             MockedStatic<Rs2Walker> walker = mockStatic(Rs2Walker.class)) {
+            microbot.when(Microbot::getRs2NpcCache).thenReturn(cache);
+            microbot.when(Microbot::getClient).thenReturn(mock(Client.class));
+            prayer.when(Rs2Prayer::getBestMeleePrayer).thenReturn(Rs2PrayerEnum.PIETY);
+            combat.when(Rs2Combat::inCombat).thenReturn(false);
+            player.when(Rs2Player::getWorldLocation).thenReturn(SIGIL_TILE);
+            player.when(() -> Rs2Player.getRealSkillLevel(Skill.PRAYER)).thenReturn(70);
+            player.when(Rs2Player::hasMoonlightActive).thenReturn(true);
+            player.when(Rs2Player::getHealthPercentage).thenReturn(100.0);
+
+            new BossHandler(config()).normalAttackSequence(SIGIL_ID, BOSS_ID, new WorldPoint[]{SIGIL_TILE}, setup, () -> specialChecks.incrementAndGet() > 1);
+
+            verify(queryable, never()).interact("Attack");
+            player.verify(() -> Rs2Player.eatAt(60), times(1));
+        }
+    }
+
+    @Test
     void escapeIfOutOfFoodTakesTheQuickEscapeStairs() {
         Rs2TileObjectQueryable objects = mock(Rs2TileObjectQueryable.class);
         when(objects.interact(53003)).thenReturn(true);
