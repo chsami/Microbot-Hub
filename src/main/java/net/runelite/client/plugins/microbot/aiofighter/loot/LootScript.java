@@ -35,7 +35,7 @@ import java.util.function.Predicate;
 @Slf4j
 public class LootScript extends Script {
 
-    private static final int DEFAULT_MIN_STACK_EXCLUSIVE_ARROWS = 9; // allow 2+
+    private static final int DEFAULT_MIN_STACK_EXCLUSIVE_ARROWS = 1; // allow 2+
     private static final int DEFAULT_MIN_STACK_EXCLUSIVE_RUNES  = 1; // allow 2+
     private static final int NO_SPACE_CHECK = -1;
 
@@ -157,7 +157,7 @@ public class LootScript extends Script {
         return center != null && !(center.getX() == 0 && center.getY() == 0);
     }
 
-    private Rs2LootEngine.Builder addIntents(Rs2LootEngine.Builder builder, AIOFighterConfig config) {
+    Rs2LootEngine.Builder addIntents(Rs2LootEngine.Builder builder, AIOFighterConfig config) {
         // custom filter
         if (config.looterStyle() == DefaultLooterStyle.ITEM_LIST || config.looterStyle() == DefaultLooterStyle.MIXED) {
             addCustomNames(builder, config.listOfItemsToLoot());
