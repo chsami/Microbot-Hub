@@ -1,5 +1,9 @@
 package net.runelite.client.plugins.microbot.aiocamdozaal;
 
+import net.runelite.api.Actor;
+import net.runelite.api.NPC;
+import net.runelite.api.NPCComposition;
+import net.runelite.api.Player;
 import net.runelite.api.Point;
 import net.runelite.api.Skill;
 import net.runelite.client.plugins.microbot.api.tileobject.models.Rs2TileObjectModel;
@@ -67,6 +71,9 @@ public class AIOCamdozScript extends Script {
     static final WorldPoint FISHING_LOCATION = new WorldPoint(2930, 5776, 0);
     static final int FISHING_AREA_RANGE = 5;
     static final int FISHING_SPOT_ID = 10686;
+
+    static final int RUBBLE_WAKING_ANIMATION_ID = 8944;
+    static final int GOLEM_AWAKEN_TIMEOUT_MS = 8000;
 
     List<Rs2NpcModel> golems = new ArrayList<>();
     List<Rs2NpcModel> rubbles = new ArrayList<>();
@@ -579,8 +586,9 @@ public class AIOCamdozScript extends Script {
                         break;
                     }
 
-                    golems = Microbot.getRs2NpcCache().query().withId(_golemID).toList();
-                    rubbles = Microbot.getRs2NpcCache().query().withId(_rubbleID).toList();
+                    golems = Microbot.getRs2NpcCache().query().withId(_golemID).where(this::isGolemAvailable).toList();
+                    rubbles = Microbot.getRs2NpcCache().query().withId(_rubbleID)
+                            .where(n -> n.getAnimation() != RUBBLE_WAKING_ANIMATION_ID).toList();
 
                     if (!golems.isEmpty()) {
                         Rs2NpcModel golem = golems.stream().findFirst().orElse(null);
@@ -601,7 +609,9 @@ public class AIOCamdozScript extends Script {
 
                             rubble.click("Awaken");
                             Rs2Antiban.actionCooldown();
-                            sleepUntil(() -> !golems.isEmpty(), 2000);
+                            sleepUntil(() -> Microbot.getRs2NpcCache().query().withId(_golemID)
+                                    .where(n -> n.getIndex() == rubble.getIndex() || n.isInteractingWithPlayer())
+                                    .first() != null, GOLEM_AWAKEN_TIMEOUT_MS);
                         }
 
                     }
@@ -657,6 +667,31 @@ public class AIOCamdozScript extends Script {
                 state = State.WALKING_TO_BANK;
                 break;
         }
+    }
+
+    private boolean isGolemAvailable(Rs2NpcModel golem) {
+        return Microbot.getClientThread().runOnClientThreadOptional(() -> isGolemAvailable(
+                golem.getNpc(),
+                Microbot.getClient().getLocalPlayer(),
+                Microbot.getClient().getTopLevelWorldView().players())).orElse(false);
+    }
+
+    static boolean isGolemAvailable(NPC golem, Player localPlayer, Iterable<? extends Player> players) {
+        if (golem.isDead()) return false;
+
+        NPCComposition composition = golem.getTransformedComposition();
+        if (composition == null || composition.getActions() == null
+                || Arrays.stream(composition.getActions()).noneMatch("Attack"::equalsIgnoreCase)) {
+            return false;
+        }
+
+        Actor target = golem.getInteracting();
+        if (target != null && target != localPlayer) return false;
+
+        for (Player player : players) {
+            if (player != null && player != localPlayer && player.getInteracting() == golem) return false;
+        }
+        return true;
     }
 
     private void LootItems(AIOCamdozConfig _config) {
