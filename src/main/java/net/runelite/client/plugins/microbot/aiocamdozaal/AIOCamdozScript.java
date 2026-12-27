@@ -73,7 +73,7 @@ public class AIOCamdozScript extends Script {
     static final int FISHING_SPOT_ID = 10686;
 
     static final int RUBBLE_WAKING_ANIMATION_ID = 8944;
-    static final int GOLEM_AWAKEN_TIMEOUT_MS = 8000;
+    static final int GOLEM_AWAKEN_TIMEOUT_MS = 10000;
 
     List<Rs2NpcModel> golems = new ArrayList<>();
     List<Rs2NpcModel> rubbles = new ArrayList<>();
@@ -543,11 +543,12 @@ public class AIOCamdozScript extends Script {
         }
     }
 
-    private void HandleGolemFightingState(WorldPoint _golemLocation, int _rubbleID, int _golemID, AIOCamdozConfig _config) {
+    void HandleGolemFightingState(WorldPoint _golemLocation, int _rubbleID, int _golemID, AIOCamdozConfig _config) {
         switch (state) {
             case WALKING_TO_GOLEM:
                 // Walk to _golemLocation
                 if (!Rs2Walker.isInArea(_golemLocation, 10)) {
+                    Microbot.status = "Walking to golems";
                     Rs2Walker.walkTo(_golemLocation);
                 } else {
                     state = State.PROCESSING;
@@ -580,6 +581,7 @@ public class AIOCamdozScript extends Script {
                                 Rs2Camera.turnTo(targetGolem);
                             }
 
+                            Microbot.status = "Fighting golem";
                             targetGolem.click("Attack");
                             Rs2Antiban.actionCooldown();
                         }
@@ -597,6 +599,7 @@ public class AIOCamdozScript extends Script {
                             Rs2Camera.turnTo(golem);
                         }
 
+                        Microbot.status = "Fighting golem";
                         golem.click("Attack");
                         Rs2Antiban.actionCooldown();
                     } else {
@@ -607,19 +610,25 @@ public class AIOCamdozScript extends Script {
                                 Rs2Camera.turnTo(rubble);
                             }
 
+                            Microbot.status = "Awakening golem";
                             rubble.click("Awaken");
                             Rs2Antiban.actionCooldown();
                             sleepUntil(() -> Microbot.getRs2NpcCache().query().withId(_golemID)
                                     .where(n -> n.getIndex() == rubble.getIndex() || n.isInteractingWithPlayer())
                                     .first() != null, GOLEM_AWAKEN_TIMEOUT_MS);
+                        } else {
+                            Microbot.status = "Waiting for a free golem or rubble. If this lasts, try another world";
                         }
 
                     }
+                } else {
+                    Microbot.status = "Fighting golem";
                 }
                 break;
 
             case WALKING_TO_BANK:
                 if (!Rs2Walker.isInArea(bankLocation, 5)) {
+                    Microbot.status = "Walking to bank";
                     Rs2Walker.walkTo(bankLocation);
                 } else {
                     Rs2Antiban.takeMicroBreakByChance();
@@ -628,6 +637,7 @@ public class AIOCamdozScript extends Script {
                 break;
 
             case BANKING:
+                Microbot.status = "Banking";
                 if (!Rs2Bank.isOpen()) {
                     Rs2Bank.openBank();
                 } else {
