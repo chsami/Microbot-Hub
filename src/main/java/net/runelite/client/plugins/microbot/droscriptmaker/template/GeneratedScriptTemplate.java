@@ -11,6 +11,7 @@ import net.runelite.api.Skill;
 import net.runelite.api.coords.WorldPoint;
 import net.runelite.client.plugins.microbot.Microbot;
 import net.runelite.client.plugins.microbot.Script;
+import net.runelite.client.plugins.microbot.util.Global;
 import net.runelite.client.plugins.microbot.util.bank.Rs2Bank;
 import net.runelite.client.plugins.microbot.util.depositbox.Rs2DepositBox;
 import net.runelite.client.plugins.microbot.util.inventory.Rs2Inventory;
@@ -217,11 +218,7 @@ public class GeneratedScriptTemplate extends Script
 
     private boolean needsBanking(String archetype)
     {
-        if (config.enableAutoEat() && !executor.hasAnyConfiguredFood())
-        {
-            return true;
-        }
-        if (config.enableAutoPrayer() && !executor.hasAnyConfiguredPrayerPotion())
+        if (missingSupply() != null)
         {
             return true;
         }
@@ -399,10 +396,8 @@ public class GeneratedScriptTemplate extends Script
             GeneratedStepExecutor.StepResult res = executor.executeInventorySetupBankTrip();
             handleNonStepResult(res, () ->
             {
-                bankingInProgress = false;
                 initialGearChecked = true;
-                completedLoops++;
-                humanizer.waitIfMicrobotBreakActive(this);
+                finishBankTrip();
             });
             return;
         }
@@ -413,9 +408,7 @@ public class GeneratedScriptTemplate extends Script
             runStepListState(bankSteps, false, () ->
             {
                 executor.closeBankIfOpenPublic();
-                bankingInProgress = false;
-                completedLoops++;
-                humanizer.waitIfMicrobotBreakActive(this);
+                finishBankTrip();
             });
             return;
         }
@@ -424,12 +417,40 @@ public class GeneratedScriptTemplate extends Script
         nextStepLabel = "Travel to Spot";
         activeTargetTile = bankAnchorPoint();
         GeneratedStepExecutor.StepResult res = executor.executeAutoBankDepositKeepTools(sm.keepToolItems);
-        handleNonStepResult(res, () ->
+        handleNonStepResult(res, this::finishBankTrip);
+    }
+
+    /** Stops instead of banking forever when the trip did not bring the food or prayer potions that sent us here. */
+    private void finishBankTrip()
+    {
+        bankingInProgress = false;
+        completedLoops++;
+        if (!Global.sleepUntil(() -> missingSupply() == null, 2000))
         {
-            bankingInProgress = false;
-            completedLoops++;
-            humanizer.waitIfMicrobotBreakActive(this);
-        });
+            String missing = missingSupply();
+            if (missing != null)
+            {
+                status = "Out of " + missing;
+                Microbot.log("[" + getPluginTitle() + "] Stopping: no " + missing + " in your inventory after banking."
+                        + " Bring some, or turn off the option that uses it, then start again.");
+                shutdown();
+                return;
+            }
+        }
+        humanizer.waitIfMicrobotBreakActive(this);
+    }
+
+    private String missingSupply()
+    {
+        if (config.enableAutoEat() && !executor.hasAnyConfiguredFood())
+        {
+            return "food";
+        }
+        if (config.enableAutoPrayer() && !executor.hasAnyConfiguredPrayerPotion())
+        {
+            return "prayer potions";
+        }
+        return null;
     }
 
     private void runTravelToWorkState()
