@@ -68,7 +68,7 @@ The plugin provides a configuration panel (`BlastoiseFurnaceConfig`) where you c
 - Microbot RuneLite client
 - Sufficient Smithing level for the selected bar
 - Required ores in the bank/inventory
-- At 60+ Smithing: 72,000 coins in the bank/inventory for the coffer, or 20 coins per second until the next BreakHandler break
+- At 60+ Smithing the script fills the coffer with 72,000 coins (1 hour). If BreakHandler is on, it fills enough to last until your next break (72,000 coins per hour, so 216,000 for 3 hours). Keep the coins in your bank or inventory. If you have too few, it keeps going until the coffer is empty, then stops.
 - Access to a supported furnace (e.g., Blast Furnace)
 
 ---

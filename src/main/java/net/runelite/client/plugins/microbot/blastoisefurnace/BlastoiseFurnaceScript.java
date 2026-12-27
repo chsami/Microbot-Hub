@@ -923,13 +923,16 @@ public class BlastoiseFurnaceScript extends Script {
                 Rs2Bank.openBank();
                 if (!sleepUntil(Rs2Bank::isOpen, 5000)) {
                     log.warn("Bank did not open for the coffer coins, retrying");
-                    Microbot.status = "Couldn't open the bank, retrying";
+                    Microbot.status = "Couldn't open the bank, retrying. Open it by hand if this stays.";
                     return false;
                 }
             }
 
-            if (!sleepUntil(() -> availableCoins() >= amount, 1800)) {
-                int found = availableCoins();
+            sleepUntil(() -> availableCoins() >= amount, 1800);
+            if (!super.run()) return false;
+
+            int found = availableCoins();
+            if (found < amount) {
                 if (inCoffer > 0) {
                     log.warn("Not enough coins to top up the coffer (needed {}, found {}), continuing with {} coins in the coffer", amount, found, inCoffer);
                     return true;

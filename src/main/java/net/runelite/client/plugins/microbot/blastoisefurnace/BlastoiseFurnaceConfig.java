@@ -8,7 +8,7 @@ import net.runelite.client.config.*;
 import net.runelite.client.plugins.microbot.blastoisefurnace.enums.Bars;
 
 @ConfigGroup("blastoisefurnace")
-@ConfigInformation("Must have Ice Gloves or smiths gloves (i) equiped<br /><br />If not doing gold bars coal bag is required. <br /><br /> Must have stamina and energy potions in bank<br /><br /> Handles Foreman for < 60 Smithing.<br /><br /> If doing gold bars you must have Goldsmiths Gauntlet and bank your coal bag<br /><br />At 60+ Smithing the script fills the coffer to 72,000 coins, or to 20 coins per second until the next BreakHandler break. Keep the coins in your bank or inventory. It stops if the coffer is empty and you do not have enough coins.<br /><br />")
+@ConfigInformation("Must have Ice Gloves or smiths gloves (i) equiped<br /><br />If not doing gold bars coal bag is required. <br /><br /> Must have stamina and energy potions in bank<br /><br /> Handles Foreman for < 60 Smithing.<br /><br /> If doing gold bars you must have Goldsmiths Gauntlet and bank your coal bag<br /><br />At 60+ Smithing the script fills the coffer with 72,000 coins (1 hour). If BreakHandler is on, it fills enough to last until your next break (72,000 coins per hour, so 216,000 for 3 hours). Keep the coins in your bank or inventory. If you have too few, it keeps going until the coffer is empty, then stops.<br /><br />")
 public interface BlastoiseFurnaceConfig extends Config {
     @ConfigSection(
             name = "Blast Furnace Settings",

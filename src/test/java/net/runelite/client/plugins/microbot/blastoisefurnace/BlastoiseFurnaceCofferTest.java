@@ -2,11 +2,13 @@ package net.runelite.client.plugins.microbot.blastoisefurnace;
 
 import net.runelite.api.Client;
 import net.runelite.api.Skill;
+import net.runelite.api.coords.WorldPoint;
 import net.runelite.client.plugins.Plugin;
 import net.runelite.client.plugins.microbot.Microbot;
 import net.runelite.client.plugins.microbot.api.tileobject.Rs2TileObjectCache;
 import net.runelite.client.plugins.microbot.api.tileobject.Rs2TileObjectQueryable;
 import net.runelite.client.plugins.microbot.breakhandler.BreakHandlerScript;
+import net.runelite.client.plugins.microbot.util.Global;
 import net.runelite.client.plugins.microbot.util.bank.Rs2Bank;
 import net.runelite.client.plugins.microbot.util.dialogues.Rs2Dialogue;
 import net.runelite.client.plugins.microbot.util.inventory.Rs2Inventory;
@@ -17,6 +19,7 @@ import org.junit.jupiter.api.Test;
 import org.mockito.MockedStatic;
 
 import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.function.BooleanSupplier;
 
 import static net.runelite.api.gameval.ItemID.COINS;
 import static net.runelite.api.gameval.ObjectID.BLAST_FURNACE_AUTOMATA_COFFER;
@@ -24,6 +27,7 @@ import static net.runelite.api.gameval.VarbitID.BLAST_FURNACE_COFFER;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyInt;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
@@ -74,6 +78,8 @@ class BlastoiseFurnaceCofferTest {
         inventory = mockStatic(Rs2Inventory.class);
         dialogue = mockStatic(Rs2Dialogue.class);
         player = mockStatic(Rs2Player.class);
+        microbot.when(Microbot::isLoggedIn).thenReturn(true);
+        player.when(Rs2Player::getWorldLocation).thenReturn(new WorldPoint(1948, 4957, 0));
     }
 
     @AfterEach
@@ -139,6 +145,35 @@ class BlastoiseFurnaceCofferTest {
 
         bank.verify(() -> Rs2Bank.withdrawX(eq(COINS), anyInt()), never());
         verify(query, times(1)).interact(BLAST_FURNACE_AUTOMATA_COFFER, "use");
+        verifyStops(0);
+    }
+
+    @Test
+    void fillsTheCofferWhenTheCoinWaitEndsEarlyButTheCoinsAreThere() {
+        coins(0, 500_000, 0);
+
+        try (MockedStatic<Global> global = mockStatic(Global.class)) {
+            global.when(() -> Global.sleepUntil(any(BooleanSupplier.class), eq(5000))).thenReturn(true);
+            global.when(() -> Global.sleepUntil(any(BooleanSupplier.class), eq(1800))).thenReturn(false);
+
+            assertTrue(script().checkAndTopOffCoffer());
+
+            global.verify(() -> Global.sleepUntil(any(BooleanSupplier.class), eq(1800)), times(1));
+        }
+
+        bank.verify(() -> Rs2Bank.withdrawX(COINS, 72_000), times(1));
+        microbot.verify(() -> Microbot.showMessage(anyString()), never());
+        verifyStops(0);
+    }
+
+    @Test
+    void doesNotStopThePluginWhenTheScriptMayNotRunAfterTheCoinWait() {
+        coins(0, 0, 0);
+        microbot.when(Microbot::isLoggedIn).thenReturn(false);
+
+        assertFalse(script().checkAndTopOffCoffer());
+
+        microbot.verify(() -> Microbot.showMessage(anyString()), never());
         verifyStops(0);
     }
 
