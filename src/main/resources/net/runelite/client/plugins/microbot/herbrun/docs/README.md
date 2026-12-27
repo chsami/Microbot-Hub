@@ -39,6 +39,11 @@ The **Herbrun Plugin** is a RuneLite plugin for the Microbot framework that auto
 ---
 
 ## Changelog
+### 1.2.10
+- With Allotment Seed Type on Best available, leftover seeds (1 or 2 of a type) no longer cause the remaining allotments to be skipped. The next best seed is planted instead.
+- With Best available, auto banking now counts only full sets of 3 seeds of the same type. If that is not enough for all your locations, the run stops at the bank unless Allow Partial Runs is on.
+- When an allotment patch is skipped for lack of seeds, the log now names the location, the seeds needed and what you can change.
+
 ### 1.2.6
 - Farming Guild allotments and flower patch are now included when Enable Farming Guild Patch is on. With Allotments or Flowers enabled, auto banking now withdraws seeds for the guild too (6 more allotment seeds and 1 more flower seed).
 - When the bank is short on allotment or flower seeds, the log now shows how many are needed, which locations they are for, and what you can change.

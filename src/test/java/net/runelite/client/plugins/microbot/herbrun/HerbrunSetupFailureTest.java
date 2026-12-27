@@ -98,6 +98,45 @@ class HerbrunSetupFailureTest {
     }
 
     @Test
+    void bestAllotmentSeedsAreWithdrawnInFullSetsPerType() {
+        when(config.allotmentSeedType()).thenReturn(AllotmentSeedType.BEST);
+        rs2Bank.when(() -> Rs2Bank.count(ItemID.WATERMELON_SEED)).thenReturn(4);
+        rs2Bank.when(() -> Rs2Bank.count(ItemID.STRAWBERRY_SEED)).thenReturn(5);
+        HerbrunScript script = new HerbrunScript(plugin, config);
+
+        assertTrue(script.gearUp());
+
+        rs2Bank.verify(() -> Rs2Bank.withdrawX(ItemID.WATERMELON_SEED, 3));
+        rs2Bank.verify(() -> Rs2Bank.withdrawX(ItemID.STRAWBERRY_SEED, 3));
+    }
+
+    @Test
+    void bestAllotmentLeftoversDoNotCountTowardsTheTotal() throws Exception {
+        when(config.allotmentSeedType()).thenReturn(AllotmentSeedType.BEST);
+        rs2Bank.when(() -> Rs2Bank.count(ItemID.WATERMELON_SEED)).thenReturn(4);
+        rs2Bank.when(() -> Rs2Bank.count(ItemID.STRAWBERRY_SEED)).thenReturn(2);
+        HerbrunScript script = new HerbrunScript(plugin, config);
+
+        assertFalse(script.gearUp());
+
+        assertFalse(initialized(script));
+        microbot.verify(() -> Microbot.log(argThat((String message) -> message.startsWith("Not enough allotment seeds in the bank: need 6")
+                && message.contains("found 3 usable"))));
+    }
+
+    @Test
+    void partialRunStartsWithTheUsableBestAllotmentSeeds() {
+        when(config.allotmentSeedType()).thenReturn(AllotmentSeedType.BEST);
+        when(config.allowPartialRuns()).thenReturn(true);
+        rs2Bank.when(() -> Rs2Bank.count(ItemID.WATERMELON_SEED)).thenReturn(4);
+        HerbrunScript script = new HerbrunScript(plugin, config);
+
+        assertTrue(script.gearUp());
+
+        rs2Bank.verify(() -> Rs2Bank.withdrawX(ItemID.WATERMELON_SEED, 3));
+    }
+
+    @Test
     void bankThatDoesNotOpenStopsThePluginInsteadOfStartingTheRun() throws Exception {
         rs2Bank.when(Rs2Bank::openBank).thenReturn(false);
         HerbrunScript script = new HerbrunScript(plugin, config);
