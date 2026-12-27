@@ -108,10 +108,9 @@ public class AttackNpcScript extends Script {
                 }
                 if (config.centerLocation().distanceTo(playerLocation) < config.attackRadius()
                         && !config.centerLocation().equals(new WorldPoint(0, 0, 0))
-                        && AIOFighterPlugin.getState() != State.BANKING) {
+                        && AIOFighterPlugin.setStateUnlessBanking(State.IDLE)) {
                     if (ShortestPathPlugin.getPathfinder() != null)
                         Rs2Walker.setTarget(null);
-                    AIOFighterPlugin.setState(State.IDLE);
                 }
 
                 if (config.state().equals(State.BANKING) || config.state().equals(State.WALKING))
@@ -237,8 +236,8 @@ public class AttackNpcScript extends Script {
 
                 if (shouldHoldAttack(Rs2Combat.inCombat(), Rs2AntibanSettings.antibanEnabled,
                         Rs2AntibanSettings.actionCooldownChance, Rs2AntibanSettings.actionCooldownActive)) {
-                    AIOFighterPlugin.setState(State.COMBAT);
-                    handleItemOnNpcToKill(config);
+                    if (AIOFighterPlugin.setStateUnlessBanking(State.COMBAT))
+                        handleItemOnNpcToKill(config);
                     return;
                 }
 
@@ -292,8 +291,7 @@ public class AttackNpcScript extends Script {
                             SlayerScript.reset();
                         }
                     } else {
-                        Rs2Walker.walkTo(config.centerLocation(), 0);
-                        AIOFighterPlugin.setState(State.WALKING);
+                        walkToCenter(config.centerLocation());
                     }
 
                 }
@@ -303,6 +301,15 @@ public class AttackNpcScript extends Script {
         }, 0, 600, TimeUnit.MILLISECONDS);
     }
 
+
+    static void walkToCenter(WorldPoint center) {
+        if (!AIOFighterPlugin.setStateUnlessBanking(State.WALKING)) return;
+        try {
+            Rs2Walker.walkTo(center, 0);
+        } finally {
+            AIOFighterPlugin.setStateUnlessBanking(State.IDLE);
+        }
+    }
 
     static <T> List<T> sortBySnapshotKeys(List<T> items, ToIntFunction<T> primary, ToIntFunction<T> secondary) {
         List<int[]> keyed = new ArrayList<>(items.size());

@@ -1,5 +1,9 @@
 package net.runelite.client.plugins.microbot.aiocamdozaal;
 
+import net.runelite.api.Actor;
+import net.runelite.api.NPC;
+import net.runelite.api.NPCComposition;
+import net.runelite.api.Player;
 import net.runelite.api.Point;
 import net.runelite.api.Skill;
 import net.runelite.client.plugins.microbot.api.tileobject.models.Rs2TileObjectModel;
@@ -67,6 +71,9 @@ public class AIOCamdozScript extends Script {
     static final WorldPoint FISHING_LOCATION = new WorldPoint(2930, 5776, 0);
     static final int FISHING_AREA_RANGE = 5;
     static final int FISHING_SPOT_ID = 10686;
+
+    static final int RUBBLE_WAKING_ANIMATION_ID = 8944;
+    static final int GOLEM_AWAKEN_TIMEOUT_MS = 10000;
 
     List<Rs2NpcModel> golems = new ArrayList<>();
     List<Rs2NpcModel> rubbles = new ArrayList<>();
@@ -536,11 +543,12 @@ public class AIOCamdozScript extends Script {
         }
     }
 
-    private void HandleGolemFightingState(WorldPoint _golemLocation, int _rubbleID, int _golemID, AIOCamdozConfig _config) {
+    void HandleGolemFightingState(WorldPoint _golemLocation, int _rubbleID, int _golemID, AIOCamdozConfig _config) {
         switch (state) {
             case WALKING_TO_GOLEM:
                 // Walk to _golemLocation
                 if (!Rs2Walker.isInArea(_golemLocation, 10)) {
+                    Microbot.status = "Walking to golems";
                     Rs2Walker.walkTo(_golemLocation);
                 } else {
                     state = State.PROCESSING;
@@ -573,14 +581,16 @@ public class AIOCamdozScript extends Script {
                                 Rs2Camera.turnTo(targetGolem);
                             }
 
+                            Microbot.status = "Fighting golem";
                             targetGolem.click("Attack");
                             Rs2Antiban.actionCooldown();
                         }
                         break;
                     }
 
-                    golems = Microbot.getRs2NpcCache().query().withId(_golemID).toList();
-                    rubbles = Microbot.getRs2NpcCache().query().withId(_rubbleID).toList();
+                    golems = Microbot.getRs2NpcCache().query().withId(_golemID).where(this::isGolemAvailable).toList();
+                    rubbles = Microbot.getRs2NpcCache().query().withId(_rubbleID)
+                            .where(n -> n.getAnimation() != RUBBLE_WAKING_ANIMATION_ID).toList();
 
                     if (!golems.isEmpty()) {
                         Rs2NpcModel golem = golems.stream().findFirst().orElse(null);
@@ -589,6 +599,7 @@ public class AIOCamdozScript extends Script {
                             Rs2Camera.turnTo(golem);
                         }
 
+                        Microbot.status = "Fighting golem";
                         golem.click("Attack");
                         Rs2Antiban.actionCooldown();
                     } else {
@@ -599,17 +610,25 @@ public class AIOCamdozScript extends Script {
                                 Rs2Camera.turnTo(rubble);
                             }
 
+                            Microbot.status = "Awakening golem";
                             rubble.click("Awaken");
                             Rs2Antiban.actionCooldown();
-                            sleepUntil(() -> !golems.isEmpty(), 2000);
+                            sleepUntil(() -> Microbot.getRs2NpcCache().query().withId(_golemID)
+                                    .where(n -> n.getIndex() == rubble.getIndex() || n.isInteractingWithPlayer())
+                                    .first() != null, GOLEM_AWAKEN_TIMEOUT_MS);
+                        } else {
+                            Microbot.status = "Waiting for a free golem or rubble. If this lasts, try another world";
                         }
 
                     }
+                } else {
+                    Microbot.status = "Fighting golem";
                 }
                 break;
 
             case WALKING_TO_BANK:
                 if (!Rs2Walker.isInArea(bankLocation, 5)) {
+                    Microbot.status = "Walking to bank";
                     Rs2Walker.walkTo(bankLocation);
                 } else {
                     Rs2Antiban.takeMicroBreakByChance();
@@ -618,6 +637,7 @@ public class AIOCamdozScript extends Script {
                 break;
 
             case BANKING:
+                Microbot.status = "Banking";
                 if (!Rs2Bank.isOpen()) {
                     Rs2Bank.openBank();
                 } else {
@@ -657,6 +677,31 @@ public class AIOCamdozScript extends Script {
                 state = State.WALKING_TO_BANK;
                 break;
         }
+    }
+
+    private boolean isGolemAvailable(Rs2NpcModel golem) {
+        return Microbot.getClientThread().runOnClientThreadOptional(() -> isGolemAvailable(
+                golem.getNpc(),
+                Microbot.getClient().getLocalPlayer(),
+                Microbot.getClient().getTopLevelWorldView().players())).orElse(false);
+    }
+
+    static boolean isGolemAvailable(NPC golem, Player localPlayer, Iterable<? extends Player> players) {
+        if (golem.isDead()) return false;
+
+        NPCComposition composition = golem.getTransformedComposition();
+        if (composition == null || composition.getActions() == null
+                || Arrays.stream(composition.getActions()).noneMatch("Attack"::equalsIgnoreCase)) {
+            return false;
+        }
+
+        Actor target = golem.getInteracting();
+        if (target != null && target != localPlayer) return false;
+
+        for (Player player : players) {
+            if (player != null && player != localPlayer && player.getInteracting() == golem) return false;
+        }
+        return true;
     }
 
     private void LootItems(AIOCamdozConfig _config) {

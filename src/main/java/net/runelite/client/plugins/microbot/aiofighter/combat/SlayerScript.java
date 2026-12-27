@@ -100,7 +100,7 @@ public class SlayerScript extends Script {
         else {
             Microbot.log("No slayer task");
             reset();
-            AIOFighterPlugin.setState(State.GETTING_TASK);
+            if (!AIOFighterPlugin.setStateUnlessBanking(State.GETTING_TASK)) return;
             if(Rs2Slayer.walkToSlayerMaster(config.slayerMaster())) {
                 // Preserve legacy partial-name match (Rs2Npc.getNpc uses contains, not equals).
                 // Single getName() fetch per NPC — each call is a client-thread invoke.

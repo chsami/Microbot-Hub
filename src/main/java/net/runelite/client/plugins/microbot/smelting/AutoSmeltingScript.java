@@ -3,6 +3,8 @@ package net.runelite.client.plugins.microbot.smelting;
 import net.runelite.api.Skill;
 import net.runelite.api.coords.WorldPoint;
 import net.runelite.api.gameval.ItemID;
+import net.runelite.api.widgets.ComponentID;
+import net.runelite.api.widgets.Widget;
 import net.runelite.client.plugins.microbot.Microbot;
 import net.runelite.client.plugins.microbot.Script;
 import net.runelite.client.plugins.microbot.smelting.enums.Ores;
@@ -11,10 +13,13 @@ import net.runelite.client.plugins.microbot.util.antiban.Rs2AntibanSettings;
 import net.runelite.client.plugins.microbot.util.bank.Rs2Bank;
 import net.runelite.client.plugins.microbot.util.equipment.Rs2Equipment;
 import net.runelite.client.plugins.microbot.util.inventory.Rs2Inventory;
+import net.runelite.client.plugins.microbot.util.inventory.Rs2ItemModel;
 import net.runelite.client.plugins.microbot.util.player.Rs2Player;
 import net.runelite.client.plugins.microbot.util.walker.Rs2Walker;
 import net.runelite.client.plugins.microbot.util.widget.Rs2Widget;
 import net.runelite.client.plugins.microbot.api.tileobject.models.Rs2TileObjectModel;
+import net.runelite.client.util.Text;
+import org.slf4j.event.Level;
 
 import java.util.Arrays;
 import java.util.Map;
@@ -24,12 +29,13 @@ import java.util.concurrent.TimeUnit;
 
 public class AutoSmeltingScript extends Script {
 
-    static boolean coalBagEmpty;
+    static volatile int coalInBag;
     static final int[] COAL_BAGS = {ItemID.COAL_BAG, ItemID.COAL_BAG_OPEN};
-    boolean hasBeenFilled = false;
+    private boolean coalBagWarningLogged;
 
     public boolean run(AutoSmeltingConfig config) {
         initialPlayerLocation = null;
+        coalBagWarningLogged = false;
         Rs2Walker.disableTeleports = true;
         Rs2Antiban.resetAntibanSettings();
         Rs2Antiban.antibanSetupTemplates.applySmithingSetup();
@@ -122,8 +128,8 @@ public class AutoSmeltingScript extends Script {
                         Rs2Bank.depositItems(COAL_BAGS);
                         return;
                     }
-                    if ((coalBagEmpty || !hasBeenFilled) && Rs2Inventory.hasItem(COAL_BAGS) && Rs2Player.isInMemberWorld()) {
-                        handleCoalBag();
+                    if (Rs2Inventory.hasItem(COAL_BAGS) && Rs2Player.isInMemberWorld() && !handleCoalBag()) {
+                        return;
                     }
                     withdrawRightAmountOfMaterials(config);
                     return;
@@ -172,11 +178,6 @@ public class AutoSmeltingScript extends Script {
     }
 
     private boolean inventoryHasMaterialsForOneBar(AutoSmeltingConfig config) {
-        if (!coalBagEmpty && hasBeenFilled) {
-            Rs2Inventory.interact(COAL_BAGS, "Empty");
-            Rs2Inventory.waitForInventoryChanges(3000);
-            return true;
-        }
         for (Map.Entry<Ores, Integer> requiredMaterials : config.SELECTED_BAR_TYPE().getRequiredMaterials().entrySet()) {
             Integer amount = requiredMaterials.getValue();
             String name = requiredMaterials.getKey().toString();
@@ -187,11 +188,12 @@ public class AutoSmeltingScript extends Script {
         return true;
     }
     private void withdrawRightAmountOfMaterials(AutoSmeltingConfig config) {
+        int confirmedCoalInBag = coalInBag;
         for (Map.Entry<Ores, Integer> requiredMaterials : config.SELECTED_BAR_TYPE().getRequiredMaterials().entrySet()) {
             Integer amountForOne = requiredMaterials.getValue();
             String name = requiredMaterials.getKey().toString();
             int totalAmount = Rs2Inventory.hasItem(COAL_BAGS)
-                    ? config.SELECTED_BAR_TYPE().getWithdrawalsWithCoalBag(Rs2Inventory.capacity()).get(requiredMaterials.getKey())
+                    ? config.SELECTED_BAR_TYPE().getWithdrawalsWithCoalBag(Rs2Inventory.capacity(), confirmedCoalInBag).get(requiredMaterials.getKey())
                     : config.SELECTED_BAR_TYPE().maxBarsForFullInventory() * amountForOne;
             if (!Rs2Bank.hasBankItem(name, totalAmount, true)) {
                 Microbot.log("Bank lacks " + totalAmount + " " + name + ". Shutting down.");
@@ -208,11 +210,38 @@ public class AutoSmeltingScript extends Script {
         }
     }
 
-    private void handleCoalBag() {
-        boolean fullCoalBag = Rs2Inventory.interact(COAL_BAGS, "Fill");
-        if (!fullCoalBag)
-            return;
-        sleep(300, 1200);
+    private boolean handleCoalBag() {
+        coalInBag = 0;
+        if (!coalBagOffers("Fill") && coalBagOffers("Empty")) {
+            Rs2Inventory.interact(COAL_BAGS, "Empty");
+            sleepUntil(() -> coalBagOffers("Fill"), 3000);
+            if (coalBagOffers("Fill")) {
+                return false;
+            }
+        }
+        if (coalBagOffers("Fill") && Rs2Inventory.interact(COAL_BAGS, "Fill")) {
+            sleepUntil(() -> coalInBag > 0, 3000);
+            sleep(300, 1200);
+        }
+        if (coalInBag > 0) {
+            coalBagWarningLogged = false;
+        } else if (!coalBagWarningLogged && Rs2Bank.hasBankItem(Ores.COAL.toString(), 1, true)) {
+            coalBagWarningLogged = true;
+            Microbot.log("Coal bag was not filled, so this trip makes fewer bars. If this keeps happening, stop the script, empty the coal bag into your bank and start again.", Level.WARN);
+        }
+        return true;
+    }
+
+    private boolean coalBagOffers(String action) {
+        return Microbot.getClientThread().runOnClientThreadOptional(() -> {
+            Rs2ItemModel coalBag = Rs2Inventory.get(COAL_BAGS);
+            Widget bankInventory = Microbot.getClient().getWidget(ComponentID.BANK_INVENTORY_ITEM_CONTAINER);
+            if (coalBag == null || bankInventory == null) return false;
+            Widget slot = bankInventory.getChild(coalBag.getSlot());
+            if (slot == null || slot.getActions() == null) return false;
+            return Arrays.stream(slot.getActions())
+                    .anyMatch(offered -> offered != null && action.equalsIgnoreCase(Text.removeTags(offered)));
+        }).orElse(false);
     }
 
 }
