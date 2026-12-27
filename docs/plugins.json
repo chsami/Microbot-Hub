@@ -1425,6 +1425,31 @@
         "url": "https://github.com/chsami/Microbot-Hub/releases/download/latest-release/motherloadmineplugin-1.9.17.jar"
     },
     {
+        "internalName": "DroScriptMakerPlugin",
+        "name": "Script Maker",
+        "description": "Turn [Dro] Recorder gameplay loops into standalone sideloadable Microbot plugin JARs.",
+        "tags": [
+            "dro",
+            "script",
+            "maker",
+            "recorder",
+            "generator",
+            "jar",
+            "microbot"
+        ],
+        "version": "1.0.1",
+        "minClientVersion": "2.6.80",
+        "authors": [
+            "droplugins"
+        ],
+        "iconUrl": "https://chsami.github.io/Microbot-Hub/DroScriptMakerPlugin/assets/icon.png",
+        "cardUrl": "https://chsami.github.io/Microbot-Hub/DroScriptMakerPlugin/assets/card.png",
+        "disable": false,
+        "addedAt": "2026-12-27T13:20:48Z",
+        "sha256": "4e1cad6f63805ecdcd9625c375eebd0b95e4befcd4eb805ab8896b06eec0139c",
+        "url": "https://github.com/chsami/Microbot-Hub/releases/download/latest-release/droscriptmakerplugin-1.0.1.jar"
+    },
+    {
         "internalName": "FishingTrawlerPlugin",
         "name": "Fishing Trawler",
         "description": "Chops Tentacles in fishing trawler minigame. start the script either on the dock outside the minigame or on the upstairs ship level where the tentacles spawn. make sure you have an axe on you",
@@ -2160,7 +2185,7 @@
             "see1duck",
             "microbot"
         ],
-        "version": "0.0.25",
+        "version": "0.0.26",
         "minClientVersion": "2.6.37",
         "authors": [
             "See1Duck"
@@ -2169,8 +2194,8 @@
         "cardUrl": "https://chsami.github.io/Microbot-Hub/MahoganyHomesPlugin/assets/card.png",
         "disable": false,
         "addedAt": "2025-09-24T20:16:06Z",
-        "sha256": "3d104c15356acc17880194bac02187434f4c94d241afcb029c5898fcc3b10018",
-        "url": "https://github.com/chsami/Microbot-Hub/releases/download/latest-release/mahoganyhomesplugin-0.0.25.jar"
+        "sha256": "4b7b091fe855462c1befda2edc90e3539daed0eda53787dd9c1e26bc0d1de872",
+        "url": "https://github.com/chsami/Microbot-Hub/releases/download/latest-release/mahoganyhomesplugin-0.0.26.jar"
     },
     {
         "internalName": "AttackTimerMetronomePlugin",
@@ -2205,8 +2230,8 @@
             "star",
             "shooting"
         ],
-        "version": "1.4.14",
-        "minClientVersion": "1.9.8",
+        "version": "1.4.15",
+        "minClientVersion": "2.1.8",
         "authors": [
             "g-mason0"
         ],
@@ -2214,8 +2239,8 @@
         "cardUrl": "https://chsami.github.io/Microbot-Hub/ShootingStarPlugin/assets/card.png",
         "disable": false,
         "addedAt": "2025-08-16T09:57:37Z",
-        "sha256": "6c76432391972ccc7897ef0cc012769a054fe38cac7b9244f6e6db8349797770",
-        "url": "https://github.com/chsami/Microbot-Hub/releases/download/latest-release/shootingstarplugin-1.4.14.jar"
+        "sha256": "b6a6ee5458f3ebd54677a4240f7b10b68c8c83ddf2df37fc8c95aabe130819e8",
+        "url": "https://github.com/chsami/Microbot-Hub/releases/download/latest-release/shootingstarplugin-1.4.15.jar"
     },
     {
         "internalName": "GemCrabKillerPlugin",
@@ -2986,7 +3011,7 @@
             "combat",
             "microbot"
         ],
-        "version": "1.0.18",
+        "version": "1.0.19",
         "minClientVersion": "2.2.4",
         "authors": [
             "The Funk"
@@ -2995,8 +3020,8 @@
         "cardUrl": "https://chsami.github.io/Microbot-Hub/MoonsOfPerilPlugin/assets/card.png",
         "disable": false,
         "addedAt": "2025-09-09T16:26:30Z",
-        "sha256": "9bf8c9b96e94cb20510642033acb8dd97f69a8975d669eeef5ddb8c3bda51000",
-        "url": "https://github.com/chsami/Microbot-Hub/releases/download/latest-release/moonsofperilplugin-1.0.18.jar"
+        "sha256": "2f5a3be654053051dd4ee489493e61744b0af0a718556729b804dcfc930cde6a",
+        "url": "https://github.com/chsami/Microbot-Hub/releases/download/latest-release/moonsofperilplugin-1.0.19.jar"
     },
     {
         "internalName": "GotrPlugin",
@@ -3008,7 +3033,7 @@
             "gotr",
             "microbot"
         ],
-        "version": "1.5.19",
+        "version": "1.5.20",
         "minClientVersion": "2.6.43",
         "authors": [
             "Unknown Author"
@@ -3017,8 +3042,8 @@
         "cardUrl": "",
         "disable": false,
         "addedAt": "2025-09-24T20:16:06Z",
-        "sha256": "c046b28ff4dbb03e8c1c35deaa67d782978a01d6ccf9ee638d07ae9d59a15b5d",
-        "url": "https://github.com/chsami/Microbot-Hub/releases/download/latest-release/gotrplugin-1.5.19.jar"
+        "sha256": "33c8ba5d44d8d7ab9bcf737082d455f053669ace0278cf49a7cff0a90a0a76c3",
+        "url": "https://github.com/chsami/Microbot-Hub/releases/download/latest-release/gotrplugin-1.5.20.jar"
     },
     {
         "internalName": "ValeTotemPlugin",
@@ -3788,7 +3813,7 @@
             "switch",
             "microbot"
         ],
-        "version": "1.2.5",
+        "version": "1.2.6",
         "minClientVersion": "2.0.13",
         "authors": [
             "Unknown Author"
@@ -3797,8 +3822,8 @@
         "cardUrl": "",
         "disable": false,
         "addedAt": "2025-09-24T20:16:06Z",
-        "sha256": "2b8d6df6b350c27ebe28e576eb605ab425097e2b17347cb6e3aa03944ec697cf",
-        "url": "https://github.com/chsami/Microbot-Hub/releases/download/latest-release/demonicgorillaplugin-1.2.5.jar"
+        "sha256": "22222d9286695f79b12202c119e6a760f5cae361a64a04fe5f7de76d47c67f38",
+        "url": "https://github.com/chsami/Microbot-Hub/releases/download/latest-release/demonicgorillaplugin-1.2.6.jar"
     },
     {
         "internalName": "AutoGauntletPrayerPlugin",
@@ -3951,6 +3976,30 @@
         "url": "https://github.com/chsami/Microbot-Hub/releases/download/latest-release/microagilityplugin-1.3.6.jar"
     },
     {
+        "internalName": "EmirsArenaPlugin",
+        "name": "<html>[<font color=#a8713b><b>\\u2692 Dwarf</b></font>] ",
+        "description": "Fast imbues: ranked 1v1 duels at Emir's Arena for Arena Reward Points. Start at the Grand Exchange or Emir's Arena, set a points goal, it logs out when done.",
+        "tags": [
+            "emir",
+            "arena",
+            "pvp",
+            "duel",
+            "imbue",
+            "points"
+        ],
+        "version": "0.3.12",
+        "minClientVersion": "2.6.74",
+        "authors": [
+            "Dwarf"
+        ],
+        "iconUrl": "",
+        "cardUrl": "",
+        "disable": false,
+        "addedAt": "2026-12-27T13:20:48Z",
+        "sha256": "29a1b24ed5fd4ee55bc3e4f0d2456dcf3bde50dc8069e8608bb1129eee5b9d80",
+        "url": "https://github.com/chsami/Microbot-Hub/releases/download/latest-release/emirsarenaplugin-0.3.12.jar"
+    },
+    {
         "internalName": "DroKbdPlugin",
         "name": "KBD",
         "description": "King Black Dragon trips with Lava Maze travel, Wilderness safety, and death recovery.",
@@ -4070,7 +4119,7 @@
             "blast",
             "furnace"
         ],
-        "version": "1.2.10",
+        "version": "1.2.11",
         "minClientVersion": "2.6.43",
         "authors": [
             "Storm"
@@ -4079,8 +4128,8 @@
         "cardUrl": "https://chsami.github.io/Microbot-Hub/BlastoiseFurnacePlugin/assets/card.jpg",
         "disable": false,
         "addedAt": "2025-09-13T21:26:13Z",
-        "sha256": "1950b5bdd6f59e100b8a2bedd9b1b35eb9a0bf8aa48983b444e698d26919d081",
-        "url": "https://github.com/chsami/Microbot-Hub/releases/download/latest-release/blastoisefurnaceplugin-1.2.10.jar"
+        "sha256": "6a81d0169eb61164683a3a7064fbc4b8893c971740bf34cf54c3c95c7169dba8",
+        "url": "https://github.com/chsami/Microbot-Hub/releases/download/latest-release/blastoisefurnaceplugin-1.2.11.jar"
     },
     {
         "internalName": "HerbrunPlugin",
