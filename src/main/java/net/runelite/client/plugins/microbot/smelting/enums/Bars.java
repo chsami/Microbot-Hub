@@ -36,7 +36,7 @@ public enum Bars {
         return Rs2Inventory.capacity() / amountForOneBar;
     }
 
-    public Map<Ores, Integer> getWithdrawalsWithCoalBag(int totalInventorySlots) {
+    public Map<Ores, Integer> getWithdrawalsWithCoalBag(int totalInventorySlots, int coalInBag) {
         Map<Ores, Integer> result = new java.util.HashMap<>();
 
         if (!requiredMaterials.containsKey(Ores.COAL)) {
@@ -48,7 +48,7 @@ public enum Bars {
         int totalMatsPerBar = requiredMaterials.values().stream().mapToInt(Integer::intValue).sum();
         for (int bars = invSlots; bars > 0; bars--) {
             int totalCoal = coalPerBar * bars;
-            int coalInInv = Math.max(0, totalCoal - 27);
+            int coalInInv = Math.max(0, totalCoal - coalInBag);
             int nonCoalMats = bars * totalMatsPerBar - totalCoal;
             int totalUsed = coalInInv + nonCoalMats + 1;
             if (totalUsed <= totalInventorySlots) {

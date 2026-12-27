@@ -1,9 +1,13 @@
 package net.runelite.client.plugins.microbot.smelting;
 
+import net.runelite.api.ChatMessageType;
 import net.runelite.api.Client;
 import net.runelite.api.Skill;
 import net.runelite.api.coords.WorldPoint;
+import net.runelite.api.events.ChatMessage;
 import net.runelite.api.gameval.ItemID;
+import net.runelite.api.widgets.ComponentID;
+import net.runelite.api.widgets.Widget;
 import net.runelite.client.callback.ClientThread;
 import net.runelite.client.plugins.microbot.Microbot;
 import net.runelite.client.plugins.microbot.Script;
@@ -15,6 +19,7 @@ import net.runelite.client.plugins.microbot.util.antiban.SessionFatigue;
 import net.runelite.client.plugins.microbot.util.bank.Rs2Bank;
 import net.runelite.client.plugins.microbot.util.equipment.Rs2Equipment;
 import net.runelite.client.plugins.microbot.util.inventory.Rs2Inventory;
+import net.runelite.client.plugins.microbot.util.inventory.Rs2ItemModel;
 import net.runelite.client.plugins.microbot.util.player.Rs2Player;
 import net.runelite.client.plugins.microbot.util.walker.Rs2PathApi;
 import net.runelite.client.plugins.microbot.util.walker.Rs2Walker;
@@ -22,10 +27,13 @@ import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.mockito.MockedStatic;
+import org.slf4j.event.Level;
 
 import java.lang.reflect.Field;
 import java.util.HashSet;
+import java.util.Optional;
 import java.util.Set;
+import java.util.concurrent.Callable;
 import java.util.concurrent.ScheduledExecutorService;
 import java.util.concurrent.ScheduledFuture;
 import java.util.concurrent.TimeUnit;
@@ -37,6 +45,7 @@ import static org.mockito.ArgumentMatchers.anyInt;
 import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.ArgumentMatchers.startsWith;
 import static org.mockito.Mockito.doAnswer;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.mockStatic;
@@ -53,6 +62,8 @@ class AutoSmeltingBankTickTest {
     private final AtomicReference<Runnable> loop = new AtomicReference<>();
     private final ScheduledFuture<?> future = mock(ScheduledFuture.class);
     private final Set<String> withdrawn = new HashSet<>();
+    private final Client client = mock(Client.class);
+    private final Widget coalBagWidget = mock(Widget.class);
     private boolean overwriteScriptSettings;
     private boolean actionCooldownActive;
     private boolean disableTeleports;
@@ -84,10 +95,13 @@ class AutoSmeltingBankTickTest {
         equipment = mockStatic(Rs2Equipment.class);
         pathApi = mockStatic(Rs2PathApi.class);
 
-        Client client = mock(Client.class);
+        AutoSmeltingScript.coalInBag = 0;
+        ClientThread clientThread = mock(ClientThread.class);
+        when(clientThread.runOnClientThreadOptional(any())).thenAnswer(invocation ->
+                Optional.ofNullable(invocation.<Callable<?>>getArgument(0).call()));
         when(client.isClientThread()).thenReturn(true);
         microbot.when(Microbot::getClient).thenReturn(client);
-        microbot.when(Microbot::getClientThread).thenReturn(mock(ClientThread.class));
+        microbot.when(Microbot::getClientThread).thenReturn(clientThread);
         microbot.when(Microbot::getSpecialAttackConfigs).thenReturn(mock(SpecialAttackConfigs.class));
         microbot.when(Microbot::isLoggedIn).thenReturn(true);
         player.when(Rs2Player::getWorldLocation).thenReturn(START);
@@ -117,6 +131,7 @@ class AutoSmeltingBankTickTest {
         Rs2AntibanSettings.overwriteScriptSettings = overwriteScriptSettings;
         Rs2AntibanSettings.actionCooldownActive = actionCooldownActive;
         Rs2Walker.disableTeleports = disableTeleports;
+        AutoSmeltingScript.coalInBag = 0;
         write(null, Script.class, "initialPlayerLocation", null);
     }
 
@@ -173,7 +188,8 @@ class AutoSmeltingBankTickTest {
     void keepsAndFillsAnOpenCoalBagAndWithdrawsTheCoalBagAmounts() throws Exception {
         selectBar(Bars.STEEL);
         memberWorld(true);
-        inventory.when(() -> Rs2Inventory.hasItem(ItemID.COAL_BAG, ItemID.COAL_BAG_OPEN)).thenReturn(true);
+        coalBagInInventory("Fill");
+        fillAnswers("The coal bag contains 27 pieces of coal.");
 
         startLoop().run();
 
@@ -183,6 +199,110 @@ class AutoSmeltingBankTickTest {
         inventory.verify(() -> Rs2Inventory.interact(AutoSmeltingScript.COAL_BAGS, "Fill"), times(1));
         bank.verify(() -> Rs2Bank.withdrawX(eq("iron ore"), eq(18), eq(true)), times(1));
         bank.verify(() -> Rs2Bank.withdrawX(eq("coal"), eq(9), eq(true)), times(1));
+    }
+
+    @Test
+    void emptiesLeftoverCoalAndFillsTheBagOnTheNextTick() throws Exception {
+        selectBar(Bars.MITHRIL);
+        memberWorld(true);
+        coalBagInInventory("Empty");
+        inventory.when(() -> Rs2Inventory.interact(AutoSmeltingScript.COAL_BAGS, "Empty")).thenAnswer(invocation -> {
+            coalBagOffers("Fill");
+            return true;
+        });
+        fillAnswers("The coal bag contains 27 pieces of coal.");
+
+        Runnable tick = startLoop();
+        tick.run();
+
+        inventory.verify(() -> Rs2Inventory.interact(AutoSmeltingScript.COAL_BAGS, "Empty"), times(1));
+        inventory.verify(() -> Rs2Inventory.interact(AutoSmeltingScript.COAL_BAGS, "Fill"), never());
+        bank.verify(() -> Rs2Bank.withdrawX(anyString(), anyInt(), anyBoolean()), never());
+
+        tick.run();
+
+        inventory.verify(() -> Rs2Inventory.interact(AutoSmeltingScript.COAL_BAGS, "Fill"), times(1));
+        bank.verify(() -> Rs2Bank.withdrawX(eq("mithril ore"), eq(10), eq(true)), times(1));
+        bank.verify(() -> Rs2Bank.withdrawX(eq("coal"), eq(13), eq(true)), times(1));
+    }
+
+    @Test
+    void withdrawsAmountsWithoutTheBagWhenItCannotBeFilledOrEmptied() throws Exception {
+        selectBar(Bars.MITHRIL);
+        memberWorld(true);
+        coalBagInInventory("Check");
+        AutoSmeltingScript.coalInBag = 27;
+
+        startLoop().run();
+
+        inventory.verify(() -> Rs2Inventory.interact(any(int[].class), anyString()), never());
+        bank.verify(() -> Rs2Bank.withdrawX(eq("mithril ore"), eq(5), eq(true)), times(1));
+        bank.verify(() -> Rs2Bank.withdrawX(eq("coal"), eq(20), eq(true)), times(1));
+    }
+
+    @Test
+    void withdrawsAmountsWithoutTheBagWhenTheFillIsNotConfirmed() throws Exception {
+        selectBar(Bars.MITHRIL);
+        memberWorld(true);
+        coalBagInInventory("Fill");
+        inventory.when(() -> Rs2Inventory.interact(AutoSmeltingScript.COAL_BAGS, "Fill")).thenReturn(true);
+
+        startLoop().run();
+
+        bank.verify(() -> Rs2Bank.withdrawX(eq("mithril ore"), eq(5), eq(true)), times(1));
+        bank.verify(() -> Rs2Bank.withdrawX(eq("coal"), eq(20), eq(true)), times(1));
+    }
+
+    @Test
+    void aLateFillMessageDoesNotMixTheWithdrawalAmounts() throws Exception {
+        selectBar(Bars.MITHRIL);
+        memberWorld(true);
+        coalBagInInventory("Check");
+        bank.when(() -> Rs2Bank.withdrawX(anyString(), anyInt(), anyBoolean())).thenAnswer(invocation -> {
+            withdrawn.add(invocation.getArgument(0));
+            AutoSmeltingScript.coalInBag = 27;
+            return true;
+        });
+
+        startLoop().run();
+
+        bank.verify(() -> Rs2Bank.withdrawX(eq("mithril ore"), eq(5), eq(true)), times(1));
+        bank.verify(() -> Rs2Bank.withdrawX(eq("coal"), eq(20), eq(true)), times(1));
+    }
+
+    @Test
+    void warnsAboutTheCoalBagOnceUntilAFillSucceeds() throws Exception {
+        selectBar(Bars.MITHRIL);
+        memberWorld(true);
+        coalBagInInventory("Check");
+        fillAnswers("The coal bag contains 27 pieces of coal.");
+
+        Runnable tick = startLoop();
+        tick.run();
+        withdrawn.clear();
+        tick.run();
+        verifyCoalBagWarnings(1);
+
+        withdrawn.clear();
+        coalBagOffers("Fill");
+        tick.run();
+        withdrawn.clear();
+        coalBagOffers("Check");
+        tick.run();
+        verifyCoalBagWarnings(2);
+    }
+
+    @Test
+    void onlyReportsTheMissingCoalWhenTheBankHasNone() throws Exception {
+        selectBar(Bars.MITHRIL);
+        memberWorld(true);
+        coalBagInInventory("Check");
+        bank.when(() -> Rs2Bank.hasBankItem(eq("coal"), anyInt(), anyBoolean())).thenReturn(false);
+
+        startLoop().run();
+
+        verifyCoalBagWarnings(0);
+        microbot.verify(() -> Microbot.log("Bank lacks 20 coal. Shutting down."), times(1));
     }
 
     @Test
@@ -247,6 +367,35 @@ class AutoSmeltingBankTickTest {
         verify(future).cancel(true);
         bank.verify(Rs2Bank::openBank, never());
         microbot.verify(() -> Microbot.logStackTrace(any(), any()), never());
+    }
+
+    private void verifyCoalBagWarnings(int count) {
+        microbot.verify(() -> Microbot.log(startsWith("Coal bag was not filled"), eq(Level.WARN)), times(count));
+    }
+
+    private void coalBagInInventory(String action) {
+        Rs2ItemModel coalBag = mock(Rs2ItemModel.class);
+        when(coalBag.getSlot()).thenReturn(4);
+        Widget bankInventory = mock(Widget.class);
+        when(bankInventory.getChild(4)).thenReturn(coalBagWidget);
+        when(client.getWidget(ComponentID.BANK_INVENTORY_ITEM_CONTAINER)).thenReturn(bankInventory);
+        inventory.when(() -> Rs2Inventory.hasItem(ItemID.COAL_BAG, ItemID.COAL_BAG_OPEN)).thenReturn(true);
+        inventory.when(() -> Rs2Inventory.get(ItemID.COAL_BAG, ItemID.COAL_BAG_OPEN)).thenReturn(coalBag);
+        coalBagOffers(action);
+    }
+
+    private void coalBagOffers(String action) {
+        when(coalBagWidget.getActions()).thenReturn(new String[]{null, "Deposit-1", action});
+    }
+
+    private void fillAnswers(String message) {
+        inventory.when(() -> Rs2Inventory.interact(AutoSmeltingScript.COAL_BAGS, "Fill")).thenAnswer(invocation -> {
+            ChatMessage chatMessage = new ChatMessage();
+            chatMessage.setType(ChatMessageType.GAMEMESSAGE);
+            chatMessage.setMessage(message);
+            new AutoSmeltingPlugin().onChatMessage(chatMessage);
+            return true;
+        });
     }
 
     private void selectBar(Bars bar) {
