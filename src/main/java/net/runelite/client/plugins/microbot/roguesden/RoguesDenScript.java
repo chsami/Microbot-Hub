@@ -24,6 +24,7 @@ import net.runelite.client.plugins.microbot.util.walker.WalkerState;
 import net.runelite.client.plugins.microbot.util.widget.Rs2Widget;
 
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.Collections;
 import java.util.Comparator;
 import java.util.List;
@@ -229,7 +230,7 @@ public class RoguesDenScript extends Script {
         WorldPoint playerLocation = Rs2Player.getWorldLocation();
         if (playerLocation == null) return true;
 
-        int closestIndex = closestObstacleIndex(OBSTACLES, currentObstacleIndex, playerLocation);
+        int closestIndex = targetObstacleIndex(OBSTACLES, currentObstacleIndex, playerLocation);
         if (closestIndex + 1 > OBSTACLES.length) {
             Microbot.log("wrong index!");
             return true;
@@ -262,6 +263,17 @@ public class RoguesDenScript extends Script {
             handleObstacle(currentObstacle);
         }
         return false;
+    }
+
+    static int targetObstacleIndex(Obstacles.Obstacle[] obstacles, int currentIndex, WorldPoint playerLocation) {
+        if (currentIndex == 0) return closestObstacleIndex(obstacles, 0, playerLocation);
+        int nextIndex = currentIndex + 1;
+        if (nextIndex >= obstacles.length) return currentIndex;
+
+        WorldPoint nextTile = obstacles[nextIndex].getTile();
+        boolean passedCurrent = playerLocation.distanceTo(nextTile) <= obstacles[currentIndex].getTile().distanceTo(nextTile);
+        if (!passedCurrent) return currentIndex;
+        return closestObstacleIndex(Arrays.copyOf(obstacles, nextIndex + 1), currentIndex, playerLocation);
     }
 
     static int closestObstacleIndex(Obstacles.Obstacle[] obstacles, int fromIndex, WorldPoint playerLocation) {

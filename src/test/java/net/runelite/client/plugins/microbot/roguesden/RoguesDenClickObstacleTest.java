@@ -1,5 +1,7 @@
 package net.runelite.client.plugins.microbot.roguesden;
 
+import net.runelite.api.Client;
+import net.runelite.api.Skill;
 import net.runelite.api.coords.WorldPoint;
 import net.runelite.api.gameval.ItemID;
 import net.runelite.client.plugins.microbot.Microbot;
@@ -325,7 +327,59 @@ class RoguesDenClickObstacleTest {
     }
 
     @Test
-    void walksToStandStepInsteadOfReopeningPassedGrill() throws Exception {
+    void staysOnStepAfterDoorMazeInsteadOfJumpingToFoldedLeg() throws Exception {
+        loadRoute(66);
+        int runStep = stepAt(3037, 5052);
+        RoguesDenScript script = new RoguesDenScript();
+        script.currentObstacleIndex = runStep;
+
+        try (MockedStatic<Microbot> microbot = mockStatic(Microbot.class);
+             MockedStatic<Rs2Player> player = mockStatic(Rs2Player.class);
+             MockedStatic<Rs2Random> random = mockStatic(Rs2Random.class);
+             MockedStatic<Rs2Walker> walker = mockStatic(Rs2Walker.class);
+             MockedStatic<Global> global = mockStatic(Global.class)) {
+            player.when(Rs2Player::getWorldLocation).thenReturn(new WorldPoint(3038, 5068, 1));
+            player.when(Rs2Player::getRunEnergy).thenReturn(100);
+            random.when(() -> Rs2Random.between(1, 10)).thenReturn(1);
+            walker.when(() -> Rs2Walker.walkFastCanvas(new WorldPoint(3037, 5052, 1))).thenReturn(true);
+
+            assertFalse(clickObstacle(script));
+
+            assertEquals(runStep, script.currentObstacleIndex);
+            walker.verify(() -> Rs2Walker.walkFastCanvas(new WorldPoint(3037, 5052, 1)));
+        }
+    }
+
+    @Test
+    void keepsNextStepWhilePlayerHasNotLeftPreviousTile() throws Exception {
+        for (int thieving : new int[]{66, 80}) {
+            loadRoute(thieving);
+            for (int i = 1; i < Obstacles.OBSTACLES.length - 1; i++) {
+                assertEquals(i, RoguesDenScript.targetObstacleIndex(
+                        Obstacles.OBSTACLES, i, Obstacles.OBSTACLES[i - 1].getTile()));
+            }
+        }
+    }
+
+    @Test
+    void advancesOneStepOncePlayerPassedCurrentStep() throws Exception {
+        loadRoute(66);
+        int take = stepAt(3009, 5063);
+
+        assertEquals(take + 1, RoguesDenScript.targetObstacleIndex(Obstacles.OBSTACLES, take, new WorldPoint(3020, 5058, 1)));
+        assertEquals(2, RoguesDenScript.targetObstacleIndex(GRILL_MAZE, 1, new WorldPoint(3038, 5070, 1)));
+    }
+
+    @Test
+    void midMazeStartFindsNearestStepOnWholeRoute() throws Exception {
+        loadRoute(66);
+
+        assertEquals(stepAt(3037, 5052), RoguesDenScript.targetObstacleIndex(Obstacles.OBSTACLES, 0, new WorldPoint(3036, 5057, 1)));
+        assertEquals(stepAt(2992, 5045), RoguesDenScript.targetObstacleIndex(Obstacles.OBSTACLES, 0, new WorldPoint(2993, 5044, 1)));
+    }
+
+    @Test
+    void walksToStandStepInsteadOfReopeningPassedGrill()throws Exception {
         Obstacles.OBSTACLES = GRILL_MAZE;
         RoguesDenScript script = new RoguesDenScript();
         script.currentObstacleIndex = 1;
@@ -454,6 +508,24 @@ class RoguesDenClickObstacleTest {
             verify(query, times(3)).toList();
             walker.verifyNoInteractions();
         }
+    }
+
+    private static void loadRoute(int thievingLevel) throws Exception {
+        Client client = mock(Client.class);
+        when(client.getRealSkillLevel(Skill.THIEVING)).thenReturn(thievingLevel);
+        Method method = RoguesDenScript.class.getDeclaredMethod("initObstacles");
+        method.setAccessible(true);
+        try (MockedStatic<Microbot> microbot = mockStatic(Microbot.class)) {
+            microbot.when(Microbot::getClient).thenReturn(client);
+            method.invoke(new RoguesDenScript());
+        }
+    }
+
+    private static int stepAt(int x, int y) {
+        for (int i = 0; i < Obstacles.OBSTACLES.length; i++) {
+            if (Obstacles.OBSTACLES[i].getTile().equals(new WorldPoint(x, y, 1))) return i;
+        }
+        throw new AssertionError("No step at " + x + ", " + y);
     }
 
     private static Rs2TileObjectModel grillAt(WorldPoint location) {
