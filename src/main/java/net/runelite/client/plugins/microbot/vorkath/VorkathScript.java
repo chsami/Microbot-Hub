@@ -1043,7 +1043,7 @@ public class VorkathScript extends Script {
         return lastEatTick < 0 || tick - lastEatTick >= ACID_EAT_DELAY_TICKS;
     }
 
-    private void handleAcidWalk() {
+    void handleAcidWalk() {
         Object[] clientState = Microbot.getClientThread().invoke(() -> {
             boolean hasAcidProj = doesProjectileExistById(acidProjectileId);
             boolean hasRedAcidProj = doesProjectileExistById(acidRedProjectileId);
@@ -1084,35 +1084,40 @@ public class VorkathScript extends Script {
         }
         lastAcidTick = tick;
 
+        boolean attack = walkAcidLane(vorkathLoc, playerLocation, hasRedAcidProj);
+
         if (acidEatReady(tick, lastAcidEatTick) && Rs2Player.eatAt(60)) {
             lastAcidEatTick = tick;
         }
 
+        if (attack) {
+            vorkath.click("Attack");
+        }
+    }
+
+    private boolean walkAcidLane(WorldPoint vorkathLoc, WorldPoint playerLocation, boolean rapidFireInFlight) {
         boolean moved = !playerLocation.equals(lastAcidPlayerLoc);
         lastAcidPlayerLoc = playerLocation;
 
         if (playerLocation.equals(acidWalkTarget) && isTileSafe(acidWalkTarget)) {
             acidWalkTarget = null;
-            if (canAttackDuringAcid(vorkathLoc, playerLocation, hasRedAcidProj)) {
-                vorkath.click("Attack");
-                return;
+            if (canAttackDuringAcid(vorkathLoc, playerLocation, rapidFireInFlight)) {
+                return true;
             }
         }
 
-        WorldPoint target = nextAcidWalkTarget(vorkathLoc, playerLocation, acidWalkTarget, hasRedAcidProj);
+        WorldPoint target = nextAcidWalkTarget(vorkathLoc, playerLocation, acidWalkTarget, rapidFireInFlight);
         if (target == null) {
-            return;
+            return false;
         }
         if (target.equals(playerLocation)) {
             acidWalkTarget = null;
-            if (canAttackDuringAcid(vorkathLoc, playerLocation, hasRedAcidProj)) {
-                vorkath.click("Attack");
-            }
-            return;
+            return canAttackDuringAcid(vorkathLoc, playerLocation, rapidFireInFlight);
         }
         if (!target.equals(acidWalkTarget) || !moved) {
             acidWalkTarget = target;
             Rs2Walker.walkFastLocal(LocalPoint.fromWorld(Microbot.getClient(), target));
         }
+        return false;
     }
 }

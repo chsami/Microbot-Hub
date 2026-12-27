@@ -5,26 +5,33 @@ import net.runelite.api.Client;
 import net.runelite.api.Deque;
 import net.runelite.api.NPC;
 import net.runelite.api.Projectile;
+import net.runelite.api.coords.LocalPoint;
 import net.runelite.api.coords.WorldPoint;
+import net.runelite.client.callback.ClientThread;
 import net.runelite.client.config.ConfigItem;
 import net.runelite.client.plugins.microbot.Microbot;
 import net.runelite.client.plugins.microbot.api.npc.models.Rs2NpcModel;
 import net.runelite.client.plugins.microbot.inventorysetups.InventorySetupsItem;
 import net.runelite.client.plugins.microbot.inventorysetups.InventorySetupsStackCompareID;
 import net.runelite.client.plugins.microbot.util.magic.Rs2Magic;
+import net.runelite.client.plugins.microbot.util.player.Rs2Player;
+import net.runelite.client.plugins.microbot.util.walker.Rs2Walker;
 import net.runelite.client.plugins.microbot.vorkath.enums.Teleport;
 import net.runelite.client.plugins.skillcalculator.skills.MagicAction;
 import org.junit.jupiter.api.Test;
+import org.mockito.ArgumentMatchers;
 import org.mockito.MockedStatic;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.function.Supplier;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.argThat;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.mock;
@@ -228,6 +235,63 @@ class VorkathScriptTest {
         WorldPoint east = new WorldPoint(2274, 4054, 0);
 
         assertEquals(east, script.nextAcidWalkTarget(VORKATH, new WorldPoint(2273, 4055, 0), east, true));
+    }
+
+    private static List<String> acidWalkActions(VorkathScript script, boolean rapidFireInFlight, int... playerXs) {
+        List<String> actions = new ArrayList<>();
+        Client client = mock(Client.class);
+        ClientThread clientThread = mock(ClientThread.class);
+        script.vorkath = mock(Rs2NpcModel.class);
+        when(script.vorkath.click("Attack")).thenAnswer(invocation -> actions.add("attack"));
+
+        try (MockedStatic<Microbot> microbot = mockStatic(Microbot.class);
+             MockedStatic<Rs2Player> player = mockStatic(Rs2Player.class);
+             MockedStatic<Rs2Walker> walker = mockStatic(Rs2Walker.class);
+             MockedStatic<LocalPoint> localPoint = mockStatic(LocalPoint.class)) {
+            microbot.when(Microbot::getClient).thenReturn(client);
+            microbot.when(Microbot::getClientThread).thenReturn(clientThread);
+            player.when(() -> Rs2Player.eatAt(60)).thenAnswer(invocation -> actions.add("eat"));
+            localPoint.when(() -> LocalPoint.fromWorld(eq(client), any(WorldPoint.class))).thenAnswer(invocation -> {
+                WorldPoint tile = invocation.getArgument(1);
+                return new LocalPoint(tile.getX(), tile.getY(), 0);
+            });
+            walker.when(() -> Rs2Walker.walkFastLocal(any(LocalPoint.class))).thenAnswer(invocation -> {
+                LocalPoint tile = invocation.getArgument(0);
+                actions.add("walk " + tile.getX());
+                return null;
+            });
+
+            for (int i = 0; i < playerXs.length; i++) {
+                Object[] clientState = {true, rapidFireInFlight, new ArrayList<WorldPoint>(), new WorldPoint(playerXs[i], 4054, 0), VORKATH};
+                when(clientThread.invoke(ArgumentMatchers.<Supplier<Object[]>>any())).thenReturn(clientState);
+                when(client.getTickCount()).thenReturn(100 + i);
+                script.handleAcidWalk();
+            }
+        }
+        return actions;
+    }
+
+    @Test
+    void acidWalkTurnsEarlyDuringRapidDragonfireAndClicksTheTurnBeforeEating() {
+        assertEquals(List.of("walk 2274", "eat", "walk 2270"),
+                acidWalkActions(new VorkathScript(null), true, 2272, 2273));
+        assertEquals(List.of("walk 2274", "eat", "walk 2270", "eat"),
+                acidWalkActions(new VorkathScript(null), true, 2270, 2271, 2272, 2273));
+    }
+
+    @Test
+    void shortRunTurnsAtItsEndBeforeEating() {
+        VorkathScript script = new VorkathScript(null);
+        script.getAcidPools().add(new WorldPoint(2274, 4054, 0));
+
+        assertEquals(List.of("walk 2273", "eat", "walk 2270", "eat"),
+                acidWalkActions(script, true, 2270, 2271, 2272, 2273));
+    }
+
+    @Test
+    void acidWalkEatsBeforeAttackingAtTheLaneEnd() {
+        assertEquals(List.of("walk 2274", "eat", "eat", "attack"),
+                acidWalkActions(new VorkathScript(null), false, 2271, 2272, 2273, 2274));
     }
 
     @Test
