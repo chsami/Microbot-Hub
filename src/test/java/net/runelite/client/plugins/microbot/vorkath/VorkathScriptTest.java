@@ -180,6 +180,57 @@ class VorkathScriptTest {
     }
 
     @Test
+    void rapidDragonfireTurnsTheWalkOneTileBeforeEitherLaneEnd() {
+        VorkathScript script = new VorkathScript(null);
+        WorldPoint west = new WorldPoint(2270, 4054, 0);
+        WorldPoint east = new WorldPoint(2274, 4054, 0);
+
+        assertEquals(west, script.nextAcidWalkTarget(VORKATH, new WorldPoint(2273, 4054, 0), east, true));
+        assertEquals(east, script.nextAcidWalkTarget(VORKATH, new WorldPoint(2271, 4054, 0), west, true));
+    }
+
+    @Test
+    void earlyTurnKeepsTheNewTargetOnTheFollowingTicks() {
+        VorkathScript script = new VorkathScript(null);
+        WorldPoint west = new WorldPoint(2270, 4054, 0);
+        WorldPoint east = new WorldPoint(2274, 4054, 0);
+
+        WorldPoint target = script.nextAcidWalkTarget(VORKATH, new WorldPoint(2273, 4054, 0), east, true);
+
+        assertEquals(west, target);
+        assertEquals(west, script.nextAcidWalkTarget(VORKATH, new WorldPoint(2273, 4054, 0), target, true));
+        assertEquals(west, script.nextAcidWalkTarget(VORKATH, new WorldPoint(2274, 4054, 0), target, true));
+        assertEquals(west, script.nextAcidWalkTarget(VORKATH, new WorldPoint(2272, 4054, 0), target, true));
+    }
+
+    @Test
+    void walkGoesToTheLaneEndWhenNoRapidDragonfireIsInFlight() {
+        VorkathScript script = new VorkathScript(null);
+        WorldPoint east = new WorldPoint(2274, 4054, 0);
+
+        assertEquals(east, script.nextAcidWalkTarget(VORKATH, new WorldPoint(2273, 4054, 0), east, false));
+    }
+
+    @Test
+    void shortRunIsWalkedToItsEndDuringRapidDragonfire() {
+        VorkathScript script = new VorkathScript(null);
+        script.getAcidPools().add(new WorldPoint(2274, 4054, 0));
+        WorldPoint west = new WorldPoint(2270, 4054, 0);
+        WorldPoint east = new WorldPoint(2273, 4054, 0);
+
+        assertEquals(east, script.nextAcidWalkTarget(VORKATH, new WorldPoint(2272, 4054, 0), east, true));
+        assertEquals(west, script.nextAcidWalkTarget(VORKATH, new WorldPoint(2271, 4054, 0), west, true));
+    }
+
+    @Test
+    void walkOntoTheLaneIsNotTurnedEarly() {
+        VorkathScript script = new VorkathScript(null);
+        WorldPoint east = new WorldPoint(2274, 4054, 0);
+
+        assertEquals(east, script.nextAcidWalkTarget(VORKATH, new WorldPoint(2273, 4055, 0), east, true));
+    }
+
+    @Test
     void acidPhaseEatsOnceAndWaitsForTheFoodDelayBeforeEatingAgain() {
         assertTrue(VorkathScript.acidEatReady(100, -1));
         assertFalse(VorkathScript.acidEatReady(101, 100));

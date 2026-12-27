@@ -1017,6 +1017,21 @@ public class VorkathScript extends Script {
         return new WorldPoint(farX, laneY, 0);
     }
 
+    boolean shouldTurnEarly(WorldPoint vorkathLoc, WorldPoint playerLoc, WorldPoint currentTarget, boolean rapidFireInFlight) {
+        return rapidFireInFlight
+                && currentTarget != null
+                && currentTarget.getY() == playerLoc.getY()
+                && Math.abs(currentTarget.getX() - playerLoc.getX()) == 1
+                && isWooxTile(vorkathLoc, playerLoc)
+                && isTileSafe(playerLoc)
+                && safeRunLength(vorkathLoc, playerLoc) > MIN_WOOX_RUN;
+    }
+
+    WorldPoint nextAcidWalkTarget(WorldPoint vorkathLoc, WorldPoint playerLoc, WorldPoint currentTarget, boolean rapidFireInFlight) {
+        boolean turnEarly = shouldTurnEarly(vorkathLoc, playerLoc, currentTarget, rapidFireInFlight);
+        return wooxWalkTarget(vorkathLoc, playerLoc, turnEarly ? null : currentTarget);
+    }
+
     void resetAcidWalk() {
         acidWalkTarget = null;
         lastAcidPlayerLoc = null;
@@ -1084,7 +1099,7 @@ public class VorkathScript extends Script {
             }
         }
 
-        WorldPoint target = wooxWalkTarget(vorkathLoc, playerLocation, acidWalkTarget);
+        WorldPoint target = nextAcidWalkTarget(vorkathLoc, playerLocation, acidWalkTarget, hasRedAcidProj);
         if (target == null) {
             return;
         }
