@@ -1,5 +1,6 @@
 package net.runelite.client.plugins.microbot.flipperschaser;
 
+import net.runelite.client.plugins.microbot.Microbot;
 import net.runelite.client.ui.overlay.OverlayPanel;
 import net.runelite.client.ui.overlay.OverlayPosition;
 import net.runelite.client.ui.overlay.components.LineComponent;
@@ -26,17 +27,20 @@ public class FlippersChaserOverlay extends OverlayPanel {
             .build());
 
         panelComponent.getChildren().add(LineComponent.builder()
-            .left("Discord Webhook")
-            .right(Boolean.toString(plugin.config.useDiscordWebhook()))
+            .left("Status")
+            .right(Microbot.status)
             .build());
 
-        if (plugin.config.useDiscordWebhook()) {
-            panelComponent.getChildren().add(LineComponent.builder()
-                .left("Webhook URL")
-                .right(plugin.config.discordWebhookUrl())
-                .build());
-        }
+        panelComponent.getChildren().add(LineComponent.builder()
+            .left("Discord Webhook")
+            .right(webhookStatus(plugin.config.useDiscordWebhook(), plugin.config.discordWebhookUrl()))
+            .build());
 
         return super.render(graphics);
+    }
+
+    static String webhookStatus(boolean enabled, String url) {
+        if (!enabled) return "Off";
+        return url == null || url.isBlank() ? "On, no URL set" : "On";
     }
 }

@@ -19,7 +19,8 @@ public interface FlippersChaserConfig extends Config {
     @ConfigItem(
         keyName = "discordWebhookUrl",
         name = "Discord Webhook URL",
-        description = "URL of the Discord webhook"
+        description = "URL of the Discord webhook",
+        secret = true
     )
     default String discordWebhookUrl() {
         return "";
