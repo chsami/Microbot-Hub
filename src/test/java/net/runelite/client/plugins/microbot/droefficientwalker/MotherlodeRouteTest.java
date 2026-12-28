@@ -105,7 +105,17 @@ class MotherlodeRouteTest
             for (int i = 0; i < a.length; i++) bits += Integer.bitCount((a[i] ^ b[i]) & 255);
             if (bits > 0) changedBits.put(region, bits);
         }
-        assertEquals(Map.of("58_88", 7, "33_53", 22), changedBits,
+        // Client 2.6.81 and later already ship the northern Prif passages, so count the ones this client lacks.
+        int missingPassages = 0;
+        for (String line : PrifddinasRecordedRouteTest.recordedPassages()) {
+            String[] cells = line.split("\\t");
+            int bit = PrifddinasRecordedRouteTest.edgeBit(Integer.parseInt(cells[0]), Integer.parseInt(cells[1]),
+                Integer.parseInt(cells[2]), Integer.parseInt(cells[3]));
+            if ((before.get("33_53")[bit / 8] & (1 << (bit % 8))) == 0) missingPassages++;
+        }
+        Map<String, Integer> expectedBits = new HashMap<>(Map.of("58_88", 7));
+        if (missingPassages > 0) expectedBits.put("33_53", missingPassages);
+        assertEquals(expectedBits, changedBits,
             "Retain the seven entrance edges and the separately recorded northern Prif passages");
         var map = net.runelite.client.plugins.microbot.droefficientwalker.support.pathfinder.SplitFlagMap.fromResources();
         assertTrue(map.get(3731,5683,0,0)); assertFalse(map.get(3731,5683,0,1));

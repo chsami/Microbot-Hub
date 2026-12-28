@@ -92,17 +92,8 @@ class PrifddinasRecordedRouteTest
                 if ("33_53".equals(entry.getName())) before = zip.readAllBytes();
         }
         assertNotNull(before);
-        byte[] after = before.clone();
-        PrifddinasCollisionMap.patch("33_53", after);
         byte[] expected = before.clone();
-        List<String> lines = new ArrayList<>();
-        try (BufferedReader input = new BufferedReader(new InputStreamReader(
-            getClass().getResourceAsStream("prif-northern-passages.tsv"), StandardCharsets.UTF_8)))
-        {
-            String line;
-            while ((line = input.readLine()) != null)
-                if (!line.isEmpty() && !line.startsWith("#")) lines.add(line);
-        }
+        List<String> lines = recordedPassages();
         assertEquals(22, lines.size());
         for (String line : lines)
         {
@@ -114,16 +105,37 @@ class PrifddinasRecordedRouteTest
             int toWall = direction == 0 ? CollisionDataFlag.BLOCK_MOVEMENT_SOUTH : CollisionDataFlag.BLOCK_MOVEMENT_WEST;
             assertEquals(0, (source | target) & (CollisionDataFlag.BLOCK_MOVEMENT_FULL | 0x1000000));
             assertEquals(0, source & fromWall); assertEquals(0, target & toWall);
-            int bit = (plane * 4096 + (y % 64) * 64 + x % 64) * 2 + direction;
-            assertEquals(0, before[bit / 8] & (1 << (bit % 8)), "This was missing in the original map");
+            int bit = edgeBit(x, y, plane, direction);
+            // Client 2.6.81 and later ship these passages, so clear them to get the older map the patch is for.
+            before[bit / 8] &= ~(1 << (bit % 8));
             expected[bit / 8] |= 1 << (bit % 8);
         }
+        byte[] after = before.clone();
+        PrifddinasCollisionMap.patch("33_53", after);
         assertArrayEquals(expected, after, "No unobserved edge, plane or floor may change");
         PrifddinasCollisionMap.patch("33_53", after);
         assertArrayEquals(expected, after, "Applying captured passages twice is idempotent");
         byte[] untouched = before.clone();
         PrifddinasCollisionMap.patch("50_96", untouched);
         assertArrayEquals(before, untouched, "Do not project the northern forest into city-map coordinates");
+    }
+
+    static List<String> recordedPassages() throws Exception
+    {
+        List<String> lines = new ArrayList<>();
+        try (BufferedReader input = new BufferedReader(new InputStreamReader(
+            PrifddinasRecordedRouteTest.class.getResourceAsStream("prif-northern-passages.tsv"), StandardCharsets.UTF_8)))
+        {
+            String line;
+            while ((line = input.readLine()) != null)
+                if (!line.isEmpty() && !line.startsWith("#")) lines.add(line);
+        }
+        return lines;
+    }
+
+    static int edgeBit(int x, int y, int plane, int direction)
+    {
+        return (plane * 4096 + (y % 64) * 64 + x % 64) * 2 + direction;
     }
 
     private static boolean usesNorthGate(List<WorldPoint> path)
