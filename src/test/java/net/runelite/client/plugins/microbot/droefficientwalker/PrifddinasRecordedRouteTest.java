@@ -104,6 +104,7 @@ class PrifddinasRecordedRouteTest
                 if (!line.isEmpty() && !line.startsWith("#")) lines.add(line);
         }
         assertEquals(22, lines.size());
+        int missing = 0;
         for (String line : lines)
         {
             String[] cells = line.split("\\t");
@@ -115,9 +116,11 @@ class PrifddinasRecordedRouteTest
             assertEquals(0, (source | target) & (CollisionDataFlag.BLOCK_MOVEMENT_FULL | 0x1000000));
             assertEquals(0, source & fromWall); assertEquals(0, target & toWall);
             int bit = (plane * 4096 + (y % 64) * 64 + x % 64) * 2 + direction;
-            assertEquals(0, before[bit / 8] & (1 << (bit % 8)), "This was missing in the original map");
+            if ((before[bit / 8] & (1 << (bit % 8))) == 0) missing++;
             expected[bit / 8] |= 1 << (bit % 8);
         }
+        // Clients from 2.6.81 on ship a collision map that already has every captured passage.
+        assertTrue(missing == 22 || missing == 0, "The client map must lack all the captured passages or none: " + missing);
         assertArrayEquals(expected, after, "No unobserved edge, plane or floor may change");
         PrifddinasCollisionMap.patch("33_53", after);
         assertArrayEquals(expected, after, "Applying captured passages twice is idempotent");
