@@ -1527,7 +1527,7 @@
             "rogue",
             "den"
         ],
-        "version": "1.0.7",
+        "version": "1.0.8",
         "minClientVersion": "2.0.7",
         "authors": [
             "Mocrosoft"
@@ -1536,8 +1536,8 @@
         "cardUrl": "https://chsami.github.io/Microbot-Hub/RoguesDenPlugin/assets/card.jpg",
         "disable": false,
         "addedAt": "2025-09-14T00:30:19Z",
-        "sha256": "130be0c9049d8375711938c57beb2f7a24419d91358094310af22ba800eb06b5",
-        "url": "https://github.com/chsami/Microbot-Hub/releases/download/latest-release/roguesdenplugin-1.0.7.jar"
+        "sha256": "bf9678c49680e63521185347b7a32e5ecc9645b8ea710e21937f93b9323f0c3c",
+        "url": "https://github.com/chsami/Microbot-Hub/releases/download/latest-release/roguesdenplugin-1.0.8.jar"
     },
     {
         "internalName": "TanLeatherPlugin",
@@ -2049,7 +2049,7 @@
             "cd",
             "cardew"
         ],
-        "version": "1.0.2",
+        "version": "1.0.3",
         "minClientVersion": "2.0.7",
         "authors": [
             "Cardews"
@@ -2058,8 +2058,8 @@
         "cardUrl": "https://chsami.github.io/Microbot-Hub/AIOCamdozPlugin/assets/card.jpg",
         "disable": false,
         "addedAt": "2025-09-13T21:26:13Z",
-        "sha256": "41e2f1a088b074530d94f7cf07e273498fd4d2663606c53bf8526ae9a3ac3215",
-        "url": "https://github.com/chsami/Microbot-Hub/releases/download/latest-release/aiocamdozplugin-1.0.2.jar"
+        "sha256": "11a6ce5911d6a986a999d41fbf704333b1dc855eb3e7a93338bef7ee89904a71",
+        "url": "https://github.com/chsami/Microbot-Hub/releases/download/latest-release/aiocamdozplugin-1.0.3.jar"
     },
     {
         "internalName": "CannonballSmelterPlugin",
@@ -2408,7 +2408,7 @@
             "taf",
             "microbot"
         ],
-        "version": "1.0.4",
+        "version": "1.0.5",
         "minClientVersion": "2.1.0",
         "authors": [
             "Unknown Author"
@@ -2417,8 +2417,8 @@
         "cardUrl": "",
         "disable": false,
         "addedAt": "2025-09-24T20:16:06Z",
-        "sha256": "09220e26d814f23bae0903f5290c14ff3b7a118f53d2f8da63018c4ea1ffd8e7",
-        "url": "https://github.com/chsami/Microbot-Hub/releases/download/latest-release/ensouledheadslayerplugin-1.0.4.jar"
+        "sha256": "bdc6643abfc32d42c4131d7905db2db472010235496a4f7d5a6be84eacc5bb17",
+        "url": "https://github.com/chsami/Microbot-Hub/releases/download/latest-release/ensouledheadslayerplugin-1.0.5.jar"
     },
     {
         "internalName": "AmethystMiningPlugin",
@@ -2735,7 +2735,7 @@
             "microbot",
             "skilling"
         ],
-        "version": "1.0.7",
+        "version": "1.0.8",
         "minClientVersion": "2.0.13",
         "authors": [
             "Unknown Author"
@@ -2744,8 +2744,8 @@
         "cardUrl": "",
         "disable": false,
         "addedAt": "2025-09-24T20:16:06Z",
-        "sha256": "97dedb075de6489b992df985caff74546da0dc10f12cb3d95f19b3a0b02a9a8f",
-        "url": "https://github.com/chsami/Microbot-Hub/releases/download/latest-release/autosmeltingplugin-1.0.7.jar"
+        "sha256": "a34f9e4be188721a98b062531da7236efa40db4f31d59c5aa4a52b84a3cffe58",
+        "url": "https://github.com/chsami/Microbot-Hub/releases/download/latest-release/autosmeltingplugin-1.0.8.jar"
     },
     {
         "internalName": "AutoBuyerPlugin",
@@ -3011,7 +3011,7 @@
             "combat",
             "microbot"
         ],
-        "version": "1.0.19",
+        "version": "1.0.20",
         "minClientVersion": "2.2.4",
         "authors": [
             "The Funk"
@@ -3020,8 +3020,8 @@
         "cardUrl": "https://chsami.github.io/Microbot-Hub/MoonsOfPerilPlugin/assets/card.png",
         "disable": false,
         "addedAt": "2025-09-09T16:26:30Z",
-        "sha256": "2f5a3be654053051dd4ee489493e61744b0af0a718556729b804dcfc930cde6a",
-        "url": "https://github.com/chsami/Microbot-Hub/releases/download/latest-release/moonsofperilplugin-1.0.19.jar"
+        "sha256": "3471a14360f5e6d389d084380efdf5ca611ebc4d5dd5256652839e43764f362d",
+        "url": "https://github.com/chsami/Microbot-Hub/releases/download/latest-release/moonsofperilplugin-1.0.20.jar"
     },
     {
         "internalName": "GotrPlugin",
@@ -3588,7 +3588,7 @@
             "vorkath",
             "microbot"
         ],
-        "version": "1.3.22",
+        "version": "1.3.23",
         "minClientVersion": "1.9.9.1",
         "authors": [
             "Mocrosoft"
@@ -3597,8 +3597,8 @@
         "cardUrl": "https://chsami.github.io/Microbot-Hub/VorkathPlugin/assets/card.png",
         "disable": false,
         "addedAt": "2025-09-03T12:48:58Z",
-        "sha256": "1a6d1bc01aa1e1e49256dfc08af2c004adf90c8111bf33b1b4ffb797d1b59215",
-        "url": "https://github.com/chsami/Microbot-Hub/releases/download/latest-release/vorkathplugin-1.3.22.jar"
+        "sha256": "93513fa193e84f344b13c0939e96b84efff4b059305263ab367edf1b5a19d0ea",
+        "url": "https://github.com/chsami/Microbot-Hub/releases/download/latest-release/vorkathplugin-1.3.23.jar"
     },
     {
         "internalName": "FlipperPlugin",
@@ -3657,7 +3657,7 @@
             "combat",
             "playerassistant"
         ],
-        "version": "2.2.27",
+        "version": "2.2.29",
         "minClientVersion": "2.1.32",
         "authors": [
             "Mocrosoft",
@@ -3667,8 +3667,8 @@
         "cardUrl": "https://chsami.github.io/Microbot-Hub/AIOFighterPlugin/assets/card.png",
         "disable": false,
         "addedAt": "2025-09-13T19:11:17Z",
-        "sha256": "2835c1a1343f6ceb9c6630760235874e793d1c314cdef5fa20af1d16a4ff571f",
-        "url": "https://github.com/chsami/Microbot-Hub/releases/download/latest-release/aiofighterplugin-2.2.27.jar"
+        "sha256": "6395c462a4484fdb50b0bbfdb5cf0bbe33ee06f66231da3a25ea3bbf253958b5",
+        "url": "https://github.com/chsami/Microbot-Hub/releases/download/latest-release/aiofighterplugin-2.2.29.jar"
     },
     {
         "internalName": "AnvilSmitherPlugin",
@@ -4141,7 +4141,7 @@
             "money making",
             "skilling"
         ],
-        "version": "1.2.9",
+        "version": "1.2.10",
         "minClientVersion": "2.6.43",
         "authors": [
             "Mocrosoft"
@@ -4150,8 +4150,8 @@
         "cardUrl": "https://chsami.github.io/Microbot-Hub/HerbrunPlugin/assets/card.jpg",
         "disable": false,
         "addedAt": "2025-09-14T00:06:02Z",
-        "sha256": "9ca93693bd4722d0245e2401ce95cb17168195f4d3192160653daf6fa21e37b1",
-        "url": "https://github.com/chsami/Microbot-Hub/releases/download/latest-release/herbrunplugin-1.2.9.jar"
+        "sha256": "868ce2d90a07b99304558f1ab5d9de268768ca96951a4f7c1d2fa917d1c621db",
+        "url": "https://github.com/chsami/Microbot-Hub/releases/download/latest-release/herbrunplugin-1.2.10.jar"
     },
     {
         "internalName": "DeadFallTrapHunterPlugin",
