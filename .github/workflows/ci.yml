@@ -8,6 +8,11 @@ on:
 permissions:
   contents: read
 
+# A new push to the same pull request makes the running build pointless.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: true
+
 jobs:
   build:
     runs-on: ubuntu-latest
@@ -32,4 +37,4 @@ jobs:
         run: chmod +x gradlew
 
       - name: Build JARs
-        run: ./gradlew clean build
+        run: ./gradlew build -x distTar -x distZip -x shadowDistTar -x shadowDistZip

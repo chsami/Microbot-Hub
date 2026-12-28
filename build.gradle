@@ -134,6 +134,39 @@ tasks.withType(Test).configureEach {
     forkEvery = 25
 }
 
+// CI runners do nothing else, so give every core a test JVM. Local runs stay on one JVM.
+if (System.getenv('CI')) {
+    // Gradle deals test classes out to the JVMs in a fixed rotation, so one very slow class holds up everything queued
+    // behind it. This class uses every core by itself, so it runs in its own task.
+    def multiCoreTests = '**/drofirecape/PurePolicyEquivalenceTest.class'
+
+    def multiCoreTest = tasks.register('multiCoreTest', Test) {
+        group = 'verification'
+        description = 'Runs the test classes that use every core by themselves (CI only, part of check)'
+        testClassesDirs = sourceSets.test.output.classesDirs
+        classpath = files({ sourceSets.test.runtimeClasspath })
+        include multiCoreTests
+    }
+
+    tasks.named('test') {
+        maxParallelForks = Runtime.runtime.availableProcessors()
+        // These JVMs are short-lived, so the optimising compiler and G1's helper threads cost more than they save.
+        jvmArgs '-XX:TieredStopAtLevel=1', '-XX:+UseSerialGC'
+        exclude multiCoreTests
+    }
+
+    tasks.named('check') {
+        dependsOn multiCoreTest
+    }
+}
+
+// Without this the Lombok plugin starts one JVM per source set, about 200 in total, to print the effective
+// lombok.config. This repository has no lombok.config, so the compiler gets the same settings either way.
+// Remove this if a lombok.config is ever added, otherwise Gradle won't recompile when that file changes.
+lombok {
+    disableConfig = true
+}
+
 application {
     // Replace this with the actual main class inside your shaded jar
     mainClass = 'net.runelite.client.RuneLite'
