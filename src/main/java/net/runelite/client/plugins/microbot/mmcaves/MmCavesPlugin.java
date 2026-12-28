@@ -27,13 +27,13 @@ import java.util.concurrent.ConcurrentHashMap;
         tags = {"mm", "mm2", "caves", "chinning", "bursting", "ranged", "magic"},
         authors = { "FreakJoost" },
         version = MmCavesPlugin.version,
-        minClientVersion = "2.0.6",
+        minClientVersion = "2.1.8",
         isExternal = true,
         enabledByDefault = false
 )
 @Slf4j
 public class MmCavesPlugin extends Plugin {
-    public static final String version = "1.0.4";
+    public static final String version = "1.0.5";
 
     @Inject
     private MmCavesConfig config;
