@@ -14,6 +14,7 @@ import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.TimeUnit;
+import net.runelite.api.Skill;
 import net.runelite.api.coords.WorldPoint;
 import net.runelite.api.gameval.InterfaceID;
 import net.runelite.api.gameval.ItemID;
@@ -31,6 +32,7 @@ import net.runelite.client.plugins.microbot.automixology.data.Modifier;
 import net.runelite.client.plugins.microbot.automixology.data.Order;
 import net.runelite.client.plugins.microbot.automixology.data.OrderBook;
 import net.runelite.client.plugins.microbot.automixology.data.Paste;
+import net.runelite.client.plugins.microbot.automixology.data.PasteSource;
 import net.runelite.client.plugins.microbot.statemachine.StateMachineScript;
 import net.runelite.client.plugins.microbot.statemachine.Transition;
 import net.runelite.client.plugins.microbot.util.antiban.Rs2Antiban;
@@ -139,6 +141,7 @@ public class AutoMixologyScript extends StateMachineScript<AutoMixologyScript.St
 	private final Map<Integer, Mix> unfinishedAliases = new ConcurrentHashMap<>();
 	private boolean firstObservation;
 	private boolean pasteToBank;
+	private Herb herbsToClean;
 	private boolean restockDone;
 	private boolean handInDone;
 	private boolean handInLeftovers;
@@ -203,6 +206,7 @@ public class AutoMixologyScript extends StateMachineScript<AutoMixologyScript.St
 		digweedDeadline = 0;
 		firstObservation = true;
 		pasteToBank = false;
+		herbsToClean = null;
 		restockDone = false;
 		handInDone = false;
 		handInLeftovers = false;
@@ -516,7 +520,7 @@ public class AutoMixologyScript extends StateMachineScript<AutoMixologyScript.St
 		{
 			return false;
 		}
-		if (o.pasteInBag > 0 || o.refinables > 0)
+		if (o.pasteInBag > 0 || o.refinables > 0 || herbsToClean != null)
 		{
 			return true;
 		}
@@ -1561,6 +1565,15 @@ public class AutoMixologyScript extends StateMachineScript<AutoMixologyScript.St
 
 	private void restock(Obs o)
 	{
+		if (herbsToClean != null)
+		{
+			if (Rs2Inventory.hasItem(herbsToClean.grimyId()) && canCleanGrimy(herbsToClean))
+			{
+				cleanHerbs(herbsToClean);
+				return;
+			}
+			herbsToClean = null;
+		}
 		if (o.refinables > 0)
 		{
 			refine(o);
@@ -1627,7 +1640,8 @@ public class AutoMixologyScript extends StateMachineScript<AutoMixologyScript.St
 			if (!hopperFull.contains(p) && o.hopper.get(p) < config.restockBelow())
 			{
 				Herb herb = herbFor(p);
-				stop("Out of " + p.displayName() + " paste: no " + config.pasteSource().describe(herb) + " in the bank");
+				String sources = config.pasteSource().describe(herb, canCleanGrimy(herb));
+				stop("Out of " + p.displayName() + " paste: no usable " + sources + " in the bank");
 				return;
 			}
 		}
@@ -1637,7 +1651,7 @@ public class AutoMixologyScript extends StateMachineScript<AutoMixologyScript.St
 
 	/**
 	 * At the bank: deposit everything but potions and digweed (paste included), then take out the
-	 * target paste if any is banked, else its herb / unf potion. A null target only deposits.
+	 * target paste if any is banked, else the selected herb or unf potion. A null target only deposits.
 	 */
 	private void bankStep(Obs o, Paste target)
 	{
@@ -1681,29 +1695,72 @@ public class AutoMixologyScript extends StateMachineScript<AutoMixologyScript.St
 			return;
 		}
 		Herb herb = herbFor(target);
-		for (int id : config.pasteSource().itemIds(herb))
+		PasteSource source = config.pasteSource();
+		boolean includeGrimy = canCleanGrimy(herb);
+		for (int id : source.itemIds(herb, includeGrimy))
 		{
 			if (Rs2Bank.count(id) > 0)
 			{
-				withdraw(id, id == herb.cleanId() ? herb.cleanName() : herb.unfName());
+				boolean grimy = id == herb.grimyId();
+				if (grimy && !Rs2Bank.setWithdrawAsItem())
+				{
+					fail("withdraw", "Can't switch the bank to item withdrawal for " + herb.grimyName());
+					return;
+				}
+				if (withdraw(id, herb.itemName(id)) && grimy)
+				{
+					herbsToClean = herb;
+				}
 				return;
 			}
 		}
 		exhausted.add(target);
 		log.info("[AutoMixology] RESTOCK no {} in the bank for {} paste (hopper {})",
-			config.pasteSource().describe(herb), target.displayName(), o.hopper.get(target));
+			source.describe(herb, includeGrimy), target.displayName(), o.hopper.get(target));
 	}
 
-	private void withdraw(int itemId, String name)
+	private boolean withdraw(int itemId, String name)
 	{
 		status = "Withdrawing " + name;
 		if (Rs2Bank.withdrawAll(itemId) && sleepUntil(() -> Rs2Inventory.hasItem(itemId), 3000))
 		{
 			ok("withdraw");
+			return true;
+		}
+		fail("withdraw", "Can't withdraw " + name);
+		return false;
+	}
+
+	private boolean canCleanGrimy(Herb herb)
+	{
+		return config.cleanGrimyHerbs() && config.pasteSource() != PasteSource.UNF
+			&& Rs2Player.getBoostedSkillLevel(Skill.HERBLORE) >= herb.cleanLevel();
+	}
+
+	private void cleanHerbs(Herb herb)
+	{
+		if (Rs2Bank.isOpen())
+		{
+			if (Rs2Bank.closeBank())
+			{
+				ok("closeBank");
+			}
+			else
+			{
+				fail("closeBank", "Can't close the bank to clean herbs");
+			}
+			return;
+		}
+		int id = herb.grimyId();
+		int before = Rs2Inventory.itemQuantity(id);
+		status = "Cleaning " + herb.grimyName() + " (" + before + " left)";
+		if (Rs2Inventory.interact(id, "Clean") && sleepUntil(() -> Rs2Inventory.itemQuantity(id) < before, 3000))
+		{
+			ok("clean");
 		}
 		else
 		{
-			fail("withdraw", "Can't withdraw " + name);
+			fail("clean", "Can't clean " + herb.grimyName());
 		}
 	}
 
