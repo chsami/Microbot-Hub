@@ -25,16 +25,20 @@ import net.runelite.client.plugins.microbot.util.widget.Rs2Widget;
 import org.junit.jupiter.api.Test;
 import org.mockito.MockedStatic;
 
+import java.util.ArrayList;
 import java.util.List;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.BooleanSupplier;
 
+import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyBoolean;
 import static org.mockito.ArgumentMatchers.anyInt;
 import static org.mockito.ArgumentMatchers.contains;
+import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.doReturn;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.mockStatic;
@@ -49,6 +53,7 @@ class BossHandlerTest {
     private static final int BOSS_ID = 2;
     private static final WorldPoint SIGIL_TILE = new WorldPoint(1500, 9600, 0);
     private static final WorldPoint NEXT_TO_SIGIL_TILE = new WorldPoint(1501, 9600, 0);
+    private static final WorldPoint MOVED_SIGIL_TILE = new WorldPoint(1505, 9600, 0);
 
     private static MoonsOfPerilConfig config() {
         return config(10);
@@ -63,11 +68,7 @@ class BossHandlerTest {
         return config;
     }
 
-    private static Rs2NpcCache npcCacheWithOneSigilIteration() {
-        return npcCacheWithSigilIterations(1);
-    }
-
-    private static Rs2NpcCache npcCacheWithSigilIterations(int iterations) {
+    private static Rs2NpcCache npcCacheWithSigilLookups(int lookups) {
         Rs2NpcModel sigil = mock(Rs2NpcModel.class);
         when(sigil.getWorldLocation()).thenReturn(SIGIL_TILE);
         Rs2NpcModel boss = mock(Rs2NpcModel.class);
@@ -82,7 +83,7 @@ class BossHandlerTest {
             if (lastId.get() == BOSS_ID) {
                 return boss;
             }
-            return sigilLookups.incrementAndGet() <= iterations * 2 ? sigil : null;
+            return sigilLookups.incrementAndGet() <= lookups ? sigil : null;
         });
         Rs2NpcCache cache = mock(Rs2NpcCache.class);
         when(cache.query()).thenReturn(queryable);
@@ -93,7 +94,7 @@ class BossHandlerTest {
     void normalAttackSequenceTopsUpHealthAndPrayerWhileFighting() {
         Rs2InventorySetup setup = mock(Rs2InventorySetup.class);
         when(setup.doesEquipmentMatch()).thenReturn(true);
-        Rs2NpcCache cache = npcCacheWithOneSigilIteration();
+        Rs2NpcCache cache = npcCacheWithSigilLookups(4);
 
         try (MockedStatic<Microbot> microbot = mockStatic(Microbot.class);
              MockedStatic<Global> global = mockStatic(Global.class);
@@ -122,7 +123,7 @@ class BossHandlerTest {
     void normalAttackSequenceAttacksWithoutWalkingWhenOnTheAttackTile() {
         Rs2InventorySetup setup = mock(Rs2InventorySetup.class);
         when(setup.doesEquipmentMatch()).thenReturn(true);
-        Rs2NpcCache cache = npcCacheWithOneSigilIteration();
+        Rs2NpcCache cache = npcCacheWithSigilLookups(4);
         Rs2NpcQueryable queryable = cache.query();
 
         try (MockedStatic<Microbot> microbot = mockStatic(Microbot.class);
@@ -151,7 +152,7 @@ class BossHandlerTest {
     void normalAttackSequenceWalksAndHoldsTheAttackWhileOffTheAttackTile() {
         Rs2InventorySetup setup = mock(Rs2InventorySetup.class);
         when(setup.doesEquipmentMatch()).thenReturn(true);
-        Rs2NpcCache cache = npcCacheWithSigilIterations(3);
+        Rs2NpcCache cache = npcCacheWithSigilLookups(9);
         Rs2NpcQueryable queryable = cache.query();
 
         try (MockedStatic<Microbot> microbot = mockStatic(Microbot.class);
@@ -182,7 +183,7 @@ class BossHandlerTest {
     void normalAttackSequenceAttacksInTheSamePassOnceTheWalkLands() {
         Rs2InventorySetup setup = mock(Rs2InventorySetup.class);
         when(setup.doesEquipmentMatch()).thenReturn(true);
-        Rs2NpcCache cache = npcCacheWithOneSigilIteration();
+        Rs2NpcCache cache = npcCacheWithSigilLookups(4);
         Rs2NpcQueryable queryable = cache.query();
 
         try (MockedStatic<Microbot> microbot = mockStatic(Microbot.class);
@@ -206,6 +207,136 @@ class BossHandlerTest {
             walker.verify(() -> Rs2Walker.walkFastCanvas(SIGIL_TILE, true), times(1));
             verify(queryable).interact("Attack");
         }
+    }
+
+    private static Rs2NpcCache npcCacheWithSigilAt(AtomicReference<WorldPoint> sigilTile) {
+        Rs2NpcModel sigil = mock(Rs2NpcModel.class);
+        when(sigil.getWorldLocation()).thenAnswer(invocation -> sigilTile.get());
+        Rs2NpcModel boss = mock(Rs2NpcModel.class);
+        AtomicInteger lastId = new AtomicInteger();
+        Rs2NpcQueryable queryable = mock(Rs2NpcQueryable.class);
+        when(queryable.withId(anyInt())).thenAnswer(invocation -> {
+            lastId.set(invocation.getArgument(0));
+            return queryable;
+        });
+        when(queryable.nearest()).thenAnswer(invocation -> {
+            if (lastId.get() == BOSS_ID) {
+                return boss;
+            }
+            return sigilTile.get() == null ? null : sigil;
+        });
+        Rs2NpcCache cache = mock(Rs2NpcCache.class);
+        when(cache.query()).thenReturn(queryable);
+        return cache;
+    }
+
+    private static void runWithMovingSigil(AtomicReference<WorldPoint> sigilTile, Rs2NpcCache cache, WorldPoint startTile,
+                                           Runnable onEat, Runnable onDrink, Runnable onWalkWait, Runnable onPassWait, List<String> events) {
+        Rs2InventorySetup setup = mock(Rs2InventorySetup.class);
+        when(setup.doesEquipmentMatch()).thenReturn(true);
+        Rs2NpcQueryable queryable = cache.query();
+        AtomicReference<WorldPoint> playerTile = new AtomicReference<>(startTile);
+        when(queryable.interact("Attack")).thenAnswer(invocation -> {
+            events.add("attack from " + playerTile.get().getX());
+            return true;
+        });
+
+        try (MockedStatic<Microbot> microbot = mockStatic(Microbot.class);
+             MockedStatic<Global> global = mockStatic(Global.class);
+             MockedStatic<Rs2Player> player = mockStatic(Rs2Player.class);
+             MockedStatic<Rs2Prayer> prayer = mockStatic(Rs2Prayer.class);
+             MockedStatic<Rs2Combat> combat = mockStatic(Rs2Combat.class);
+             MockedStatic<Rs2Walker> walker = mockStatic(Rs2Walker.class)) {
+            microbot.when(Microbot::getRs2NpcCache).thenReturn(cache);
+            microbot.when(Microbot::getClient).thenReturn(mock(Client.class));
+            prayer.when(Rs2Prayer::getBestMeleePrayer).thenReturn(Rs2PrayerEnum.PIETY);
+            combat.when(Rs2Combat::inCombat).thenReturn(false);
+            player.when(Rs2Player::getWorldLocation).thenAnswer(invocation -> playerTile.get());
+            player.when(() -> Rs2Player.getRealSkillLevel(Skill.PRAYER)).thenReturn(70);
+            player.when(Rs2Player::hasMoonlightActive).thenReturn(true);
+            player.when(Rs2Player::getHealthPercentage).thenReturn(100.0);
+            player.when(() -> Rs2Player.eatAt(60)).thenAnswer(invocation -> {
+                onEat.run();
+                return false;
+            });
+            player.when(() -> Rs2Player.drinkPrayerPotionAt(35)).thenAnswer(invocation -> {
+                events.add("drink");
+                onDrink.run();
+                return false;
+            });
+            walker.when(() -> Rs2Walker.walkFastCanvas(any(WorldPoint.class), anyBoolean())).thenAnswer(invocation -> {
+                WorldPoint target = invocation.getArgument(0);
+                events.add("walk to " + target.getX());
+                if (onWalkWait == null || events.size() > 1) {
+                    playerTile.set(target);
+                }
+                return true;
+            });
+            global.when(() -> Global.sleepUntil(any(BooleanSupplier.class), eq(3_000))).thenAnswer(invocation -> {
+                BooleanSupplier condition = invocation.getArgument(0);
+                if (!condition.getAsBoolean() && onWalkWait != null) {
+                    onWalkWait.run();
+                    assertTrue(condition.getAsBoolean());
+                }
+                return true;
+            });
+            global.when(() -> Global.sleepUntil(any(BooleanSupplier.class), eq(300))).thenAnswer(invocation -> {
+                BooleanSupplier condition = invocation.getArgument(0);
+                if (condition.getAsBoolean()) {
+                    return true;
+                }
+                onPassWait.run();
+                assertTrue(condition.getAsBoolean());
+                return true;
+            });
+
+            new BossHandler(config()).normalAttackSequence(SIGIL_ID, BOSS_ID, new WorldPoint[]{SIGIL_TILE, MOVED_SIGIL_TILE}, setup);
+        }
+    }
+
+    @Test
+    void normalAttackSequenceSkipsDrinkAndAttackWhenTheSigilMovesWhileEating() {
+        AtomicReference<WorldPoint> sigilTile = new AtomicReference<>(SIGIL_TILE);
+        List<String> events = new ArrayList<>();
+
+        runWithMovingSigil(sigilTile, npcCacheWithSigilAt(sigilTile), SIGIL_TILE,
+                () -> sigilTile.set(MOVED_SIGIL_TILE), () -> { }, null, () -> sigilTile.set(null), events);
+
+        assertEquals(List.of("walk to 1505", "drink", "attack from 1505"), events);
+    }
+
+    @Test
+    void normalAttackSequenceSkipsTheAttackWhenTheSigilMovesWhileDrinking() {
+        AtomicReference<WorldPoint> sigilTile = new AtomicReference<>(SIGIL_TILE);
+        List<String> events = new ArrayList<>();
+
+        runWithMovingSigil(sigilTile, npcCacheWithSigilAt(sigilTile), SIGIL_TILE,
+                () -> { }, () -> sigilTile.set(MOVED_SIGIL_TILE), null, () -> sigilTile.set(null), events);
+
+        assertEquals(List.of("drink", "walk to 1505", "drink", "attack from 1505"), events);
+    }
+
+    @Test
+    void normalAttackSequenceEndsThePassWaitWhenTheSigilMoves() {
+        AtomicReference<WorldPoint> sigilTile = new AtomicReference<>(SIGIL_TILE);
+        List<String> events = new ArrayList<>();
+
+        runWithMovingSigil(sigilTile, npcCacheWithSigilAt(sigilTile), SIGIL_TILE,
+                () -> { }, () -> { }, null,
+                () -> sigilTile.set(SIGIL_TILE.equals(sigilTile.get()) ? MOVED_SIGIL_TILE : null), events);
+
+        assertEquals(List.of("drink", "attack from 1500", "walk to 1505", "drink", "attack from 1505"), events);
+    }
+
+    @Test
+    void normalAttackSequenceTurnsToTheNewTileWhenTheSigilMovesDuringTheWalk() {
+        AtomicReference<WorldPoint> sigilTile = new AtomicReference<>(SIGIL_TILE);
+        List<String> events = new ArrayList<>();
+
+        runWithMovingSigil(sigilTile, npcCacheWithSigilAt(sigilTile), NEXT_TO_SIGIL_TILE,
+                () -> { }, () -> { }, () -> sigilTile.set(MOVED_SIGIL_TILE), () -> sigilTile.set(null), events);
+
+        assertEquals(List.of("walk to 1500", "walk to 1505", "drink", "attack from 1505"), events);
     }
 
     @Test
@@ -288,7 +419,7 @@ class BossHandlerTest {
     void normalAttackSequenceStopsAttackingWhenOutOfFoodWithLowHitpoints() {
         Rs2InventorySetup setup = mock(Rs2InventorySetup.class);
         when(setup.doesEquipmentMatch()).thenReturn(true);
-        Rs2NpcCache cache = npcCacheWithSigilIterations(3);
+        Rs2NpcCache cache = npcCacheWithSigilLookups(9);
         Rs2NpcQueryable queryable = cache.query();
 
         try (MockedStatic<Microbot> microbot = mockStatic(Microbot.class);
@@ -319,7 +450,7 @@ class BossHandlerTest {
     void normalAttackSequenceHoldsTheAttackWhenASpecialStartsMidPass() {
         Rs2InventorySetup setup = mock(Rs2InventorySetup.class);
         when(setup.doesEquipmentMatch()).thenReturn(true);
-        Rs2NpcCache cache = npcCacheWithSigilIterations(3);
+        Rs2NpcCache cache = npcCacheWithSigilLookups(9);
         Rs2NpcQueryable queryable = cache.query();
         AtomicInteger specialChecks = new AtomicInteger();
 

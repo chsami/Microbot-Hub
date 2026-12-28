@@ -35,6 +35,7 @@ import java.util.*;
 import java.util.concurrent.TimeUnit;
 import java.util.function.IntSupplier;
 import java.util.function.Predicate;
+import java.util.function.ToIntFunction;
 
 import static net.runelite.client.plugins.microbot.Microbot.log;
 
@@ -54,6 +55,7 @@ public class HerbrunScript extends Script {
     private int herbClearAttempts = 0;
     private static final int MAX_HERB_PLANT_ATTEMPTS = 3;
     private int herbPlantAttempts = 0;
+    private static final int ALLOTMENT_SEEDS_PER_PATCH = 3;
     private static final int MAX_LEPRECHAUN_COMPOST_ATTEMPTS = 2;
     private int leprechaunCompostAttempts = 0;
     private boolean noLeprechaunAtPatch = false;
@@ -644,8 +646,10 @@ public class HerbrunScript extends Script {
             case "Empty":
                 if (Rs2Inventory.hasItem("Weeds")) Rs2Inventory.dropAll("Weeds");
                 AllotmentSeedType allotmentSeed = getFirstAllotmentSeedInInventory();
-                if (allotmentSeed == null || Rs2Inventory.itemQuantity(allotmentSeed.getItemId()) < 3) {
-                    log("[Allotment] Not enough seeds (need 3), skipping id=" + currentAllotmentId);
+                if (allotmentSeed == null) {
+                    AllotmentSeedType selectedSeed = config.allotmentSeedType();
+                    log(skippedAllotmentMessage(currentPatch.getDisplayName(), selectedSeed,
+                            Rs2Inventory.itemQuantity(selectedSeed.getItemId())));
                     handledAllotmentIds.add(currentAllotmentId);
                     currentAllotmentId = -1;
                     return false;
@@ -834,17 +838,35 @@ public class HerbrunScript extends Script {
         return null;
     }
 
-    private AllotmentSeedType getFirstAllotmentSeedInInventory() {
-        if (config.allotmentSeedType() != AllotmentSeedType.BEST) {
-            AllotmentSeedType selected = config.allotmentSeedType();
-            if (Rs2Inventory.hasItem(selected.getItemId())) return selected;
-            return null;
+    static String skippedAllotmentMessage(String location, AllotmentSeedType selected, int held) {
+        String skipping = "Skipping an allotment patch at " + location + ": need " + ALLOTMENT_SEEDS_PER_PATCH + " ";
+        if (selected == AllotmentSeedType.BEST) {
+            return skipping + "allotment seeds of the same type that you can plant at your Farming level."
+                    + " Bring more seeds for the next run.";
         }
-        for (AllotmentSeedType seed : AllotmentSeedType.getPlantableSeeds(
-                Microbot.getClient().getRealSkillLevel(Skill.FARMING))) {
-            if (Rs2Inventory.hasItem(seed.getItemId())) return seed;
+        return skipping + selected.getSeedName() + "s in your inventory (you have " + held + ")."
+                + " Bring more, or change Allotment Seed Type in the Allotments section.";
+    }
+
+    AllotmentSeedType getFirstAllotmentSeedInInventory() {
+        AllotmentSeedType selected = config.allotmentSeedType();
+        List<AllotmentSeedType> candidates = selected != AllotmentSeedType.BEST
+                ? List.of(selected)
+                : AllotmentSeedType.getPlantableSeeds(Microbot.getClient().getRealSkillLevel(Skill.FARMING));
+        return firstAllotmentSeedForPatch(candidates, seed -> Rs2Inventory.itemQuantity(seed.getItemId()));
+    }
+
+    static AllotmentSeedType firstAllotmentSeedForPatch(List<AllotmentSeedType> candidates,
+                                                        ToIntFunction<AllotmentSeedType> quantity) {
+        for (AllotmentSeedType seed : candidates) {
+            if (quantity.applyAsInt(seed) >= ALLOTMENT_SEEDS_PER_PATCH) return seed;
         }
         return null;
+    }
+
+    static int allotmentSeedsToWithdraw(int available, int stillNeeded) {
+        int usable = Math.min(available, stillNeeded);
+        return usable - usable % ALLOTMENT_SEEDS_PER_PATCH;
     }
 
     // --- Banking ---
@@ -917,8 +939,9 @@ public class HerbrunScript extends Script {
             int allotmentSeedsNeeded = 3 * 2 * allotmentLocationCount;
             AllotmentSeedType allotmentSeed = config.allotmentSeedType();
             if (allotmentSeed == AllotmentSeedType.BEST) {
-                if (!withdrawBestAvailableAllotmentSeeds(allotmentSeedsNeeded)) {
-                    log(allotmentSeedShortfall("allotment seeds", allotmentLocations, config.allowPartialRuns()));
+                int withdrawn = withdrawBestAvailableAllotmentSeeds(allotmentSeedsNeeded);
+                if (withdrawn == 0 || (withdrawn < allotmentSeedsNeeded && !config.allowPartialRuns())) {
+                    log(bestAllotmentSeedShortfall(allotmentLocations, withdrawn, config.allowPartialRuns()));
                     if (!config.allowPartialRuns()) return false;
                 }
             } else {
@@ -1013,22 +1036,21 @@ public class HerbrunScript extends Script {
         return seedsWithdrawn > 0;
     }
 
-    private boolean withdrawBestAvailableAllotmentSeeds(int totalSeedsNeeded) {
+    private int withdrawBestAvailableAllotmentSeeds(int totalSeedsNeeded) {
         int farmingLevel = Microbot.getClient().getRealSkillLevel(Skill.FARMING);
         List<AllotmentSeedType> plantableSeeds = AllotmentSeedType.getPlantableSeeds(farmingLevel);
 
         if (plantableSeeds.isEmpty()) {
             log("No allotment seeds can be planted at farming level " + farmingLevel);
-            return false;
+            return 0;
         }
 
         int seedsWithdrawn = 0;
 
         for (AllotmentSeedType seed : plantableSeeds) {
             if (seedsWithdrawn >= totalSeedsNeeded) break;
-            int available = Rs2Bank.count(seed.getItemId());
-            if (available > 0) {
-                int toWithdraw = Math.min(available, totalSeedsNeeded - seedsWithdrawn);
+            int toWithdraw = allotmentSeedsToWithdraw(Rs2Bank.count(seed.getItemId()), totalSeedsNeeded - seedsWithdrawn);
+            if (toWithdraw > 0) {
                 if (Rs2Bank.withdrawX(seed.getItemId(), toWithdraw)) {
                     seedsWithdrawn += toWithdraw;
                     log("Withdrew " + toWithdraw + " " + seed.getSeedName());
@@ -1036,10 +1058,7 @@ public class HerbrunScript extends Script {
             }
         }
 
-        if (seedsWithdrawn < totalSeedsNeeded && !config.allowPartialRuns()) {
-            return false;
-        }
-        return seedsWithdrawn > 0;
+        return seedsWithdrawn;
     }
 
     List<String> enabledAllotmentFlowerLocations() {
@@ -1055,19 +1074,28 @@ public class HerbrunScript extends Script {
     }
 
     static String allotmentSeedShortfall(String seedName, List<String> locations, boolean allowPartial) {
+        return allotmentSeedShortfall(seedName, locations, "", allowPartial);
+    }
+
+    static String bestAllotmentSeedShortfall(List<String> locations, int usable, boolean allowPartial) {
+        return allotmentSeedShortfall("allotment seeds", locations, ", found " + usable + " usable."
+                + " Each patch needs 3 seeds of the same type, so 1 or 2 left over of a type are not counted", allowPartial);
+    }
+
+    private static String allotmentSeedShortfall(String seedName, List<String> locations, String detail, boolean allowPartial) {
         String where = locations.size() + (locations.size() == 1 ? " location: " : " locations: ") + String.join(", ", locations);
-        return seedShortfall(seedName, 3 * 2 * locations.size(), "3 per patch, 2 patches at each of " + where, allowPartial);
+        return seedShortfall(seedName, 3 * 2 * locations.size(), "3 per patch, 2 patches at each of " + where, detail, allowPartial);
     }
 
     static String flowerSeedShortfall(String seedName, List<String> locations, boolean allowPartial) {
-        return seedShortfall(seedName, locations.size(), "1 per location: " + String.join(", ", locations), allowPartial);
+        return seedShortfall(seedName, locations.size(), "1 per location: " + String.join(", ", locations), "", allowPartial);
     }
 
-    private static String seedShortfall(String seedName, int needed, String breakdown, boolean allowPartial) {
+    private static String seedShortfall(String seedName, int needed, String breakdown, String detail, boolean allowPartial) {
         String options = allowPartial
                 ? "Bank more seeds or turn off a location in the Location toggles section."
                 : "Bank more seeds, turn off a location in the Location toggles section, or turn on Allow Partial Runs.";
-        return "Not enough " + seedName + " in the bank: need " + needed + " (" + breakdown + "). " + options;
+        return "Not enough " + seedName + " in the bank: need " + needed + " (" + breakdown + ")" + detail + ". " + options;
     }
 
     @Override

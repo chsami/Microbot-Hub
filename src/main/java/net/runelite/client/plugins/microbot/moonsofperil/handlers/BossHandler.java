@@ -201,6 +201,11 @@ public final class BossHandler {
         return Microbot.getRs2NpcCache().query().withId(sigilNpcID).nearest() != null;
     }
 
+    private static boolean hasSigilMoved(int sigilNpcID, WorldPoint knownLocation) {
+        Rs2NpcModel sigil = Microbot.getRs2NpcCache().query().withId(sigilNpcID).nearest();
+        return sigil == null || !knownLocation.equals(sigil.getWorldLocation());
+    }
+
     /**
      * “Normal” attack phase: follow ≤ 3 sigil squares, stand on the
      * matching attack tile, and keep attacking the boss.
@@ -258,15 +263,18 @@ public final class BossHandler {
 
             /* 3 ─ run onto the target tile if not already there */
             final WorldPoint dest = currentTarget;
+            final BooleanSupplier positionOutdated = () -> specialStarted.getAsBoolean() || hasSigilMoved(sigilNpcID, sigilLocation);
             if (!dest.equals(Rs2Player.getWorldLocation())) {
                 if (debugLogging) {Microbot.log("Running to attack tile target location: " + currentTarget);}
                 if (Rs2Walker.walkFastCanvas(currentTarget, true)) {
-                    sleepUntil(() -> dest.equals(Rs2Player.getWorldLocation()), 3_000);
+                    sleepUntil(() -> dest.equals(Rs2Player.getWorldLocation()) || positionOutdated.getAsBoolean(), 3_000);
                 }
             }
 
             eatIfNeeded();
-            drinkIfNeeded();
+            if (!hasSigilMoved(sigilNpcID, sigilLocation)) {
+                drinkIfNeeded();
+            }
 
             if (isOutOfFood()) {
                 if (debugLogging) {Microbot.log("Out of food with low hitpoints, stopping the attack");}
@@ -275,7 +283,7 @@ public final class BossHandler {
 
             if (!dest.equals(Rs2Player.getWorldLocation())) {
                 if (debugLogging) {Microbot.log("Not on the attack tile yet, holding the attack until the walk click lands");}
-                sleep(300);
+                sleepUntil(positionOutdated, 300);
                 continue;
             }
 
@@ -286,12 +294,12 @@ public final class BossHandler {
 
             /* 4 ─ attack the boss whenever not in combat */
             Rs2NpcModel boss = Microbot.getRs2NpcCache().query().withId(bossNpcID).nearest();
-            if (boss != null && !Rs2Combat.inCombat()) {
+            if (boss != null && !Rs2Combat.inCombat() && !hasSigilMoved(sigilNpcID, sigilLocation)) {
                 if (debugLogging) {Microbot.log("Attacking the boss");}
                 Microbot.getRs2NpcCache().query().withId(bossNpcID).interact("Attack");
             }
 
-            sleep(300);
+            sleepUntil(positionOutdated, 300);
         }
         if (debugLogging) {Microbot.log("Breaking out of the normal attack sequence");}
     }

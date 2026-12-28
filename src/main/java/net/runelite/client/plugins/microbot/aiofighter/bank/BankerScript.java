@@ -431,7 +431,7 @@ public class BankerScript extends Script {
     }
 
     public boolean needProtectiveSlayerEquipment() {
-        boolean result = config.slayerMode() && !hasProtectiveSlayerEquipment();
+        boolean result = config.slayerMode() && Rs2Slayer.hasSlayerTask() && !hasProtectiveSlayerEquipment();
         if (result) {
             Microbot.log("needProtectiveSlayerEquipment(): In slayer mode but missing protective equipment.");
         }

@@ -281,7 +281,7 @@ public interface AIOFighterConfig extends Config {
     @ConfigItem(
             keyName = "Loot arrows",
             name = "Auto loot arrows",
-            description = "Enable/disable loot arrows",
+            description = "Loot stacks of 2 or more arrows. Single arrows are only picked up if they match your Loot Style",
             position = 20,
             section = lootSection
     )
