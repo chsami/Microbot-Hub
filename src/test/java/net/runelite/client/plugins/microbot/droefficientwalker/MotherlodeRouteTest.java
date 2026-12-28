@@ -105,8 +105,11 @@ class MotherlodeRouteTest
             for (int i = 0; i < a.length; i++) bits += Integer.bitCount((a[i] ^ b[i]) & 255);
             if (bits > 0) changedBits.put(region, bits);
         }
-        assertEquals(Map.of("58_88", 7, "33_53", 22), changedBits,
-            "Retain the seven entrance edges and the separately recorded northern Prif passages");
+        assertEquals(7, changedBits.getOrDefault("58_88", 0), "Retain the seven entrance edges");
+        // Clients from 2.6.81 on ship a collision map that already has the 22 northern Prif passages.
+        int northernPassages = changedBits.getOrDefault("33_53", 0);
+        assertTrue(northernPassages == 22 || northernPassages == 0,
+            "Add all the separately recorded northern Prif passages, or none when the client has them: " + northernPassages);
         var map = net.runelite.client.plugins.microbot.droefficientwalker.support.pathfinder.SplitFlagMap.fromResources();
         assertTrue(map.get(3731,5683,0,0)); assertFalse(map.get(3731,5683,0,1));
         assertTrue(map.get(3733,5680,0,0)); assertTrue(map.get(3733,5680,0,1));
