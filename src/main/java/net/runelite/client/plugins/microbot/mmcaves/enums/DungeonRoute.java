@@ -25,11 +25,9 @@ public enum DungeonRoute {
             tile(2534, 9165),
             tile(2539, 9165),
             tile(2547, 9163),
-            tile(2549, 9159),
             tile(2549, 9154),
             tile(2554, 9152),
             tile(2558, 9152),
-            tile(2562, 9156),
             tile(2567, 9156),
             tile(2574, 9166), // Landing beyond the final pressure pad
             tile(2572, 9168) // Look-in / Enter hole
@@ -71,9 +69,64 @@ public enum DungeonRoute {
         return null;
     }
 
-    public boolean isObstacleWaypoint(int index) {
-        return pressurePadForWaypoint(index) != null || squeezeHoleForWaypoint(index) != null;
+    public AgilityObstacle agilityObstacleForWaypoint(int index) {
+        if (this != HOLE_2 || index < 0 || index >= waypoints.size()) return null;
+        WorldPoint landing = waypoints.get(index);
+        if (landing.equals(tile(2527, 9160))) return AgilityObstacle.GAP;
+        if (landing.equals(tile(2539, 9165))) return AgilityObstacle.ROPE_SWING;
+        if (landing.equals(tile(2549, 9154))) return AgilityObstacle.VINE;
+        if (landing.equals(tile(2567, 9156))) return AgilityObstacle.LOG_BALANCE;
+        return null;
     }
+
+    public boolean isObstacleWaypoint(int index) {
+        return pressurePadForWaypoint(index) != null || squeezeHoleForWaypoint(index) != null
+                || agilityObstacleForWaypoint(index) != null;
+    }
+
+    public String obstacleNameForWaypoint(int index) {
+        AgilityObstacle agility = agilityObstacleForWaypoint(index);
+        if (agility != null) return agility.displayName;
+        if (pressurePadForWaypoint(index) != null) return "Pressure pad";
+        if (squeezeHoleForWaypoint(index) != null) return "Squeeze hole";
+        return null;
+    }
+
+    public int stallLimitMs(int index, int baseMs) {
+        AgilityObstacle agility = agilityObstacleForWaypoint(index);
+        if (agility == null) return baseMs;
+        return Math.max(baseMs, 2 * agility.landingTimeoutMs + RETRY_ALLOWANCE_MS);
+    }
+
+    public boolean hasLandedOn(int index, WorldPoint location) {
+        if (index < 0 || index >= waypoints.size() || location == null) return false;
+        WorldPoint landing = waypoints.get(index);
+        if (agilityObstacleForWaypoint(index) == AgilityObstacle.GAP) {
+            return location.getY() == landing.getY() && landing.distanceTo(location) <= 4;
+        }
+        return landing.equals(location);
+    }
+
+    public enum AgilityObstacle {
+        GAP(28766, "Jump-across", "Gap", 7000),
+        ROPE_SWING(28754, "Swing", "Rope swing", 7000),
+        VINE(28755, "Walk on", "Vine", 15000),
+        LOG_BALANCE(28763, "Walk-on", "Log balance", 15000);
+
+        public final int objectId;
+        public final String action;
+        public final String displayName;
+        public final int landingTimeoutMs;
+
+        AgilityObstacle(int objectId, String action, String displayName, int landingTimeoutMs) {
+            this.objectId = objectId;
+            this.action = action;
+            this.displayName = displayName;
+            this.landingTimeoutMs = landingTimeoutMs;
+        }
+    }
+
+    private static final int RETRY_ALLOWANCE_MS = 3000;
 
     @Override
     public String toString() { return label; }
