@@ -142,6 +142,8 @@ public class AutoMixologyScript extends StateMachineScript<AutoMixologyScript.St
 	private boolean firstObservation;
 	private boolean pasteToBank;
 	private Herb herbsToClean;
+	private int grimyHerbsRemaining;
+	private long nextHerbCleanActionAt;
 	private boolean restockDone;
 	private boolean handInDone;
 	private boolean handInLeftovers;
@@ -207,6 +209,8 @@ public class AutoMixologyScript extends StateMachineScript<AutoMixologyScript.St
 		firstObservation = true;
 		pasteToBank = false;
 		herbsToClean = null;
+		grimyHerbsRemaining = 0;
+		nextHerbCleanActionAt = 0;
 		restockDone = false;
 		handInDone = false;
 		handInLeftovers = false;
@@ -1567,12 +1571,14 @@ public class AutoMixologyScript extends StateMachineScript<AutoMixologyScript.St
 	{
 		if (herbsToClean != null)
 		{
-			if (Rs2Inventory.hasItem(herbsToClean.grimyId()) && canCleanGrimy(herbsToClean))
+			// The setting controls the next withdrawal. Finish the batch already in the bag.
+			if (hasCleaningLevel(herbsToClean) && cleanHerbs(herbsToClean))
 			{
-				cleanHerbs(herbsToClean);
 				return;
 			}
 			herbsToClean = null;
+			grimyHerbsRemaining = 0;
+			nextHerbCleanActionAt = 0;
 		}
 		if (o.refinables > 0)
 		{
@@ -1733,12 +1739,31 @@ public class AutoMixologyScript extends StateMachineScript<AutoMixologyScript.St
 
 	private boolean canCleanGrimy(Herb herb)
 	{
-		return config.cleanGrimyHerbs() && config.pasteSource() != PasteSource.UNF
-			&& Rs2Player.getBoostedSkillLevel(Skill.HERBLORE) >= herb.cleanLevel();
+		return config.cleanGrimyHerbs() && config.pasteSource() != PasteSource.UNF && hasCleaningLevel(herb);
 	}
 
-	private void cleanHerbs(Herb herb)
+	private static boolean hasCleaningLevel(Herb herb)
 	{
+		return Rs2Player.getBoostedSkillLevel(Skill.HERBLORE) >= herb.cleanLevel();
+	}
+
+	/** Start cleaning once and let the game finish the batch while the inventory count drops. */
+	private boolean cleanHerbs(Herb herb)
+	{
+		int id = herb.grimyId();
+		int remaining = Rs2Inventory.itemQuantity(id);
+		long now = System.currentTimeMillis();
+		if (remaining < grimyHerbsRemaining)
+		{
+			grimyHerbsRemaining = remaining;
+			nextHerbCleanActionAt = now + (remaining == 0 ? Rs2Random.between(1200, 2800) : Rs2Random.between(5000, 8000));
+			ok("clean");
+		}
+		if (remaining == 0)
+		{
+			status = "Herbs cleaned";
+			return now < nextHerbCleanActionAt;
+		}
 		if (Rs2Bank.isOpen())
 		{
 			if (Rs2Bank.closeBank())
@@ -1749,19 +1774,24 @@ public class AutoMixologyScript extends StateMachineScript<AutoMixologyScript.St
 			{
 				fail("closeBank", "Can't close the bank to clean herbs");
 			}
-			return;
+			return true;
 		}
-		int id = herb.grimyId();
-		int before = Rs2Inventory.itemQuantity(id);
-		status = "Cleaning " + herb.grimyName() + " (" + before + " left)";
-		if (Rs2Inventory.interact(id, "Clean") && sleepUntil(() -> Rs2Inventory.itemQuantity(id) < before, 3000))
+		status = "Cleaning " + herb.grimyName() + " (" + remaining + " left)";
+		if (now >= nextHerbCleanActionAt)
 		{
-			ok("clean");
+			if (grimyHerbsRemaining > 0)
+			{
+				fail("clean", "Can't clean " + herb.grimyName());
+				if (getCurrentState() == State.STOPPED)
+				{
+					return true;
+				}
+			}
+			grimyHerbsRemaining = remaining;
+			nextHerbCleanActionAt = now + Rs2Random.between(5000, 8000);
+			Rs2Inventory.interact(id, "Clean");
 		}
-		else
-		{
-			fail("clean", "Can't clean " + herb.grimyName());
-		}
+		return true;
 	}
 
 	private void refine(Obs o)

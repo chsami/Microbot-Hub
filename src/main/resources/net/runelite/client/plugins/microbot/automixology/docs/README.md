@@ -38,7 +38,7 @@ On start it sets the camera so the levers, vessel, stations and conveyor are all
 | Setting | What it does |
 |---|---|
 | **Refine from** | Herbs, unfinished potions, herbs then unfinished, or unfinished then herbs. |
-| **Clean the herbs if out of clean herbs** | When using herbs, withdraws and cleans the selected grimy herb after its clean form runs out. Off by default. |
+| **Clean the herbs if out of clean herbs** | When using herbs, withdraws the selected grimy herb after its clean form runs out. Starts cleaning and waits for the batch to finish before refining. Off by default. |
 | **Mox / Aga / Lye herb** | The herb (or its unfinished potion) for each paste. |
 | **Click the refiner every tick** | Clicks the refiner fast (285-310 clicks a minute) to refine twice as quickly. The mouse stays almost still. |
 | **Restock below** | Goes refining when any hopper drops below this amount (default 150). |

@@ -25,7 +25,6 @@ import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyInt;
 import static org.mockito.Mockito.mockStatic;
 import static org.mockito.Mockito.never;
-import static org.mockito.Mockito.times;
 
 class AutoMixologyRestockTest
 {
@@ -54,17 +53,18 @@ class AutoMixologyRestockTest
 	}
 
 	@Test
-	void restockClosesBankAndCleansTheWholeBatchBeforeRefining() throws ReflectiveOperationException
+	void restockClosesBankAndWaitsForAutomaticCleaningBeforeRefining() throws ReflectiveOperationException
 	{
 		AutoMixologyScript script = new AutoMixologyScript();
 		Field config = AutoMixologyScript.class.getDeclaredField("config");
 		config.setAccessible(true);
+		AtomicBoolean cleaningEnabled = new AtomicBoolean(true);
 		config.set(script, new AutoMixologyConfig()
 		{
 			@Override
 			public boolean cleanGrimyHerbs()
 			{
-				return true;
+				return cleaningEnabled.get();
 			}
 
 			@Override
@@ -75,6 +75,8 @@ class AutoMixologyRestockTest
 		});
 		Method restock = AutoMixologyScript.class.getDeclaredMethod("restock", AutoMixologyScript.Obs.class);
 		restock.setAccessible(true);
+		Field nextCleanAction = AutoMixologyScript.class.getDeclaredField("nextHerbCleanActionAt");
+		nextCleanAction.setAccessible(true);
 		Herb herb = Herb.HARRALANDER;
 		int grimy = herb.grimyId();
 		AtomicBoolean bankOpen = new AtomicBoolean(true);
@@ -103,13 +105,19 @@ class AutoMixologyRestockTest
 			restock.invoke(script, observation(0)); // Withdraw the grimy batch.
 			restock.invoke(script, observation(0)); // Close the bank.
 			inventory.verify(() -> Rs2Inventory.interact(grimy, "Clean"), never());
-			restock.invoke(script, observation(0)); // Clean the first herb.
-			restock.invoke(script, observation(1)); // Finish the batch even with a refinable herb in the bag.
-			restock.invoke(script, observation(2)); // Return to the normal refiner path.
+			restock.invoke(script, observation(0)); // Start cleaning with one click.
+			cleaningEnabled.set(false); // The next withdrawal uses the new setting.
+			restock.invoke(script, observation(1)); // Wait with one clean herb and one grimy herb in the bag.
+			assertEquals("Cleaning grimy harralander (1 left)", script.getStatus());
+			grimyInBag.decrementAndGet(); // The game cleans the last herb without another click.
+			restock.invoke(script, observation(2));
+			assertEquals("Herbs cleaned", script.getStatus());
+			nextCleanAction.setLong(script, 0); // Let the completion pause elapse.
+			restock.invoke(script, observation(2));
 
 			bank.verify(() -> Rs2Bank.withdrawAll(grimy));
 			bank.verify(() -> Rs2Bank.withdrawAll(herb.unfId()), never());
-			inventory.verify(() -> Rs2Inventory.interact(grimy, "Clean"), times(2));
+			inventory.verify(() -> Rs2Inventory.interact(grimy, "Clean"));
 			assertEquals(0, grimyInBag.get());
 			assertEquals("Refining (2 left)", script.getStatus());
 		}
