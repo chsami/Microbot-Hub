@@ -1,5 +1,7 @@
 # [AnM] Hellrat Hunter
 
+<img src="assets/anonnymaus-logo.png" alt="AnonnyMaus hooded mouse logo" width="180">
+
 Send your cat into a Hell-Rat Behemoth pen in Evil Dave’s basement and collect four-dose spices. The script feeds your cat during the fight and banks spices in Edgeville.
 
 ## Setup
