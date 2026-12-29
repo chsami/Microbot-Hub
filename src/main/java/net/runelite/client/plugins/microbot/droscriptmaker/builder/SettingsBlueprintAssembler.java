@@ -109,9 +109,10 @@ public final class SettingsBlueprintAssembler
         }
 
         // 7. Auto-enable BANK_AND_RESUPPLY state when full if user checked autoBankWhenFull and recording didn't already bank
-        //    (power-drop recordings keep dropping)
+        //    (power-drop recordings keep dropping; multi-stage / quest progressions must never abort to bank)
         if (o.autoBankWhenFull && !analyzed.stateMachine.hasBanking && !hasAnyBankingStep(analyzed) && hasGatherOrCombatStep(analyzed)
-                && analyzed.stateMachine.archetype != ScriptArchetype.GATHER_DROP)
+                && analyzed.stateMachine.archetype != ScriptArchetype.GATHER_DROP
+                && analyzed.stateMachine.archetype != ScriptArchetype.STAGE_PROGRESSION)
         {
             analyzed.stateMachine.hasBanking = true;
             PresetBlockLibrary.PresetBlock bankPreset = PresetBlockLibrary.findById("bank_and_deposit");

@@ -596,6 +596,12 @@ public final class StateMachineCompiler
                 }
                 continue;
             }
+            // Strip Combat Options panel clicks (group 593: Auto retaliate / attack style toggles)
+            // from repeating loops so they never toggle Auto Retaliate off/on every cycle.
+            if (s.type == StepActionType.WIDGET_CLICK && s.widgetGroup == 593)
+            {
+                continue;
+            }
             workOnly.add(s.copy());
         }
 
@@ -614,6 +620,10 @@ public final class StateMachineCompiler
             }
             collapsed.add(s);
         }
+
+        // Step 1.5: Collapse interleaved combat attacks on variant NPCs in the same pen/zone
+        // (e.g. Attack Cow -> Attack Cow calf -> Attack Cow -> Attack Cow calf => [Attack Cow, Attack Cow calf])
+        collapsed = collapseInterleavedCombatRuns(collapsed);
 
         // Step 2: If inner work still repeats a multi-step cycle (e.g. [Attack, Bury] x 5 or [Combine, MakeAll] x 2),
         // extract 1 clean inner cycle!
@@ -807,16 +817,50 @@ public final class StateMachineCompiler
             }
         }
 
-        // Work anchor: prefer world coordinate of core work steps, else destination of travelToWorkSteps
+        // Work anchor & bounding workRadius: compute centroid on dominant plane across all anchored
+        // work steps so wide combat pens or multi-spot work loops never bounce back to TRAVEL_TO_WORK.
+        List<ScriptStep> anchoredWork = new ArrayList<>();
         for (ScriptStep w : out.workSteps)
         {
             if (w.hasWorldAnchor())
             {
-                out.spec.workAnchorX = w.worldX;
-                out.spec.workAnchorY = w.worldY;
-                out.spec.workAnchorPlane = w.worldPlane;
-                break;
+                anchoredWork.add(w);
             }
+        }
+        if (!anchoredWork.isEmpty())
+        {
+            int dominantPlane = findDominantPlane(anchoredWork);
+            long sumX = 0;
+            long sumY = 0;
+            int count = 0;
+            for (ScriptStep w : anchoredWork)
+            {
+                if (w.worldPlane == dominantPlane)
+                {
+                    sumX += w.worldX;
+                    sumY += w.worldY;
+                    count++;
+                }
+            }
+            int cx = (int) Math.round((double) sumX / Math.max(1, count));
+            int cy = (int) Math.round((double) sumY / Math.max(1, count));
+            out.spec.workAnchorX = cx;
+            out.spec.workAnchorY = cy;
+            out.spec.workAnchorPlane = dominantPlane;
+
+            int maxDist = 0;
+            for (ScriptStep w : anchoredWork)
+            {
+                if (w.worldPlane == dominantPlane)
+                {
+                    int dist = Math.max(Math.abs(w.worldX - cx), Math.abs(w.worldY - cy));
+                    if (dist > maxDist)
+                    {
+                        maxDist = dist;
+                    }
+                }
+            }
+            out.spec.workRadius = Math.max(18, Math.min(90, maxDist + 10));
         }
         if (!out.spec.hasWorkAnchor())
         {
@@ -832,6 +876,93 @@ public final class StateMachineCompiler
                 }
             }
         }
+    }
+
+    private static int findDominantPlane(List<ScriptStep> steps)
+    {
+        int[] counts = new int[4];
+        for (ScriptStep s : steps)
+        {
+            int p = Math.max(0, Math.min(3, s.worldPlane));
+            counts[p]++;
+        }
+        int bestPlane = steps.get(0).worldPlane;
+        int bestCount = -1;
+        for (int p = 0; p < counts.length; p++)
+        {
+            if (counts[p] > bestCount)
+            {
+                bestCount = counts[p];
+                bestPlane = p;
+            }
+        }
+        return bestPlane;
+    }
+
+    /**
+     * Within any contiguous run of Attack steps in the same zone (within 24 tiles on the same plane),
+     * keep each distinct NPC target once so alternating kills (e.g. Cow / Cow calf) stay compact.
+     */
+    private static List<ScriptStep> collapseInterleavedCombatRuns(List<ScriptStep> steps)
+    {
+        if (steps.size() < 3)
+        {
+            return steps;
+        }
+        List<ScriptStep> out = new ArrayList<>(steps.size());
+        int i = 0;
+        while (i < steps.size())
+        {
+            ScriptStep cur = steps.get(i);
+            if (!isCombatAttackStep(cur))
+            {
+                out.add(cur);
+                i++;
+                continue;
+            }
+            int runEnd = i;
+            while (runEnd + 1 < steps.size()
+                    && isCombatAttackStep(steps.get(runEnd + 1))
+                    && sameCombatArea(cur, steps.get(runEnd + 1)))
+            {
+                runEnd++;
+            }
+            Set<String> seenTargets = new LinkedHashSet<>();
+            for (int k = i; k <= runEnd; k++)
+            {
+                ScriptStep atk = steps.get(k);
+                String key = (atk.targetName == null ? "" : atk.targetName.trim().toLowerCase(Locale.ROOT));
+                if (key.isEmpty())
+                {
+                    key = "#" + atk.targetId;
+                }
+                if (seenTargets.add(key))
+                {
+                    out.add(atk);
+                }
+            }
+            i = runEnd + 1;
+        }
+        return out;
+    }
+
+    private static boolean isCombatAttackStep(ScriptStep s)
+    {
+        return s != null && s.type == StepActionType.INTERACT_NPC
+                && s.action != null && "Attack".equalsIgnoreCase(s.action.trim());
+    }
+
+    private static boolean sameCombatArea(ScriptStep a, ScriptStep b)
+    {
+        if (!a.hasWorldAnchor() || !b.hasWorldAnchor())
+        {
+            return true;
+        }
+        if (a.worldPlane != b.worldPlane)
+        {
+            return false;
+        }
+        return Math.max(Math.abs(a.worldX - b.worldX), Math.abs(a.worldY - b.worldY)) <= 24;
     }
 
     // ---- Helpers ----

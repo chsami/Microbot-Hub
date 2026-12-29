@@ -1,15 +1,19 @@
 package net.runelite.client.plugins.microbot.droscriptmaker.analysis;
 
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Set;
 
 /**
- * Exact mappings from [Dro] Recorder spell/prayer labels to Microbot Rs2Spells and Rs2PrayerEnum names.
+ * Exact mappings from [Dro] Recorder spell/prayer labels to Microbot Rs2Spells, Rs2CombatSpells,
+ * and Rs2PrayerEnum names.
  */
 public final class SpellAndPrayerCatalog
 {
     private static final Map<String, String> SPELL_BY_LABEL = new HashMap<>();
+    private static final Set<String> COMBAT_SPELL_ENUMS = new HashSet<>();
     private static final Map<String, String> PRAYER_BY_KEY = new HashMap<>();
 
     static
@@ -83,6 +87,44 @@ public final class SpellAndPrayerCatalog
         spell("annakarl teleport", "ANNAKARL_TELEPORT");
         spell("ghorrock teleport", "GHORROCK_TELEPORT");
 
+        // Standard & Ancient combat spells (Rs2CombatSpells)
+        combatSpell("wind strike", "WIND_STRIKE");
+        combatSpell("water strike", "WATER_STRIKE");
+        combatSpell("earth strike", "EARTH_STRIKE");
+        combatSpell("fire strike", "FIRE_STRIKE");
+        combatSpell("wind bolt", "WIND_BOLT");
+        combatSpell("water bolt", "WATER_BOLT");
+        combatSpell("earth bolt", "EARTH_BOLT");
+        combatSpell("fire bolt", "FIRE_BOLT");
+        combatSpell("wind blast", "WIND_BLAST");
+        combatSpell("water blast", "WATER_BLAST");
+        combatSpell("earth blast", "EARTH_BLAST");
+        combatSpell("fire blast", "FIRE_BLAST");
+        combatSpell("wind wave", "WIND_WAVE");
+        combatSpell("water wave", "WATER_WAVE");
+        combatSpell("earth wave", "EARTH_WAVE");
+        combatSpell("fire wave", "FIRE_WAVE");
+        combatSpell("wind surge", "WIND_SURGE");
+        combatSpell("water surge", "WATER_SURGE");
+        combatSpell("earth surge", "EARTH_SURGE");
+        combatSpell("fire surge", "FIRE_SURGE");
+        combatSpell("smoke rush", "SMOKE_RUSH");
+        combatSpell("shadow rush", "SHADOW_RUSH");
+        combatSpell("blood rush", "BLOOD_RUSH");
+        combatSpell("ice rush", "ICE_RUSH");
+        combatSpell("smoke burst", "SMOKE_BURST");
+        combatSpell("shadow burst", "SHADOW_BURST");
+        combatSpell("blood burst", "BLOOD_BURST");
+        combatSpell("ice burst", "ICE_BURST");
+        combatSpell("smoke blitz", "SMOKE_BLITZ");
+        combatSpell("shadow blitz", "SHADOW_BLITZ");
+        combatSpell("blood blitz", "BLOOD_BLITZ");
+        combatSpell("ice blitz", "ICE_BLITZ");
+        combatSpell("smoke barrage", "SMOKE_BARRAGE");
+        combatSpell("shadow barrage", "SHADOW_BARRAGE");
+        combatSpell("blood barrage", "BLOOD_BARRAGE");
+        combatSpell("ice barrage", "ICE_BARRAGE");
+
         // RuneLite Prayer enum & display names -> Rs2PrayerEnum names
         prayer("THICK_SKIN", "THICK_SKIN", "Thick Skin");
         prayer("BURST_OF_STRENGTH", "BURST_STRENGTH", "Burst of Strength");
@@ -124,6 +166,22 @@ public final class SpellAndPrayerCatalog
     private static void spell(String label, String rs2SpellEnum)
     {
         SPELL_BY_LABEL.put(label.toLowerCase(Locale.ROOT), rs2SpellEnum);
+    }
+
+    private static void combatSpell(String label, String rs2CombatSpellEnum)
+    {
+        SPELL_BY_LABEL.put(label.toLowerCase(Locale.ROOT), rs2CombatSpellEnum);
+        COMBAT_SPELL_ENUMS.add(rs2CombatSpellEnum);
+    }
+
+    public static boolean isCombatSpell(String spellName)
+    {
+        if (spellName == null || spellName.trim().isEmpty())
+        {
+            return false;
+        }
+        String normalized = spellName.trim().toUpperCase(Locale.ROOT).replace(' ', '_');
+        return COMBAT_SPELL_ENUMS.contains(normalized);
     }
 
     private static void prayer(String runeliteName, String rs2EnumName, String displayName)

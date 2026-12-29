@@ -27,6 +27,8 @@ public final class MicrobotApiMatcher
 {
     private static final int GROUP_BANK_MAIN = 12;
     private static final int GROUP_BANK_INVENTORY = 15;
+    private static final int GROUP_SETTINGS_SIDE = 116;
+    private static final int GROUP_SETTINGS_ALL = 134;
     private static final int GROUP_INVENTORY = 149;
     private static final int GROUP_QUEST_COMPLETE = 153;
     private static final int GROUP_MINIMAP_ORBS = 160;
@@ -187,8 +189,9 @@ public final class MicrobotApiMatcher
             return true;
         }
         int group = click.widgetGroupId();
-        // Transient Grand Exchange browsing/buying clicks & chatbox search dropdown
-        if (group == GROUP_GRAND_EXCHANGE || group == GROUP_CHATBOX_SEARCH)
+        // Transient Grand Exchange browsing/buying clicks, chatbox search dropdown, & OSRS Settings panels
+        if (group == GROUP_GRAND_EXCHANGE || group == GROUP_CHATBOX_SEARCH
+                || group == GROUP_SETTINGS_SIDE || group == GROUP_SETTINGS_ALL)
         {
             return true;
         }
@@ -346,6 +349,8 @@ public final class MicrobotApiMatcher
                 s.spellName = rs2Spell.isEmpty() ? spellLabel : rs2Spell;
                 s.targetId = second.resolvedNpcId;
                 s.targetName = npcName;
+                s.widgetGroup = firstGroup;
+                s.widgetChild = first.widgetChildId();
                 s.label = "Cast " + spellLabel + " on " + npcName;
                 s.waitCondition = WaitCondition.WAIT_WHILE_ANIMATING;
                 return s;
@@ -542,7 +547,7 @@ public final class MicrobotApiMatcher
         // 4. Ground items
         if (action.startsWith("GROUND_ITEM_"))
         {
-            String itemName = !click.resolvedName.isEmpty() ? click.resolvedName : click.cleanTarget;
+            String itemName = !click.resolvedName.isEmpty() ? click.resolvedName : stripStackCount(click.cleanTarget);
             int itemId = click.resolvedId > 0 ? click.resolvedId : click.identifier;
             ScriptStep s = baseStep(recording, click);
             s.type = StepActionType.LOOT_GROUND_ITEM;
@@ -664,20 +669,24 @@ public final class MicrobotApiMatcher
             return s;
         }
 
-        // 10. Equipment Interface (387)
+        // 10. Equipment Interface (387) — only worn item interactions; non-item tab buttons
+        // (e.g. "View equipment stats", "View guide prices") fall through to WIDGET_CLICK below.
         if (group == GROUP_EQUIPMENT)
         {
             String itemName = recording.resolveItemName(click.itemId, click.cleanTarget);
-            ScriptStep s = baseStep(recording, click);
-            s.type = StepActionType.EQUIPMENT_INTERACT;
-            s.targetId = click.itemId;
-            s.targetName = itemName;
-            s.action = option;
-            s.label = "Equipment: " + (option.isEmpty() ? "Use" : option) + (itemName.isEmpty() ? "" : " " + itemName);
-            s.waitCondition = ("remove".equalsIgnoreCase(option) || "check".equalsIgnoreCase(option))
-                    ? WaitCondition.NONE
-                    : WaitCondition.WAIT_FOR_PLANE_CHANGE;
-            return s;
+            if (click.itemId > 0 || !itemName.isEmpty())
+            {
+                ScriptStep s = baseStep(recording, click);
+                s.type = StepActionType.EQUIPMENT_INTERACT;
+                s.targetId = click.itemId;
+                s.targetName = itemName;
+                s.action = option;
+                s.label = "Equipment: " + (option.isEmpty() ? "Use" : option) + (itemName.isEmpty() ? "" : " " + itemName);
+                s.waitCondition = ("remove".equalsIgnoreCase(option) || "check".equalsIgnoreCase(option))
+                        ? WaitCondition.NONE
+                        : WaitCondition.WAIT_FOR_PLANE_CHANGE;
+                return s;
+            }
         }
 
         // 11. Spellbook (218)
@@ -1293,6 +1302,8 @@ public final class MicrobotApiMatcher
                 ScriptStep prev = result.get(result.size() - 1);
                 if (prev.type == StepActionType.COMBINE_ITEMS || prev.type == StepActionType.USE_ITEM_ON_OBJECT)
                 {
+                    // Opening a Make-All prompt happens before animating; wait for widget 270 / dialogue first.
+                    prev.waitCondition = WaitCondition.WAIT_FOR_DIALOGUE;
                     String inputName = !prev.secondaryItemName.isEmpty() ? prev.secondaryItemName : prev.targetName;
                     int inputId = prev.secondaryItemId > 0 ? prev.secondaryItemId : prev.targetId;
                     if (inputName != null && !inputName.isEmpty())
@@ -1642,6 +1653,12 @@ public final class MicrobotApiMatcher
     {
         if (name == null) return "";
         return name.replaceAll("\\s*\\(level-\\d+\\)\\s*$", "").trim();
+    }
+
+    private static String stripStackCount(String name)
+    {
+        if (name == null) return "";
+        return name.replaceAll("\\s*\\(\\d+\\)\\s*$", "").trim();
     }
 
     private static String normalizeText(String raw)

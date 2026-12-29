@@ -1,8 +1,15 @@
 package net.runelite.client.plugins.microbot.droscriptmaker;
 
 import com.google.inject.Provides;
+import java.awt.Component;
+import java.awt.Container;
+import java.awt.GraphicsEnvironment;
+import java.awt.Window;
 import java.io.IOException;
+import java.lang.reflect.Field;
+import java.lang.reflect.Method;
 import java.nio.file.Files;
+import java.nio.file.InvalidPathException;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
@@ -10,20 +17,30 @@ import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.function.BooleanSupplier;
+import java.util.function.Consumer;
 import javax.annotation.Nullable;
 import javax.inject.Inject;
 import javax.swing.JFileChooser;
+import javax.swing.JScrollBar;
+import javax.swing.JScrollPane;
 import javax.swing.SwingUtilities;
+import net.runelite.client.config.ConfigDescriptor;
+import net.runelite.client.config.ConfigGroup;
 import net.runelite.client.config.ConfigManager;
+import net.runelite.client.eventbus.EventBus;
 import net.runelite.client.eventbus.Subscribe;
 import net.runelite.client.events.ConfigChanged;
+import net.runelite.client.events.ExternalPluginsChanged;
 import net.runelite.client.plugins.Plugin;
 import net.runelite.client.plugins.PluginDescriptor;
 import net.runelite.client.plugins.PluginManager;
 import net.runelite.client.plugins.microbot.Microbot;
 import net.runelite.client.plugins.microbot.droscriptmaker.analysis.RecordingAnalyzer;
+import net.runelite.client.plugins.microbot.droscriptmaker.analysis.UserInstructionAnalyzer;
 import net.runelite.client.plugins.microbot.droscriptmaker.builder.AsmPluginJarBuilder;
 import net.runelite.client.plugins.microbot.droscriptmaker.builder.SettingsBlueprintAssembler;
+import net.runelite.client.plugins.microbot.droscriptmaker.catalog.LocationCatalog;
 import net.runelite.client.plugins.microbot.droscriptmaker.io.DroRecordingDiscovery;
 import net.runelite.client.plugins.microbot.droscriptmaker.io.DroRecordingReader;
 import net.runelite.client.plugins.microbot.droscriptmaker.io.ParsedRecording;
@@ -36,6 +53,7 @@ import net.runelite.client.plugins.microbot.droscriptmaker.template.GeneratedWal
 import net.runelite.client.plugins.microbot.externalplugins.LivePluginManager;
 import net.runelite.client.plugins.microbot.inventorysetups.InventorySetup;
 import net.runelite.client.plugins.microbot.util.bank.enums.BankLocation;
+import net.runelite.client.ui.ClientUI;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -58,8 +76,10 @@ import org.slf4j.LoggerFactory;
 )
 public class DroScriptMakerPlugin extends Plugin
 {
-    public static final String VERSION = "1.0.1";
+    public static final String VERSION = "1.0.2";
     private static final Logger log = LoggerFactory.getLogger(DroScriptMakerPlugin.class);
+    private static final String MICROBOT_CONFIG_PANEL_CLASS = "net.runelite.client.plugins.microbot.ui.MicrobotConfigPanel";
+    private static final String RUNELITE_CONFIG_PANEL_CLASS = "net.runelite.client.plugins.config.ConfigPanel";
 
     @Inject
     private DroScriptMakerConfig config;
@@ -74,8 +94,11 @@ public class DroScriptMakerPlugin extends Plugin
     @Nullable
     private LivePluginManager livePluginManager;
 
+    private final Object workerLock = new Object();
     private ExecutorService worker;
     private final AtomicBoolean busy = new AtomicBoolean(false);
+    private final AtomicBoolean refreshPending = new AtomicBoolean(false);
+    private volatile String lastLoadedSignature = "";
 
     @Provides
     DroScriptMakerConfig provideConfig(ConfigManager cm)
@@ -83,41 +106,111 @@ public class DroScriptMakerPlugin extends Plugin
         return cm.getConfig(DroScriptMakerConfig.class);
     }
 
+    @Inject
+    void registerSettingsActions(EventBus bus, PluginManager pm)
+    {
+        if (bus == null)
+        {
+            return;
+        }
+        bus.register(new SettingsActions(
+                bus,
+                () -> pm == null || pm.getPlugins().contains(this),
+                SwingUtilities::isEventDispatchThread,
+                this::handleButtonAction,
+                this::shutdownWorker));
+    }
+
     @Override
     protected void startUp()
     {
-        worker = Executors.newSingleThreadExecutor(r ->
-        {
-            Thread t = new Thread(r, "DroScriptMaker-Worker");
-            t.setDaemon(true);
-            return t;
-        });
+        // Settings actions remain live whether the plugin is toggled ON or OFF.
     }
 
     @Override
     protected void shutDown()
     {
-        ExecutorService exec = worker;
-        worker = null;
-        if (exec != null)
+        // Keep the daemon worker available while installed so settings buttons continue to work
+        // when the plugin is toggled OFF. shutdownWorker() runs if the plugin is unloaded/reloaded.
+    }
+
+    static final class SettingsActions
+    {
+        private final EventBus eventBus;
+        private final BooleanSupplier installed;
+        private final BooleanSupplier onUserThread;
+        private final Consumer<String> buttonHandler;
+        private final Runnable onUninstalled;
+
+        SettingsActions(
+                EventBus eventBus,
+                BooleanSupplier installed,
+                BooleanSupplier onUserThread,
+                Consumer<String> buttonHandler,
+                Runnable onUninstalled)
         {
-            exec.shutdownNow();
+            this.eventBus = eventBus;
+            this.installed = installed;
+            this.onUserThread = onUserThread;
+            this.buttonHandler = buttonHandler;
+            this.onUninstalled = onUninstalled;
+        }
+
+        @Subscribe
+        public void onExternalPluginsChanged(ExternalPluginsChanged event)
+        {
+            if (!installed.getAsBoolean())
+            {
+                eventBus.unregister(this);
+                onUninstalled.run();
+            }
+        }
+
+        @Subscribe
+        public void onConfigChanged(ConfigChanged event)
+        {
+            if (!DroScriptMakerConfig.GROUP.equals(event.getGroup()))
+            {
+                return;
+            }
+            if (!installed.getAsBoolean())
+            {
+                eventBus.unregister(this);
+                onUninstalled.run();
+                return;
+            }
+            if (!isButtonClick(event, onUserThread))
+            {
+                return;
+            }
+            buttonHandler.accept(event.getKey());
         }
     }
 
-    @Subscribe
-    public void onConfigChanged(ConfigChanged event)
+    static boolean isButtonClick(ConfigChanged event, BooleanSupplier onUserThread)
     {
-        if (!DroScriptMakerConfig.GROUP.equals(event.getGroup()))
+        if (event == null || event.getProfile() != null)
         {
-            return;
+            return false;
         }
-        if (event.getNewValue() == null || event.getNewValue().equals(event.getOldValue()))
+        if (event.getOldValue() == null || event.getNewValue() == null)
         {
-            return;
+            return false;
         }
+        if (event.getNewValue().equals(event.getOldValue()))
+        {
+            return false;
+        }
+        return onUserThread.getAsBoolean();
+    }
 
-        switch (event.getKey())
+    void handleButtonAction(String key)
+    {
+        if (key == null)
+        {
+            return;
+        }
+        switch (key)
         {
             case "selectRecording":
                 chooseSingleRecordingFromFolder();
@@ -128,8 +221,14 @@ public class DroScriptMakerPlugin extends Plugin
             case "openRecordingsFolder":
                 openRecordingsFolder();
                 break;
+            case "previewPlan":
+                previewPlanAsync();
+                break;
             case "addStackedRecording":
                 addRecordingToStackFromFolder();
+                break;
+            case "removeLastStackedRecording":
+                removeLastStackedRecording();
                 break;
             case "moveStackSlotUp":
                 swapStackSlots(config.reorderSlot(), config.reorderSlot() - 1);
@@ -139,6 +238,13 @@ public class DroScriptMakerPlugin extends Plugin
                 break;
             case "clearRecordingStack":
                 clearRecordingStack();
+                break;
+            case "stackRole1":
+            case "stackRole2":
+            case "stackRole3":
+            case "stackRole4":
+            case "stackRole5":
+                updateStackOverview();
                 break;
             case "buildAndSideload":
                 buildFromSettingsAsync(true);
@@ -174,38 +280,87 @@ public class DroScriptMakerPlugin extends Plugin
 
     public void openRecordingsFolder()
     {
-        DroRecordingDiscovery.openFolderAsync(getRecordingsFolder());
+        Path folder = getRecordingsFolder();
+        DroRecordingDiscovery.openFolderAsync(
+                folder,
+                err -> failStatus("Could not open recordings folder (" + folder.toAbsolutePath().normalize() + "): " + err));
     }
 
     public void openBuildsFolder()
     {
-        DroRecordingDiscovery.openFolderAsync(getBuildsFolder());
+        Path folder = getBuildsFolder();
+        DroRecordingDiscovery.openFolderAsync(
+                folder,
+                err -> failStatus("Could not open builds folder (" + folder.toAbsolutePath().normalize() + "): " + err));
     }
 
     private void chooseSingleRecordingFromFolder()
     {
         chooseFileInRecordingsFolder("Select a [Dro] Recorder folder or .jsonl(.gz) file", picked ->
         {
+            String displayRef = DroRecordingDiscovery.toDisplayReference(picked, getRecordingsFolder());
             setConfigValue("useStackedRecordings", false);
-            setConfigValue("selectedRecording", picked.toAbsolutePath().toString());
+            setConfigValue("selectedRecording", displayRef);
             inspectCurrentSelectionAsync();
         });
     }
 
     private void addRecordingToStackFromFolder()
     {
+        // If Clip 1 is empty and user already has a single Recording selected, preserve it as Clip 1!
         int nextEmpty = findNextEmptyStackSlot();
+        if (nextEmpty == 1 && config.selectedRecording() != null && !config.selectedRecording().trim().isEmpty())
+        {
+            Path existing = resolveExistingPath(config.selectedRecording());
+            if (existing != null)
+            {
+                String firstRef = DroRecordingDiscovery.toDisplayReference(existing, getRecordingsFolder());
+                setConfigValue("stackRecording1", firstRef);
+                setConfigValue("stackRole1", RecordingRole.AUTO);
+                nextEmpty = 2;
+            }
+        }
         if (nextEmpty < 0)
         {
-            setStatus("All 5 stack slots are full — clear or replace a slot first.");
+            setStatus("All 5 clip slots are full — remove or clear clips first.");
             return;
         }
-        chooseFileInRecordingsFolder("Add Recording #" + nextEmpty + " to Stack", picked ->
+        final int targetSlot = nextEmpty;
+        chooseFileInRecordingsFolder("Add Clip #" + targetSlot + " to Multi-Recording Order", picked ->
         {
-            setConfigValue("stackRecording" + nextEmpty, picked.toAbsolutePath().toString());
+            String displayRef = DroRecordingDiscovery.toDisplayReference(picked, getRecordingsFolder());
+            setConfigValue("stackRecording" + targetSlot, displayRef);
             setConfigValue("useStackedRecordings", true);
+            updateStackOverview();
             inspectCurrentSelectionAsync();
         });
+    }
+
+    private void removeLastStackedRecording()
+    {
+        int lastFilled = -1;
+        for (int i = 5; i >= 1; i--)
+        {
+            String v = getStackPath(i);
+            if (v != null && !v.trim().isEmpty())
+            {
+                lastFilled = i;
+                break;
+            }
+        }
+        if (lastFilled < 0)
+        {
+            setStatus("No stacked clips to remove.");
+            return;
+        }
+        setConfigValue("stackRecording" + lastFilled, "");
+        setConfigValue("stackRole" + lastFilled, RecordingRole.AUTO);
+        if (lastFilled == 1)
+        {
+            setConfigValue("useStackedRecordings", false);
+        }
+        updateStackOverview();
+        setStatus("Removed Clip #" + lastFilled + ".");
     }
 
     private void swapStackSlots(int slotA, int slotB)
@@ -224,7 +379,8 @@ public class DroScriptMakerPlugin extends Plugin
         setConfigValue("stackRecording" + slotB, pathA);
         setConfigValue("stackRole" + slotB, roleA);
         setConfigValue("reorderSlot", slotB);
-        setStatus("Moved recording from slot #" + slotA + " to #" + slotB);
+        updateStackOverview();
+        setStatus("Moved Clip #" + slotA + " -> #" + slotB);
     }
 
     private void clearRecordingStack()
@@ -235,7 +391,46 @@ public class DroScriptMakerPlugin extends Plugin
             setConfigValue("stackRole" + i, RecordingRole.AUTO);
         }
         setConfigValue("useStackedRecordings", false);
-        setStatus("Cleared stacked recordings.");
+        updateStackOverview();
+        setStatus("Cleared all stacked clips.");
+    }
+
+    private void updateStackOverview()
+    {
+        List<String> labels = new ArrayList<>();
+        List<RecordingRole> roles = new ArrayList<>();
+        for (int i = 1; i <= 5; i++)
+        {
+            String v = getStackPath(i);
+            if (v != null && !v.trim().isEmpty())
+            {
+                labels.add(DroRecordingDiscovery.shortDisplayLabel(v));
+                roles.add(getStackRole(i));
+            }
+        }
+        setConfigValue("stackOverview", formatStackOverview(labels, roles));
+    }
+
+    static String formatStackOverview(List<String> shortLabels, List<RecordingRole> roles)
+    {
+        if (shortLabels == null || shortLabels.isEmpty())
+        {
+            return "No stacked clips — click Add Clip to combine recordings";
+        }
+        StringBuilder sb = new StringBuilder();
+        for (int i = 0; i < shortLabels.size(); i++)
+        {
+            if (i > 0) sb.append(" -> ");
+            sb.append(i + 1).append(". ").append(shortLabels.get(i));
+            RecordingRole role = (roles != null && i < roles.size() && roles.get(i) != null)
+                    ? roles.get(i)
+                    : RecordingRole.AUTO;
+            if (role != RecordingRole.AUTO)
+            {
+                sb.append(" (").append(role).append(')');
+            }
+        }
+        return sb.toString();
     }
 
     private void chooseFileInRecordingsFolder(String title, java.util.function.Consumer<Path> onPicked)
@@ -250,14 +445,44 @@ public class DroScriptMakerPlugin extends Plugin
             catch (IOException ignored)
             {
             }
-            JFileChooser chooser = new JFileChooser(root.toFile());
-            chooser.setDialogTitle(title);
-            chooser.setFileSelectionMode(JFileChooser.FILES_AND_DIRECTORIES);
-            if (chooser.showOpenDialog(null) == JFileChooser.APPROVE_OPTION && chooser.getSelectedFile() != null)
+            JFileChooser chooser = createRecordingChooser(root, title);
+            Component parent = resolveDialogParent();
+            if (chooser.showOpenDialog(parent) == JFileChooser.APPROVE_OPTION && chooser.getSelectedFile() != null)
             {
                 onPicked.accept(chooser.getSelectedFile().toPath());
             }
         });
+    }
+
+    static JFileChooser createRecordingChooser(Path root, String title)
+    {
+        JFileChooser chooser = new JFileChooser();
+        // ~/.runelite is hidden on macOS/Linux; keep hidden folders navigable if the user browses up.
+        chooser.setFileHidingEnabled(false);
+        if (root != null)
+        {
+            chooser.setCurrentDirectory(root.toFile());
+        }
+        chooser.setDialogTitle(title);
+        chooser.setFileSelectionMode(JFileChooser.FILES_AND_DIRECTORIES);
+        chooser.setApproveButtonText("Select Recording");
+        return chooser;
+    }
+
+    private static Component resolveDialogParent()
+    {
+        try
+        {
+            Window frame = ClientUI.getFrame();
+            if (frame != null && frame.isShowing())
+            {
+                return frame;
+            }
+        }
+        catch (Throwable ignored)
+        {
+        }
+        return null;
     }
 
     private void loadLatestRecordingAsync()
@@ -275,7 +500,7 @@ public class DroScriptMakerPlugin extends Plugin
                     return;
                 }
                 setConfigValue("useStackedRecordings", false);
-                setConfigValue("selectedRecording", latest.toAbsolutePath().toString());
+                setConfigValue("selectedRecording", DroRecordingDiscovery.toDisplayReference(latest, getRecordingsFolder()));
                 analyzeAndPopulate(List.of(new PathWithRole(latest, RecordingRole.AUTO)));
             }
             catch (Exception ex)
@@ -316,6 +541,37 @@ public class DroScriptMakerPlugin extends Plugin
         });
     }
 
+    private void previewPlanAsync()
+    {
+        if (!busy.compareAndSet(false, true)) return;
+        setStatus("Analyzing recording & instructions...");
+        submitWorker(() ->
+        {
+            try
+            {
+                List<PathWithRole> targets = resolveActiveRecordingInputs();
+                if (targets.isEmpty())
+                {
+                    setStatus("No recording selected or found.");
+                    return;
+                }
+                UserInstructionAnalyzer.ParsedIntent intent = UserInstructionAnalyzer.parse(config.userInstructions());
+                ScriptBlueprint bp = compileBlueprint(targets, intent);
+                String summary = buildPlanSummary(targets, bp, intent);
+                setStatus(summary);
+                logNotice("[Dro] Script Maker: " + summary);
+            }
+            catch (Exception ex)
+            {
+                failStatus("Preview failed: " + rootMessage(ex));
+            }
+            finally
+            {
+                busy.set(false);
+            }
+        });
+    }
+
     private AnalysisResult readAndAnalyze(List<PathWithRole> inputs) throws IOException
     {
         List<RecordingAnalyzer.StackedInput> parsedInputs = new ArrayList<>();
@@ -337,32 +593,205 @@ public class DroScriptMakerPlugin extends Plugin
         AnalysisResult res = readAndAnalyze(inputs);
         ScriptBlueprint bp = res.blueprint;
 
+        // 1. Populate the Gear/Bank/Food/Loot drawer strictly from recording-detected defaults
+        //    so editing or clearing Instructions (optional) never leaves stale overrides behind.
+        SettingsBlueprintAssembler.UserOptions recordingOpt = optionsFromRecordingDefaults(bp);
         setConfigValue("scriptName", bp.pluginName);
-        setConfigValue("enableAutoEat", bp.defaults.enableAutoEat);
-        if (bp.defaults.foodName != null && !bp.defaults.foodName.isEmpty())
+        setConfigValue("enableAutoEat", recordingOpt.enableAutoEat);
+        if (recordingOpt.foodName != null && !recordingOpt.foodName.isEmpty())
         {
-            setConfigValue("foodName", bp.defaults.foodName);
+            setConfigValue("foodName", recordingOpt.foodName);
         }
-        setConfigValue("lootItemNames", bp.defaults.lootItemNames == null ? "" : bp.defaults.lootItemNames);
-        setConfigValue("enableAutoPotions", bp.defaults.enableAutoPotions);
-        setConfigValue("enableAutoPrayer", bp.defaults.enableAutoPrayer);
+        setConfigValue("eatAtHpPercent", recordingOpt.eatAtHpPercent);
+        setConfigValue("lootItemNames", recordingOpt.lootItemNames == null ? "" : recordingOpt.lootItemNames);
+        setConfigValue("minLootGeValue", recordingOpt.minLootGeValue);
+        setConfigValue("enableAutoPotions", recordingOpt.enableAutoPotions);
+        setConfigValue("enableAutoPrayer", recordingOpt.enableAutoPrayer);
+        setConfigValue("autoBankWhenFull", bp.stateMachine.hasBanking || recordingOpt.autoBankWhenFull);
+        setConfigValue("loopLimit", recordingOpt.loopLimit);
 
-        BankLocation detectedBank = GeneratedWalkerCoordinator.parseBankLocation(bp.detectedBankLocation);
-        if (detectedBank != null)
+        if (!recordingOpt.useNearestBank && recordingOpt.bankLocation != null)
         {
             setConfigValue("useNearestBank", false);
-            setConfigValue("bankLocation", detectedBank);
+            setConfigValue("bankLocation", recordingOpt.bankLocation);
         }
         else
         {
             setConfigValue("useNearestBank", true);
         }
+        lastLoadedSignature = signatureOf(inputs);
 
-        String summary = res.loopSummary
-                + (detectedBank != null ? " · Bank: " + detectedBank.name() : "")
-                + " — click Build & Sideload JAR";
+        // 2. Layer any current plain-English Instructions in-memory for the exact Status plan preview.
+        UserInstructionAnalyzer.ParsedIntent intent = UserInstructionAnalyzer.parse(config.userInstructions());
+        UserInstructionAnalyzer.applyToOptions(intent, recordingOpt);
+        SettingsBlueprintAssembler.apply(bp, recordingOpt);
+        UserInstructionAnalyzer.applyToBlueprint(intent, bp);
+
+        String summary = buildPlanSummary(inputs, bp, intent);
         setStatus(summary);
         logNotice("[Dro] Script Maker: " + summary);
+    }
+
+    private SettingsBlueprintAssembler.UserOptions optionsFromRecordingDefaults(ScriptBlueprint bp)
+    {
+        SettingsBlueprintAssembler.UserOptions opt = new SettingsBlueprintAssembler.UserOptions();
+        opt.scriptName = bp.pluginName;
+        opt.author = config.defaultAuthor();
+        opt.useInventorySetup = config.useInventorySetup();
+        InventorySetup chosenSetup = config.inventorySetup();
+        opt.inventorySetupName = chosenSetup == null || chosenSetup.getName() == null ? "" : chosenSetup.getName().trim();
+        BankLocation detectedBank = GeneratedWalkerCoordinator.parseBankLocation(bp.detectedBankLocation);
+        opt.useNearestBank = (detectedBank == null);
+        opt.bankLocation = detectedBank != null ? detectedBank : config.bankLocation();
+        opt.useEfficientWalker = config.useEfficientWalker();
+        opt.humanLikeBehavior = config.humanLikeBehavior();
+        opt.enableAutoEat = bp.defaults.enableAutoEat;
+        opt.foodName = bp.defaults.foodName;
+        opt.eatAtHpPercent = 55;
+        opt.lootItemNames = bp.defaults.lootItemNames == null ? "" : bp.defaults.lootItemNames;
+        opt.minLootGeValue = bp.defaults.minLootGeValue;
+        opt.autoBankWhenFull = true;
+        opt.enableAutoPotions = bp.defaults.enableAutoPotions;
+        opt.enableAutoPrayer = bp.defaults.enableAutoPrayer;
+        opt.loopLimit = 0;
+        return opt;
+    }
+
+    private SettingsBlueprintAssembler.UserOptions mergeRecordingDefaultsWithExplicitConfig(ScriptBlueprint bp)
+    {
+        SettingsBlueprintAssembler.UserOptions opt = optionsFromRecordingDefaults(bp);
+        if (config.scriptName() != null && !config.scriptName().trim().isEmpty())
+        {
+            opt.scriptName = config.scriptName().trim();
+        }
+        if (!config.useNearestBank())
+        {
+            opt.useNearestBank = false;
+            opt.bankLocation = config.bankLocation();
+        }
+        if (config.enableAutoEat())
+        {
+            opt.enableAutoEat = true;
+            if (config.foodName() != null && !config.foodName().trim().isEmpty())
+            {
+                opt.foodName = config.foodName().trim();
+            }
+            opt.eatAtHpPercent = config.eatAtHpPercent();
+        }
+        if (config.lootItemNames() != null && !config.lootItemNames().trim().isEmpty())
+        {
+            opt.lootItemNames = config.lootItemNames().trim();
+        }
+        if (config.minLootGeValue() > 0)
+        {
+            opt.minLootGeValue = config.minLootGeValue();
+        }
+        if (!config.autoBankWhenFull())
+        {
+            opt.autoBankWhenFull = false;
+        }
+        if (config.enableAutoPotions())
+        {
+            opt.enableAutoPotions = true;
+        }
+        if (config.enableAutoPrayer())
+        {
+            opt.enableAutoPrayer = true;
+        }
+        if (config.loopLimit() > 0)
+        {
+            opt.loopLimit = config.loopLimit();
+        }
+        return opt;
+    }
+
+    private ScriptBlueprint compileBlueprint(List<PathWithRole> targets) throws IOException
+    {
+        return compileBlueprint(targets, UserInstructionAnalyzer.parse(config.userInstructions()));
+    }
+
+    private ScriptBlueprint compileBlueprint(
+            List<PathWithRole> targets,
+            UserInstructionAnalyzer.ParsedIntent intent) throws IOException
+    {
+        AnalysisResult res = readAndAnalyze(targets);
+        boolean hasLoadedSelection = !lastLoadedSignature.isEmpty()
+                || config.useStackedRecordings()
+                || (config.selectedRecording() != null && !config.selectedRecording().trim().isEmpty());
+        SettingsBlueprintAssembler.UserOptions opt = hasLoadedSelection
+                ? captureUserOptions()
+                : mergeRecordingDefaultsWithExplicitConfig(res.blueprint);
+        UserInstructionAnalyzer.applyToOptions(intent, opt);
+        ScriptBlueprint bp = SettingsBlueprintAssembler.apply(res.blueprint, opt);
+        UserInstructionAnalyzer.applyToBlueprint(intent, bp);
+        return bp;
+    }
+
+    private static String signatureOf(List<PathWithRole> inputs)
+    {
+        if (inputs == null || inputs.isEmpty()) return "";
+        StringBuilder sb = new StringBuilder();
+        for (PathWithRole p : inputs)
+        {
+            sb.append(p.path.toAbsolutePath().normalize()).append('|').append(p.role).append(';');
+        }
+        return sb.toString();
+    }
+
+    static String buildPlanSummary(
+            List<PathWithRole> inputs,
+            ScriptBlueprint bp,
+            UserInstructionAnalyzer.ParsedIntent intent)
+    {
+        StringBuilder sb = new StringBuilder();
+        if (intent != null && intent.scriptName != null && !intent.scriptName.isEmpty())
+        {
+            sb.append(bp.pluginName);
+        }
+        else if (inputs != null && inputs.size() == 1)
+        {
+            sb.append(DroRecordingDiscovery.shortDisplayLabel(inputs.get(0).path.toString()));
+        }
+        else if (inputs != null && inputs.size() > 1)
+        {
+            sb.append(inputs.size()).append(" clips");
+        }
+        if (sb.length() > 0) sb.append(" · ");
+        sb.append(bp.stateMachine.archetype.getLabel())
+                .append(" (").append(bp.steps.size()).append(" work)");
+        if (bp.defaults.enableAutoEat)
+        {
+            sb.append(" · Eat ").append(bp.defaults.foodName.isEmpty() ? "food" : bp.defaults.foodName)
+                    .append(" <").append(bp.defaults.eatAtHpPercent).append('%');
+        }
+        if (bp.stateMachine.hasLooting)
+        {
+            if (bp.defaults.lootItemNames != null && !bp.defaults.lootItemNames.isEmpty())
+            {
+                sb.append(" · Loot: ").append(bp.defaults.lootItemNames);
+            }
+            if (bp.defaults.minLootGeValue > 0)
+            {
+                sb.append(" · >=").append(bp.defaults.minLootGeValue).append("gp");
+            }
+        }
+        if (!bp.stateMachine.dropItemNames.isEmpty())
+        {
+            sb.append(" · Drop: ").append(String.join(", ", bp.stateMachine.dropItemNames));
+        }
+        if (bp.stateMachine.hasBanking)
+        {
+            sb.append(" · Bank: ").append(LocationCatalog.formatBankName(bp.defaults.bankLocationName));
+        }
+        else
+        {
+            sb.append(" · No bank");
+        }
+        if (intent != null && !intent.summaryNotes.isEmpty())
+        {
+            sb.append(" · Prompt: ").append(String.join("; ", intent.summaryNotes));
+        }
+        return sb.toString();
     }
 
     private void buildFromSettingsAsync(boolean sideload)
@@ -376,7 +805,7 @@ public class DroScriptMakerPlugin extends Plugin
             return;
         }
 
-        setStatus(sideload ? "Compiling State Machine & sideloading JAR..." : "Compiling standalone State Machine JAR...");
+        setStatus(sideload ? "Compiling & sideloading..." : "Compiling standalone JAR...");
         submitWorker(() ->
         {
             try
@@ -388,8 +817,7 @@ public class DroScriptMakerPlugin extends Plugin
                     return;
                 }
 
-                AnalysisResult res = readAndAnalyze(targets);
-                ScriptBlueprint bp = SettingsBlueprintAssembler.apply(res.blueprint, captureUserOptions());
+                ScriptBlueprint bp = compileBlueprint(targets);
                 if (bp.enabledStepCount() == 0)
                 {
                     failStatus("Recording had 0 actionable steps — keep [Dro] Recorder on default settings.");
@@ -453,7 +881,7 @@ public class DroScriptMakerPlugin extends Plugin
     private void exportJavaSourceAsync()
     {
         if (!busy.compareAndSet(false, true)) return;
-        setStatus("Exporting State Machine Java source...");
+        setStatus("Exporting Java source...");
         submitWorker(() ->
         {
             try
@@ -464,8 +892,7 @@ public class DroScriptMakerPlugin extends Plugin
                     failStatus("No recording found to export.");
                     return;
                 }
-                AnalysisResult res = readAndAnalyze(targets);
-                ScriptBlueprint bp = SettingsBlueprintAssembler.apply(res.blueprint, captureUserOptions());
+                ScriptBlueprint bp = compileBlueprint(targets);
                 Path dir = AsmPluginJarBuilder.exportJavaSources(bp, getSourcesFolder());
                 String msg = "Exported Java source to " + dir.getFileName();
                 setStatus(msg);
@@ -515,10 +942,23 @@ public class DroScriptMakerPlugin extends Plugin
     private Path resolveExistingPath(String raw)
     {
         if (raw == null || raw.trim().isEmpty()) return null;
-        Path direct = Path.of(raw.trim());
-        if (Files.exists(direct)) return direct;
-        Path underRoot = getRecordingsFolder().resolve(raw.trim());
-        return Files.exists(underRoot) ? underRoot : null;
+        String trimmed = raw.trim();
+        try
+        {
+            Path candidate = Path.of(trimmed);
+            if (!candidate.isAbsolute())
+            {
+                Path underRoot = getRecordingsFolder().resolve(candidate);
+                if (Files.exists(underRoot)) return underRoot;
+            }
+            if (Files.exists(candidate)) return candidate;
+            Path underRoot = getRecordingsFolder().resolve(trimmed);
+            return Files.exists(underRoot) ? underRoot : null;
+        }
+        catch (InvalidPathException ignored)
+        {
+            return null;
+        }
     }
 
     private int findNextEmptyStackSlot()
@@ -610,15 +1050,47 @@ public class DroScriptMakerPlugin extends Plugin
         return false;
     }
 
+    private ExecutorService getOrCreateWorker()
+    {
+        synchronized (workerLock)
+        {
+            if (worker == null || worker.isShutdown())
+            {
+                worker = Executors.newSingleThreadExecutor(r ->
+                {
+                    Thread t = new Thread(r, "DroScriptMaker-Worker");
+                    t.setDaemon(true);
+                    return t;
+                });
+            }
+            return worker;
+        }
+    }
+
+    void shutdownWorker()
+    {
+        ExecutorService exec;
+        synchronized (workerLock)
+        {
+            exec = worker;
+            worker = null;
+        }
+        if (exec != null)
+        {
+            exec.shutdownNow();
+        }
+    }
+
     private void submitWorker(Runnable task)
     {
-        ExecutorService exec = worker;
-        if (exec == null || exec.isShutdown())
+        try
+        {
+            getOrCreateWorker().submit(task);
+        }
+        catch (RuntimeException rejected)
         {
             busy.set(false);
-            return;
         }
-        exec.submit(task);
     }
 
     private void setStatus(String message) { setConfigValue("buildStatus", message); }
@@ -635,7 +1107,162 @@ public class DroScriptMakerPlugin extends Plugin
         if (configManager != null && value != null)
         {
             configManager.setConfiguration(DroScriptMakerConfig.GROUP, key, value);
+            requestSettingsPanelRefresh();
         }
+    }
+
+    /**
+     * Microbot's MicrobotConfigPanel only populates fields inside rebuild() and does not listen to
+     * ConfigChanged. Coalesce a safe EDT rebuild of the open [Dro] Script Maker settings panel so
+     * Selected recording, Script name, auto-detected options, stack slots, and Status update live.
+     */
+    private void requestSettingsPanelRefresh()
+    {
+        if (GraphicsEnvironment.isHeadless())
+        {
+            return;
+        }
+        if (!refreshPending.compareAndSet(false, true))
+        {
+            return;
+        }
+        SwingUtilities.invokeLater(() ->
+        {
+            refreshPending.set(false);
+            refreshOpenConfigPanels();
+        });
+    }
+
+    private void refreshOpenConfigPanels()
+    {
+        try
+        {
+            for (Window window : Window.getWindows())
+            {
+                if (window != null && window.isShowing())
+                {
+                    refreshMatchingConfigPanels(window);
+                }
+            }
+        }
+        catch (Throwable ignored)
+        {
+        }
+    }
+
+    private void refreshMatchingConfigPanels(Container container)
+    {
+        if (isMatchingConfigPanel(container))
+        {
+            rebuildConfigPanelPreservingScroll(container);
+            return;
+        }
+        for (Component child : container.getComponents())
+        {
+            if (child instanceof Container && child.isShowing())
+            {
+                refreshMatchingConfigPanels((Container) child);
+            }
+        }
+    }
+
+    boolean isMatchingConfigPanel(Component component)
+    {
+        if (component == null)
+        {
+            return false;
+        }
+        String className = component.getClass().getName();
+        if (!MICROBOT_CONFIG_PANEL_CLASS.equals(className) && !RUNELITE_CONFIG_PANEL_CLASS.equals(className))
+        {
+            return false;
+        }
+        try
+        {
+            Field field = component.getClass().getDeclaredField("pluginConfig");
+            field.setAccessible(true);
+            Object descriptor = field.get(component);
+            if (descriptor == null)
+            {
+                return false;
+            }
+            Method getPlugin = descriptor.getClass().getMethod("getPlugin");
+            if (getPlugin.invoke(descriptor) == this)
+            {
+                return true;
+            }
+            Method getConfigDescriptor = descriptor.getClass().getMethod("getConfigDescriptor");
+            Object cd = getConfigDescriptor.invoke(descriptor);
+            if (cd instanceof ConfigDescriptor)
+            {
+                ConfigGroup group = ((ConfigDescriptor) cd).getGroup();
+                return group != null && DroScriptMakerConfig.GROUP.equals(group.value());
+            }
+        }
+        catch (Throwable ignored)
+        {
+        }
+        return false;
+    }
+
+    static boolean rebuildConfigPanelPreservingScroll(Container panel)
+    {
+        if (panel == null)
+        {
+            return false;
+        }
+        try
+        {
+            JScrollPane scrollPane = findScrollPane(panel);
+            int scrollValue = scrollPane != null && scrollPane.getVerticalScrollBar() != null
+                    ? scrollPane.getVerticalScrollBar().getValue()
+                    : -1;
+
+            Method rebuild = panel.getClass().getDeclaredMethod("rebuild");
+            rebuild.setAccessible(true);
+            rebuild.invoke(panel);
+            panel.revalidate();
+            panel.repaint();
+
+            if (scrollPane != null && scrollValue >= 0)
+            {
+                final int saved = scrollValue;
+                SwingUtilities.invokeLater(() ->
+                {
+                    JScrollBar bar = scrollPane.getVerticalScrollBar();
+                    if (bar != null)
+                    {
+                        bar.setValue(Math.min(saved, bar.getMaximum()));
+                    }
+                });
+            }
+            return true;
+        }
+        catch (Throwable ignored)
+        {
+            return false;
+        }
+    }
+
+    private static JScrollPane findScrollPane(Container container)
+    {
+        for (Component child : container.getComponents())
+        {
+            if (child instanceof JScrollPane)
+            {
+                return (JScrollPane) child;
+            }
+        }
+        Container parent = container.getParent();
+        while (parent != null)
+        {
+            if (parent instanceof JScrollPane)
+            {
+                return (JScrollPane) parent;
+            }
+            parent = parent.getParent();
+        }
+        return null;
     }
 
     private static void logNotice(String msg)

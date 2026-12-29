@@ -1,0 +1,366 @@
+package net.runelite.client.plugins.microbot.droscriptmaker;
+
+import java.io.IOException;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.atomic.AtomicInteger;
+import javax.swing.JFileChooser;
+import javax.swing.JPanel;
+import net.runelite.client.eventbus.EventBus;
+import net.runelite.client.events.ConfigChanged;
+import net.runelite.client.events.ExternalPluginsChanged;
+import net.runelite.client.plugins.microbot.droscriptmaker.analysis.MicrobotApiMatcher;
+import net.runelite.client.plugins.microbot.droscriptmaker.analysis.RecordingAnalyzer;
+import net.runelite.client.plugins.microbot.droscriptmaker.analysis.SpellAndPrayerCatalog;
+import net.runelite.client.plugins.microbot.droscriptmaker.builder.JavaSourceGenerator;
+import net.runelite.client.plugins.microbot.droscriptmaker.builder.SettingsBlueprintAssembler;
+import net.runelite.client.plugins.microbot.droscriptmaker.io.DroRecordingDiscovery;
+import net.runelite.client.plugins.microbot.droscriptmaker.io.ParsedRecording;
+import net.runelite.client.plugins.microbot.droscriptmaker.io.RecordedEvent;
+import net.runelite.client.plugins.microbot.droscriptmaker.model.AnalysisResult;
+import net.runelite.client.plugins.microbot.droscriptmaker.model.OverlayStyle;
+import net.runelite.client.plugins.microbot.droscriptmaker.model.ScriptArchetype;
+import net.runelite.client.plugins.microbot.droscriptmaker.model.ScriptBlueprint;
+import net.runelite.client.plugins.microbot.droscriptmaker.model.ScriptStep;
+import net.runelite.client.plugins.microbot.droscriptmaker.model.StepActionType;
+import net.runelite.client.plugins.microbot.droscriptmaker.model.WaitCondition;
+import net.runelite.client.plugins.microbot.droscriptmaker.template.GeneratedStepExecutor;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
+
+import static org.junit.jupiter.api.Assertions.*;
+
+class DroScriptMakerSettingsAndPlatformTest
+{
+    @Test
+    void settingsButtonsDispatchWhilePluginIsDisabledAndStopAfterUninstall()
+    {
+        EventBus bus = new EventBus();
+        AtomicBoolean installed = new AtomicBoolean(true);
+        AtomicBoolean edt = new AtomicBoolean(true);
+        List<String> dispatched = new ArrayList<>();
+        AtomicInteger uninstalledCalls = new AtomicInteger();
+
+        var actions = new DroScriptMakerPlugin.SettingsActions(
+                bus,
+                installed::get,
+                edt::get,
+                dispatched::add,
+                uninstalledCalls::incrementAndGet);
+        bus.register(actions);
+
+        bus.post(buttonEvent("selectRecording", "uuid-0", "uuid-1"));
+        bus.post(buttonEvent("openRecordingsFolder", "uuid-0", "uuid-2"));
+        bus.post(buttonEvent("useLatestRecording", "uuid-0", "uuid-3"));
+        assertEquals(List.of("selectRecording", "openRecordingsFolder", "useLatestRecording"), dispatched);
+
+        // Ignored events: startup defaults (oldValue == null), reset unset (newValue == null), unchanged, scoped, non-EDT
+        bus.post(buttonEvent("openRecordingsFolder", null, "default-uuid"));
+        bus.post(buttonEvent("openRecordingsFolder", "uuid-2", null));
+        bus.post(buttonEvent("openRecordingsFolder", "uuid-2", "uuid-2"));
+        ConfigChanged scoped = buttonEvent("openRecordingsFolder", "uuid-2", "uuid-3");
+        scoped.setProfile("rsprofile.xyz");
+        bus.post(scoped);
+        edt.set(false);
+        bus.post(buttonEvent("buildAndSideload", "uuid-0", "uuid-4"));
+        assertEquals(3, dispatched.size());
+
+        // Uninstall cleanly unregisters and disposes worker
+        edt.set(true);
+        installed.set(false);
+        bus.post(new ExternalPluginsChanged());
+        bus.post(buttonEvent("openBuildsFolder", "uuid-0", "uuid-5"));
+        assertEquals(1, uninstalledCalls.get());
+        assertEquals(3, dispatched.size());
+    }
+
+    @Test
+    void normalizeSelectedRecordingPathMapsSessionFilesToSessionDirectory(@TempDir Path tempDir) throws IOException
+    {
+        Path sessionDir = tempDir.resolve("20261228-181152-080");
+        Files.createDirectories(sessionDir);
+        Path eventsGz = sessionDir.resolve("events.jsonl.gz");
+        Path sessionGz = sessionDir.resolve("session.jsonl.gz");
+        Files.write(eventsGz, new byte[]{1});
+        Files.write(sessionGz, new byte[]{1});
+
+        assertEquals(sessionDir.toAbsolutePath().normalize(),
+                DroRecordingDiscovery.normalizeSelectedRecordingPath(eventsGz));
+        assertEquals(sessionDir.toAbsolutePath().normalize(),
+                DroRecordingDiscovery.normalizeSelectedRecordingPath(sessionGz));
+        assertEquals(sessionDir.toAbsolutePath().normalize(),
+                DroRecordingDiscovery.normalizeSelectedRecordingPath(sessionDir));
+
+        // Standalone custom file outside a session directory stays as-is
+        Path standalone = tempDir.resolve("custom-capture.jsonl.gz");
+        Files.write(standalone, new byte[]{1});
+        assertEquals(standalone.toAbsolutePath().normalize(),
+                DroRecordingDiscovery.normalizeSelectedRecordingPath(standalone));
+    }
+
+    @Test
+    void fileChooserShowsHiddenDotDirectoriesLikeRunelite(@TempDir Path tempDir)
+    {
+        JFileChooser chooser = DroScriptMakerPlugin.createRecordingChooser(tempDir, "Pick recording");
+        assertFalse(chooser.isFileHidingEnabled(), "Hidden folders like ~/.runelite must stay navigable");
+        assertEquals(JFileChooser.FILES_AND_DIRECTORIES, chooser.getFileSelectionMode());
+        assertEquals("Select Recording", chooser.getApproveButtonText());
+    }
+
+    @Test
+    void rebuildConfigPanelPreservingScrollInvokesRebuildOnPanel()
+    {
+        AtomicInteger rebuildCount = new AtomicInteger();
+        JPanel fakeConfigPanel = new JPanel()
+        {
+            @SuppressWarnings("unused")
+            private void rebuild()
+            {
+                rebuildCount.incrementAndGet();
+            }
+        };
+
+        assertTrue(DroScriptMakerPlugin.rebuildConfigPanelPreservingScroll(fakeConfigPanel));
+        assertEquals(1, rebuildCount.get());
+    }
+
+    @Test
+    void equipmentTabNonItemButtonBecomesWidgetClickNotEquipmentInteract()
+    {
+        ParsedRecording rec = new ParsedRecording();
+        RecordedEvent click = new RecordedEvent();
+        click.type = "menu_click";
+        click.tick = 100;
+        click.action = "CC_OP";
+        click.option = "View equipment stats";
+        click.target = "";
+        click.cleanTarget = "";
+        click.param1 = (387 << 16) | 1; // Equipment tab interface 387, child 1
+        click.itemId = -1;
+        rec.events.add(click);
+
+        MicrobotApiMatcher.MatchOutput out = MicrobotApiMatcher.match(rec, false);
+        assertEquals(1, out.steps.size());
+        ScriptStep step = out.steps.get(0);
+        assertEquals(StepActionType.WIDGET_CLICK, step.type);
+        assertEquals(387, step.widgetGroup);
+        assertEquals(1, step.widgetChild);
+        assertEquals(WaitCondition.NONE, step.waitCondition);
+    }
+
+    @Test
+    void combatSpellOnNpcResolvesToRs2CombatSpellsWithWidgetFallbackAndCleanJavaSource()
+    {
+        assertEquals("WIND_STRIKE", SpellAndPrayerCatalog.matchRs2Spell("Wind Strike"));
+        assertTrue(SpellAndPrayerCatalog.isCombatSpell("WIND_STRIKE"));
+
+        ParsedRecording rec = new ParsedRecording();
+
+        RecordedEvent castSelect = new RecordedEvent();
+        castSelect.type = "menu_click";
+        castSelect.tick = 200;
+        castSelect.action = "WIDGET_TARGET";
+        castSelect.option = "Cast";
+        castSelect.target = "<col=00ff00>Wind Strike</col>";
+        castSelect.cleanTarget = "Wind Strike";
+        castSelect.param1 = (218 << 16) | 11; // Spellbook widget 218:11
+        rec.events.add(castSelect);
+
+        RecordedEvent castNpc = new RecordedEvent();
+        castNpc.type = "menu_click";
+        castNpc.tick = 201;
+        castNpc.action = "WIDGET_TARGET_ON_NPC";
+        castNpc.option = "Cast";
+        castNpc.target = "Wind Strike -> Chicken";
+        castNpc.cleanTarget = "Wind Strike -> Chicken";
+        castNpc.resolvedNpcId = 3316;
+        castNpc.resolvedNpcName = "Chicken";
+        rec.events.add(castNpc);
+
+        MicrobotApiMatcher.MatchOutput out = MicrobotApiMatcher.match(rec, false);
+        assertEquals(1, out.steps.size());
+        ScriptStep step = out.steps.get(0);
+        assertEquals(StepActionType.CAST_SPELL_ON_NPC, step.type);
+        assertEquals("WIND_STRIKE", step.spellName);
+        assertEquals(218, step.widgetGroup);
+        assertEquals(11, step.widgetChild);
+
+        String snippet = JavaSourceGenerator.renderStepSnippet(step);
+        assertTrue(snippet.contains("Rs2CombatSpells.WIND_STRIKE"), "Expected Rs2CombatSpells enum, got: " + snippet);
+        assertFalse(snippet.contains("Wind Strike"), "Generated Java enum must not contain spaces: " + snippet);
+    }
+
+    @Test
+    void matchesLootNameToleratesUserTypedPluralsAndSubstrings()
+    {
+        List<String> wants = List.of("feathers", "raw chicken", "cowhides");
+        assertTrue(GeneratedStepExecutor.matchesLootName("Feather", wants));
+        assertTrue(GeneratedStepExecutor.matchesLootName("Raw chicken", wants));
+        assertTrue(GeneratedStepExecutor.matchesLootName("Cowhide", wants));
+        assertFalse(GeneratedStepExecutor.matchesLootName("Bones", wants));
+        assertFalse(GeneratedStepExecutor.matchesLootName("", wants));
+    }
+
+    @Test
+    void wideCombatCookingRecordingBoundsWorkZoneStripsNoiseCollapsesVariantsAndWaitsForMakeAll()
+    {
+        ParsedRecording rec = new ParsedRecording();
+        rec.sessionName = "chickens-and-cows";
+
+        // Chicken kill + Feather (15) loot + Auto retaliate toggle + Cooking pot -> Make-All + interleaved Cows & Cow calves + All Settings noise
+        rec.events.add(npcAttack(10, "Chicken", 1173, 3233, 3296));
+        rec.events.add(groundTake(15, "Feather (15)", 314, 3233, 3296));
+        rec.events.add(widgetClick(18, 593, 32, "Auto retaliate"));
+        rec.events.add(itemTarget(22, "Raw chicken", 2138));
+        rec.events.add(itemOnObject(23, "Raw chicken", "Cooking pot", 26180, 3225, 3290));
+        rec.events.add(widgetClick(26, 270, 14, "Cook"));
+        rec.events.add(npcAttack(40, "Cow", 2790, 3254, 3269));
+        rec.events.add(npcAttack(50, "Cow calf", 2794, 3261, 3270));
+        rec.events.add(npcAttack(60, "Cow", 2790, 3258, 3265));
+        rec.events.add(npcAttack(70, "Cow calf", 2794, 3260, 3273));
+        rec.events.add(npcAttack(80, "Cow", 2793, 3262, 3277));
+        rec.events.add(widgetClick(90, 134, 11, "Search"));
+
+        AnalysisResult res = RecordingAnalyzer.analyze(rec, true, true, "droplugins", OverlayStyle.DRO_BRASS);
+        ScriptBlueprint bp = res.blueprint;
+
+        assertEquals(ScriptArchetype.COMBAT_LOOT_BANK, bp.stateMachine.archetype);
+        // Work zone bounding circle must cover both Chicken coop (3233, 3296) and Cow pen (3262, 3277)
+        int distChicken = Math.max(Math.abs(3233 - bp.stateMachine.workAnchorX), Math.abs(3296 - bp.stateMachine.workAnchorY));
+        int distCow = Math.max(Math.abs(3262 - bp.stateMachine.workAnchorX), Math.abs(3277 - bp.stateMachine.workAnchorY));
+        assertTrue(bp.stateMachine.workRadius >= distChicken, "workRadius must cover chickens");
+        assertTrue(bp.stateMachine.workRadius >= distCow, "workRadius must cover cows");
+
+        // Auto retaliate (593:32) and All Settings (134:11) must NOT appear in work steps
+        assertTrue(bp.steps.stream().noneMatch(s -> s.type == StepActionType.WIDGET_CLICK),
+                "Combat options & settings noise clicks must be stripped from repeating work steps");
+
+        // Feather (15) must normalize cleanly to Feather
+        assertTrue(bp.defaults.lootItemNames.contains("Feather"));
+        assertFalse(bp.defaults.lootItemNames.contains("(15)"));
+
+        // Interleaved Cow / Cow calf attacks collapse from 5 down to 2
+        long cowAttacks = bp.steps.stream()
+                .filter(s -> s.type == StepActionType.INTERACT_NPC && s.targetName.toLowerCase().startsWith("cow"))
+                .count();
+        assertEquals(2, cowAttacks, "Alternating Cow / Cow calf run should collapse to 1 Cow + 1 Cow calf");
+
+        // Use Raw chicken on Cooking pot before Make-All must wait for dialogue
+        ScriptStep cookUse = bp.steps.stream()
+                .filter(s -> s.type == StepActionType.USE_ITEM_ON_OBJECT)
+                .findFirst().orElseThrow();
+        assertEquals(WaitCondition.WAIT_FOR_DIALOGUE, cookUse.waitCondition);
+    }
+
+    @Test
+    void stageProgressionDoesNotGetHijackedByAutoBankWhenFull()
+    {
+        ScriptBlueprint bp = new ScriptBlueprint();
+        bp.pluginName = "Tutorial Run";
+        bp.stateMachine.archetype = ScriptArchetype.STAGE_PROGRESSION;
+        bp.stateMachine.hasBanking = false;
+        bp.stateMachine.stopOnCompletion = true;
+        ScriptStep step = new ScriptStep();
+        step.type = StepActionType.INTERACT_NPC;
+        step.targetName = "Gielinor Guide";
+        step.action = "Talk-to";
+        bp.steps.add(step);
+
+        SettingsBlueprintAssembler.UserOptions opt = new SettingsBlueprintAssembler.UserOptions();
+        opt.autoBankWhenFull = true;
+        SettingsBlueprintAssembler.apply(bp, opt);
+
+        assertFalse(bp.stateMachine.hasBanking, "STAGE_PROGRESSION must never auto-add bank trips");
+        assertTrue(bp.whenFullSteps.isEmpty());
+    }
+
+    private static RecordedEvent npcAttack(int tick, String name, int id, int x, int y)
+    {
+        RecordedEvent e = new RecordedEvent();
+        e.type = "menu_click";
+        e.tick = tick;
+        e.action = "NPC_SECOND_OPTION";
+        e.option = "Attack";
+        e.target = name + " (level-2)";
+        e.cleanTarget = name + " (level-2)";
+        e.resolvedNpcId = id;
+        e.resolvedNpcName = name;
+        e.targetWorldX = x;
+        e.targetWorldY = y;
+        e.targetWorldPlane = 0;
+        return e;
+    }
+
+    private static RecordedEvent groundTake(int tick, String rawTarget, int id, int x, int y)
+    {
+        RecordedEvent e = new RecordedEvent();
+        e.type = "menu_click";
+        e.tick = tick;
+        e.action = "GROUND_ITEM_THIRD_OPTION";
+        e.option = "Take";
+        e.target = rawTarget;
+        e.cleanTarget = rawTarget;
+        e.identifier = id;
+        e.targetWorldX = x;
+        e.targetWorldY = y;
+        e.targetWorldPlane = 0;
+        return e;
+    }
+
+    private static RecordedEvent widgetClick(int tick, int group, int child, String option)
+    {
+        RecordedEvent e = new RecordedEvent();
+        e.type = "menu_click";
+        e.tick = tick;
+        e.action = "CC_OP";
+        e.option = option;
+        e.target = "";
+        e.cleanTarget = "";
+        e.param1 = (group << 16) | child;
+        return e;
+    }
+
+    private static RecordedEvent itemTarget(int tick, String name, int id)
+    {
+        RecordedEvent e = new RecordedEvent();
+        e.type = "menu_click";
+        e.tick = tick;
+        e.action = "WIDGET_TARGET";
+        e.option = "Use";
+        e.target = name;
+        e.cleanTarget = name;
+        e.itemId = id;
+        e.param1 = (149 << 16);
+        return e;
+    }
+
+    private static RecordedEvent itemOnObject(int tick, String itemName, String objName, int objId, int x, int y)
+    {
+        RecordedEvent e = new RecordedEvent();
+        e.type = "menu_click";
+        e.tick = tick;
+        e.action = "WIDGET_TARGET_ON_GAME_OBJECT";
+        e.option = "Use";
+        e.target = itemName + " -> " + objName;
+        e.cleanTarget = itemName + " -> " + objName;
+        e.resolvedId = objId;
+        e.resolvedObjectName = objName;
+        e.targetWorldX = x;
+        e.targetWorldY = y;
+        e.targetWorldPlane = 0;
+        return e;
+    }
+
+    private static ConfigChanged buttonEvent(String key, String oldValue, String newValue)
+    {
+        ConfigChanged event = new ConfigChanged();
+        event.setGroup(DroScriptMakerConfig.GROUP);
+        event.setKey(key);
+        event.setOldValue(oldValue);
+        event.setNewValue(newValue);
+        return event;
+    }
+}

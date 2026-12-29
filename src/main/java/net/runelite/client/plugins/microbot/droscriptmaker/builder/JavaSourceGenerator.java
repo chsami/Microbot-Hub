@@ -2,7 +2,9 @@ package net.runelite.client.plugins.microbot.droscriptmaker.builder;
 
 import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
+import net.runelite.client.plugins.microbot.droscriptmaker.analysis.SpellAndPrayerCatalog;
 import net.runelite.client.plugins.microbot.droscriptmaker.model.ScriptBlueprint;
 import net.runelite.client.plugins.microbot.droscriptmaker.model.ScriptStep;
 import net.runelite.client.plugins.microbot.droscriptmaker.model.WaitCondition;
@@ -287,11 +289,11 @@ public final class JavaSourceGenerator
             case ALCH_ITEM:
                 return "Rs2Magic.alch(\"" + esc(s.targetName) + "\");";
             case CAST_SPELL:
-                return "Rs2Magic.cast(Rs2Spells." + esc(s.spellName) + ");";
+                return "Rs2Magic.cast(" + renderSpellRef(s.spellName) + ");";
             case CAST_SPELL_ON_ITEM:
-                return "Rs2Magic.cast(Rs2Spells." + esc(s.spellName) + "); Rs2Inventory.interact(\"" + esc(s.targetName) + "\");";
+                return "Rs2Magic.cast(" + renderSpellRef(s.spellName) + "); Rs2Inventory.interact(\"" + esc(s.targetName) + "\");";
             case CAST_SPELL_ON_NPC:
-                return "Rs2Magic.cast(Rs2Spells." + esc(s.spellName) + "); Microbot.getRs2NpcCache().query().withName(\"" + esc(s.targetName) + "\").nearest().click();";
+                return "Rs2Magic.cast(" + renderSpellRef(s.spellName) + "); Microbot.getRs2NpcCache().query().withName(\"" + esc(s.targetName) + "\").nearest().click();";
             case TOGGLE_PRAYER:
                 return "Rs2Prayer.toggle(Rs2PrayerEnum." + esc(s.prayerName) + ", " + s.toggleOn + ");";
             case TOGGLE_QUICK_PRAYER:
@@ -304,6 +306,16 @@ public final class JavaSourceGenerator
             default:
                 return "sleep(" + s.delayAfterMs + ");";
         }
+    }
+
+    private static String renderSpellRef(String spellName)
+    {
+        if (spellName == null || spellName.trim().isEmpty())
+        {
+            return "Rs2Spells.HIGH_LEVEL_ALCHEMY";
+        }
+        String normalized = spellName.trim().toUpperCase(Locale.ROOT).replaceAll("[^A-Z0-9]+", "_");
+        return (SpellAndPrayerCatalog.isCombatSpell(normalized) ? "Rs2CombatSpells." : "Rs2Spells.") + normalized;
     }
 
     private static String joinQuoted(List<String> list)

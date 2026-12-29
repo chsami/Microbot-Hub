@@ -145,6 +145,63 @@ public class GeneratedScriptTemplate extends Script
         return sm != null && (sm.hasBanking || !bankSteps.isEmpty() || !returnToBankSteps.isEmpty());
     }
 
+    boolean isBankSuppliedProcessingMode()
+    {
+        return sm != null && "PROCESS_BANK".equals(sm.archetype);
+    }
+
+    boolean isRepeatingGatherOrCombatMode()
+    {
+        if (sm == null || sm.archetype == null) return false;
+        return "COMBAT_LOOT_BANK".equals(sm.archetype)
+                || "GATHER_BANK".equals(sm.archetype)
+                || "GATHER_DROP".equals(sm.archetype);
+    }
+
+    /** True when the work loop itself cooks or processes gathered/looted items into food. */
+    private boolean hasInLoopFoodProduction()
+    {
+        if (!isRepeatingGatherOrCombatMode()) return false;
+        for (GeneratedBlueprintModels.Step s : workSteps)
+        {
+            if (s == null || !s.enabled) continue;
+            if ("MAKE_ALL_DIALOG".equals(s.type) || "USE_ITEM_ON_OBJECT".equals(s.type))
+            {
+                String target = (s.targetName == null ? "" : s.targetName.toLowerCase(Locale.ROOT));
+                String secondary = (s.secondaryItemName == null ? "" : s.secondaryItemName.toLowerCase(Locale.ROOT));
+                String cond = (s.conditionItemName == null ? "" : s.conditionItemName.toLowerCase(Locale.ROOT));
+                if (target.contains("range") || target.contains("fire") || target.contains("cooking")
+                        || target.contains("raw ") || secondary.contains("raw ") || cond.contains("raw "))
+                {
+                    return true;
+                }
+            }
+        }
+        return false;
+    }
+
+    private boolean hasRecordedBankWithdraw()
+    {
+        for (GeneratedBlueprintModels.Step s : bankSteps)
+        {
+            if (s != null && s.enabled && ("BANK_WITHDRAW".equals(s.type) || "BANK_WITHDRAW_LIST".equals(s.type)))
+            {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private boolean canDeferMissingFoodForInLoopCooking()
+    {
+        if (config.useInventorySetup() || hasRecordedBankWithdraw() || !hasInLoopFoodProduction())
+        {
+            return false;
+        }
+        double hpPct = Rs2Player.getHealthPercentage();
+        return hpPct <= 0 || hpPct > (config.eatAtHpPercent() + 10);
+    }
+
     /**
      * Live OSRS state resolver evaluated on every tick.
      */
@@ -183,7 +240,18 @@ public class GeneratedScriptTemplate extends Script
             }
         }
 
-        // 4. Banking / Resupply trigger (live inventory, food, prayer, and input item evaluation)
+        // 4. Drop junk items (e.g. Burnt chicken, Bones recorded as dropped) before banking or when clutter builds up
+        if (!"GATHER_DROP".equals(archetype) && !multiStage && !Rs2Player.isInCombat()
+                && sm.dropItemNames != null && !sm.dropItemNames.isEmpty())
+        {
+            int dropCount = executor.countDropItems(sm.dropItemNames);
+            if (dropCount >= 2 || (Rs2Inventory.isFull() && dropCount > 0))
+            {
+                return State.DROP_INVENTORY;
+            }
+        }
+
+        // 5. Banking / Resupply trigger (live inventory, food, prayer, and input item evaluation)
         if (sm.hasBanking && needsBanking(archetype))
         {
             if (!returnToBankSteps.isEmpty() && isFarFromBank())
@@ -193,34 +261,38 @@ public class GeneratedScriptTemplate extends Script
             return State.BANK_AND_RESUPPLY;
         }
 
-        // 5. Power-drop trigger (GATHER_DROP archetype)
+        // 6. Power-drop trigger (GATHER_DROP archetype)
         if ("GATHER_DROP".equals(archetype) && Rs2Inventory.isFull())
         {
             return State.DROP_INVENTORY;
         }
 
-        // 6. Travel to activity zone when far away or on a different plane
+        // 7. Travel to activity zone when far away or on a different plane
         if (!sequential && sm.hasWorkAnchor() && !isAtWorkZone())
         {
             return State.TRAVEL_TO_WORK;
         }
 
-        // 7. Live ground looting at the work zone when inventory isn't full and not locked in combat
+        // 8. Live ground looting around the player's current position when not full or locked in combat
         if (!Rs2Inventory.isFull() && !Rs2Player.isInCombat() && shouldCheckLoot()
-                && executor.hasGroundLootNearby(workAnchorPoint(), sm.lootRadius))
+                && executor.hasGroundLootNearby(lootSearchCenter(), sm.lootRadius))
         {
             return State.LOOT;
         }
 
-        // 8. Core repeating activity
+        // 9. Core repeating activity
         return State.WORK;
     }
 
     private boolean needsBanking(String archetype)
     {
-        if (missingSupply() != null)
+        String missing = missingSupply();
+        if (missing != null)
         {
-            return true;
+            if (!"food".equals(missing) || !canDeferMissingFoodForInLoopCooking())
+            {
+                return true;
+            }
         }
         if ("PROCESS_BANK".equals(archetype))
         {
@@ -241,13 +313,34 @@ public class GeneratedScriptTemplate extends Script
         return config.minLootGeValue() > 0;
     }
 
+    private WorldPoint lootSearchCenter()
+    {
+        WorldPoint here = Rs2Player.getWorldLocation();
+        return here != null ? here : workAnchorPoint();
+    }
+
     private boolean isAtWorkZone()
     {
         WorldPoint anchor = workAnchorPoint();
         if (anchor == null) return true;
         WorldPoint here = Rs2Player.getWorldLocation();
         if (here == null) return true;
-        return here.getPlane() == anchor.getPlane() && here.distanceTo(anchor) <= Math.max(8, sm.workRadius);
+        if (here.getPlane() == anchor.getPlane() && here.distanceTo(anchor) <= Math.max(15, sm.workRadius))
+        {
+            return true;
+        }
+        for (GeneratedBlueprintModels.Step s : workSteps)
+        {
+            if (s != null && s.enabled && s.hasWorldAnchor() && s.worldPlane == here.getPlane())
+            {
+                WorldPoint stepPt = new WorldPoint(s.worldX, s.worldY, s.worldPlane);
+                if (here.distanceTo(stepPt) <= 20)
+                {
+                    return true;
+                }
+            }
+        }
+        return false;
     }
 
     private boolean isFarFromBank()
@@ -428,7 +521,7 @@ public class GeneratedScriptTemplate extends Script
         if (!Global.sleepUntil(() -> missingSupply() == null, 2000))
         {
             String missing = missingSupply();
-            if (missing != null)
+            if (missing != null && (!"food".equals(missing) || !canDeferMissingFoodForInLoopCooking()))
             {
                 status = "Out of " + missing;
                 Microbot.log("[" + getPluginTitle() + "] Stopping: no " + missing + " in your inventory after banking."
@@ -488,18 +581,26 @@ public class GeneratedScriptTemplate extends Script
 
     private void runLootState()
     {
+        WorldPoint center = lootSearchCenter();
         currentStepLabel = "Loot Ground Drops";
         nextStepLabel = workSteps.isEmpty() ? "Work" : workSteps.get(0).displayLabel();
-        activeTargetTile = workAnchorPoint();
-        executor.executeLiveLoot(workAnchorPoint(), sm.lootRadius);
+        activeTargetTile = center;
+        executor.executeLiveLoot(center, sm.lootRadius);
     }
 
     private void runDropState()
     {
-        currentStepLabel = "Drop Gathered Items";
+        currentStepLabel = "Drop Items";
         nextStepLabel = workSteps.isEmpty() ? "Work" : workSteps.get(0).displayLabel();
-        executor.executeDropInventory(sm.dropItemNames, sm.keepToolItems);
-        completedLoops++;
+        if ("GATHER_DROP".equals(sm.archetype))
+        {
+            executor.executeDropInventory(sm.dropItemNames, sm.keepToolItems);
+            completedLoops++;
+        }
+        else
+        {
+            executor.executeDropNamedItems(sm.dropItemNames);
+        }
     }
 
     private void runWorkState()

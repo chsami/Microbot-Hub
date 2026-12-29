@@ -21,6 +21,7 @@ import net.runelite.client.plugins.microbot.util.equipment.Rs2Equipment;
 import net.runelite.client.plugins.microbot.util.inventory.Rs2Inventory;
 import net.runelite.client.plugins.microbot.util.inventory.Rs2ItemModel;
 import net.runelite.client.plugins.microbot.util.keyboard.Rs2Keyboard;
+import net.runelite.client.plugins.microbot.util.magic.Rs2CombatSpells;
 import net.runelite.client.plugins.microbot.util.magic.Rs2Magic;
 import net.runelite.client.plugins.microbot.util.magic.Rs2Spells;
 import net.runelite.client.plugins.microbot.util.misc.Rs2Potion;
@@ -578,19 +579,76 @@ public final class GeneratedStepExecutor
             }
         }
 
-        // Unchecked 'Use Inventory Setup': keep currently worn gear untouched and bank loot/items.
-        if (step.keepItemNames != null && !step.keepItemNames.isEmpty())
+        // Unchecked 'Use Inventory Setup': keep currently worn gear, tools, and configured food/prayer potions,
+        // deposit loot, and restock food/prayer potions from bank when auto-eat/auto-prayer is enabled.
+        List<String> keep = new ArrayList<>();
+        if (step.keepItemNames != null)
         {
-            Rs2Bank.depositAllExcept(step.keepItemNames.toArray(new String[0]));
+            for (String item : step.keepItemNames)
+            {
+                if (item != null && !item.trim().isEmpty()) keep.add(item.trim());
+            }
+        }
+        if (config.enableAutoEat() && config.foodName() != null && !config.foodName().trim().isEmpty())
+        {
+            keep.add(config.foodName().trim());
+        }
+        if (config.enableAutoPrayer() && config.prayerPotionName() != null && !config.prayerPotionName().trim().isEmpty())
+        {
+            keep.add(config.prayerPotionName().trim());
+        }
+        if (!keep.isEmpty())
+        {
+            Rs2Bank.depositAllExcept(keep.toArray(new String[0]));
         }
         else
         {
             Rs2Bank.depositAll();
         }
         Global.sleep(350, 650);
+
+        restockConsumablesFromOpenBank();
+
         closeBankIfOpen();
         humanizer.waitIfMicrobotBreakActive(script);
         return StepResult.ok();
+    }
+
+    private void restockConsumablesFromOpenBank()
+    {
+        if (!Rs2Bank.isOpen()) return;
+        if (config.enableAutoEat() && !hasAnyConfiguredFood())
+        {
+            String food = config.foodName() == null ? "" : config.foodName().trim();
+            int empty = Math.max(0, Rs2Inventory.emptySlotCount());
+            int qty = Math.min(12, Math.max(4, empty / 2));
+            if (qty > 0 && !food.isEmpty() && Rs2Bank.hasItem(food))
+            {
+                Rs2Bank.withdrawX(food, qty);
+                Global.sleep(300, 550);
+            }
+        }
+        if (config.enableAutoPrayer() && !hasAnyConfiguredPrayerPotion())
+        {
+            String pot = config.prayerPotionName() == null ? "" : config.prayerPotionName().trim();
+            if (!pot.isEmpty() && Rs2Bank.hasItem(pot))
+            {
+                Rs2Bank.withdrawX(pot, 4);
+                Global.sleep(300, 550);
+            }
+            else
+            {
+                for (String variant : Rs2Potion.getPrayerPotionsVariants())
+                {
+                    if (variant != null && Rs2Bank.hasItem(variant))
+                    {
+                        Rs2Bank.withdrawX(variant, 4);
+                        Global.sleep(300, 550);
+                        break;
+                    }
+                }
+            }
+        }
     }
 
     private StepResult doBankWithdrawList(GeneratedBlueprintModels.Step step)
@@ -683,11 +741,7 @@ public final class GeneratedStepExecutor
             Rs2TileItemModel match = query.where(item ->
             {
                 if (item == null || item.getName() == null) return false;
-                String lower = item.getName().toLowerCase(Locale.ROOT);
-                for (String want : wantNames)
-                {
-                    if (lower.contains(want)) return true;
-                }
+                if (matchesLootName(item.getName(), wantNames)) return true;
                 return minGp > 0 && item.getTotalGeValue() >= minGp;
             }).nearest();
 
@@ -999,6 +1053,16 @@ public final class GeneratedStepExecutor
                 : (step.secondaryItemId > 0 && Rs2Inventory.contains(step.secondaryItemId));
         if (!hasItem)
         {
+            if (script.isRepeatingGatherOrCombatMode())
+            {
+                // In combat/gathering loops (e.g. cooking looted Raw chicken on a Cooking pot),
+                // skip cleanly when none of the optional drop/gathered item is in inventory yet.
+                return StepResult.ok();
+            }
+            if (script.isBankSuppliedProcessingMode() && script.hasWhenFullLane())
+            {
+                return StepResult.triggerWhenFull("Out of " + nonEmpty(itemName, "#" + step.secondaryItemId) + " — banking");
+            }
             return config.stopOnMissingSupplies()
                     ? StepResult.missingSupplies("Missing item: " + nonEmpty(itemName, "#" + step.secondaryItemId))
                     : StepResult.retry("Missing item");
@@ -1030,6 +1094,10 @@ public final class GeneratedStepExecutor
         String itemName = step.secondaryItemName == null ? "" : step.secondaryItemName.trim();
         if (!itemName.isEmpty() && !Rs2Inventory.contains(itemName))
         {
+            if (script.isRepeatingGatherOrCombatMode())
+            {
+                return StepResult.ok();
+            }
             return config.stopOnMissingSupplies()
                     ? StepResult.missingSupplies("Missing item: " + itemName)
                     : StepResult.retry("Missing item");
@@ -1109,6 +1177,14 @@ public final class GeneratedStepExecutor
         boolean hasB = !b.isEmpty() ? Rs2Inventory.contains(b) : (step.secondaryItemId > 0 && Rs2Inventory.contains(step.secondaryItemId));
         if (!hasA || !hasB)
         {
+            if (script.isRepeatingGatherOrCombatMode())
+            {
+                return StepResult.ok();
+            }
+            if (script.isBankSuppliedProcessingMode() && script.hasWhenFullLane())
+            {
+                return StepResult.triggerWhenFull("Out of " + (!hasA ? a : b) + " — banking");
+            }
             return config.stopOnMissingSupplies()
                     ? StepResult.missingSupplies("Missing combine materials: " + (!hasA ? a : b))
                     : StepResult.retry("Missing combine items");
@@ -1163,6 +1239,11 @@ public final class GeneratedStepExecutor
         if (spell != null)
         {
             return Rs2Magic.cast(spell) ? StepResult.ok() : StepResult.retry("Failed casting " + spell.name());
+        }
+        Rs2CombatSpells combatSpell = parseCombatSpell(step.spellName);
+        if (combatSpell != null)
+        {
+            return Rs2Magic.cast(combatSpell) ? StepResult.ok() : StepResult.retry("Failed casting " + combatSpell.name());
         }
         if (step.widgetGroup > 0 && step.widgetChild >= 0)
         {
@@ -1342,14 +1423,69 @@ public final class GeneratedStepExecutor
         Rs2TileItemModel match = query.where(item ->
         {
             if (item == null || item.getName() == null) return false;
-            String lower = item.getName().toLowerCase(Locale.ROOT);
-            for (String want : wantNames)
-            {
-                if (lower.contains(want)) return true;
-            }
+            if (matchesLootName(item.getName(), wantNames)) return true;
             return minGp > 0 && item.getTotalGeValue() >= minGp;
         }).nearest();
         return match != null;
+    }
+
+    /**
+     * Matches ground item names against user-configured loot filters, tolerating natural English
+     * plurals (e.g. "Feathers" -> "Feather", "Cowhides" -> "Cowhide") as well as substring matches.
+     */
+    public static boolean matchesLootName(String itemName, List<String> wantNames)
+    {
+        if (itemName == null || itemName.trim().isEmpty() || wantNames == null || wantNames.isEmpty())
+        {
+            return false;
+        }
+        String lower = itemName.trim().toLowerCase(Locale.ROOT);
+        for (String rawWant : wantNames)
+        {
+            if (rawWant == null) continue;
+            String want = rawWant.trim().toLowerCase(Locale.ROOT);
+            if (want.isEmpty()) continue;
+            if (lower.contains(want))
+            {
+                return true;
+            }
+            if (want.length() >= 4 && want.endsWith("s") && lower.contains(want.substring(0, want.length() - 1)))
+            {
+                return true;
+            }
+            if (want.length() >= 5 && want.endsWith("es") && lower.contains(want.substring(0, want.length() - 2)))
+            {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    public int countDropItems(List<String> dropNames)
+    {
+        if (dropNames == null || dropNames.isEmpty()) return 0;
+        int total = 0;
+        for (String target : dropNames)
+        {
+            if (target == null || target.trim().isEmpty()) continue;
+            String clean = target.trim();
+            total += Rs2Inventory.count(i -> i != null && i.getName() != null && i.getName().equalsIgnoreCase(clean));
+        }
+        return total;
+    }
+
+    public void executeDropNamedItems(List<String> dropNames)
+    {
+        if (dropNames == null || dropNames.isEmpty()) return;
+        closeBankIfOpen();
+        for (String target : dropNames)
+        {
+            if (target == null || target.trim().isEmpty()) continue;
+            String clean = target.trim();
+            Rs2Inventory.dropAll(i -> i != null && i.getName() != null && i.getName().equalsIgnoreCase(clean),
+                    humanizer.sessionInteractOrder());
+            Global.sleep(180, 340);
+        }
     }
 
     public StepResult executeGearUpSetup()
@@ -1800,6 +1936,13 @@ public final class GeneratedStepExecutor
     {
         if (name == null || name.trim().isEmpty()) return null;
         try { return Rs2Spells.valueOf(name.trim().toUpperCase(Locale.ROOT).replace(' ', '_')); }
+        catch (IllegalArgumentException ignored) { return null; }
+    }
+
+    private static Rs2CombatSpells parseCombatSpell(String name)
+    {
+        if (name == null || name.trim().isEmpty()) return null;
+        try { return Rs2CombatSpells.valueOf(name.trim().toUpperCase(Locale.ROOT).replace(' ', '_')); }
         catch (IllegalArgumentException ignored) { return null; }
     }
 
