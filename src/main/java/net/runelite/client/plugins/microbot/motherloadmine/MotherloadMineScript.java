@@ -87,6 +87,7 @@ public class MotherloadMineScript extends Script
     private static final int UPPER_FLOOR_HEIGHT = -490;
     private static final int SACK_LARGE_SIZE = 189;
     private static final int SACK_SIZE = 108;
+    private static final int MIN_SACK_TOP_UP = 14;
     private static final int[] ORE_IDS = {ItemID.RUNITE_ORE, ItemID.ADAMANTITE_ORE, ItemID.MITHRIL_ORE, ItemID.GOLD_ORE, ItemID.COAL};
     public static MLMStatus status = MLMStatus.IDLE;
     public static Rs2TileObjectModel oreVein;
@@ -101,6 +102,7 @@ public class MotherloadMineScript extends Script
 
 
 	private boolean shouldEmptySack = false;
+	private int expectedSackAmount = 0;
 	private boolean shouldRepairWaterwheel = false;
 	private boolean emptySackWorkflowActive = false;
 	private long idleSince = 0;
@@ -135,6 +137,7 @@ public class MotherloadMineScript extends Script
         status = MLMStatus.IDLE;
         lastLoggedStatus = null;
         shouldEmptySack = false;
+		expectedSackAmount = 0;
 		shouldRepairWaterwheel = false;
 		emptySackWorkflowActive = false;
 		checkedBankForBetterPickaxe = false;
@@ -183,7 +186,7 @@ public class MotherloadMineScript extends Script
                 fixWaterwheel();
                 break;
             case DEPOSIT_HOPPER:
-                if (Rs2Player.isAnimating()) return;
+                if (Rs2Player.isAnimating() && Rs2Inventory.isFull()) return;
                 depositHopper();
                 break;
             case DROP_GEMS:
@@ -258,6 +261,23 @@ public class MotherloadMineScript extends Script
         return hasHammer || !inventoryFull || payDirtCount > 0;
     }
 
+    static boolean needsHopperDeposit(int payDirtCount, boolean inventoryFull, int sackSpace)
+    {
+        return payDirtCount > 0 && (inventoryFull || (sackSpace > 0 && payDirtCount >= sackSpace));
+    }
+
+    static int sackAmountAfterDeposit(int sackAmount, int payDirtBefore, int payDirtAfter, int maxSackSize)
+    {
+        int deposited = payDirtBefore - payDirtAfter;
+        if (deposited <= 0) return sackAmount;
+        return payDirtAfter > 0 ? maxSackSize : Math.min(maxSackSize, sackAmount + deposited);
+    }
+
+    static boolean isSackFilled(int sackAmount, int maxSackSize)
+    {
+        return maxSackSize - sackAmount < MIN_SACK_TOP_UP;
+    }
+
     private String[] SPEC_PICKAXES = {"dragon pickaxe", "crystal pickaxe", "infernal pickaxe"};
 
     private void handlePickaxeSpec() {
@@ -294,14 +314,17 @@ public class MotherloadMineScript extends Script
             return;
         }
 
-        int payDirtCount = payDirtCount();
-        if (payDirtCount > 0 && Rs2Inventory.isFull()) {
+        if (!shouldEmptySack && needsHopperDeposit(payDirtCount(), Rs2Inventory.isFull(), maxSackSize - effectiveSackCount())) {
             resetMiningState();
             status = MLMStatus.DEPOSIT_HOPPER;
             return;
         }
 
-        if (currentSackCount() >= maxSackSize || hasOreInInventory() || (shouldEmptySack && !Rs2Inventory.contains(ItemID.PAYDIRT))) {
+        if (currentSackCount() >= maxSackSize) {
+            shouldEmptySack = true;
+        }
+
+        if (shouldEmptySack || hasOreInInventory()) {
             resetMiningState();
             status = MLMStatus.EMPTY_SACK;
             return;
@@ -440,11 +463,16 @@ public class MotherloadMineScript extends Script
 
         if (!sack.click()) return;
 		sleepUntil(() -> !isWorkflowRunnable() || hasOreInInventory(), 10_000);
+		if (hasOreInInventory())
+		{
+			expectedSackAmount = 0;
+		}
 	}
 
 	private void completeEmptySackWorkflow()
 	{
 		shouldEmptySack = false;
+		expectedSackAmount = 0;
 		shouldRepairWaterwheel = false;
 		emptySackWorkflowActive = false;
 		inventorySetupChecked = false;
@@ -480,6 +508,7 @@ public class MotherloadMineScript extends Script
 		status = MLMStatus.IDLE;
 		idleSince = 0;
 		shouldEmptySack = false;
+		expectedSackAmount = 0;
 		shouldRepairWaterwheel = false;
 		emptySackWorkflowActive = false;
 		pickedUpHammer = false;
@@ -505,11 +534,15 @@ public class MotherloadMineScript extends Script
     }
 
     private boolean canDropPayDirt() {
-        return payDirtCount() > 0 && currentSackCount() < maxSackSize;
+        return payDirtCount() > 0 && effectiveSackCount() < maxSackSize;
     }
 
     private int currentSackCount() {
         return Microbot.getVarbitValue(VarbitID.MOTHERLODE_SACK_TRANSMIT);
+    }
+
+    private int effectiveSackCount() {
+        return Math.max(currentSackCount(), expectedSackAmount);
     }
 
     private void fixWaterwheel() {
@@ -558,17 +591,16 @@ public class MotherloadMineScript extends Script
 
         if (hopper != null && hopper.click()) {
             log.debug("Depositing pay-dirt into hopper");
-            sleepUntil(() -> payDirtCount() != paydirtToDeposit && !Rs2Player.isAnimating(), 10_000);
+            sleepUntil(() -> payDirtCount() < paydirtToDeposit && !Rs2Player.isAnimating(), 20_000);
 
 			shouldRepairWaterwheel = true;
 
             // Calculate the effective sack size after deposit as VarbitID.MOTHERLODE_SACK_TRANSMIT takes time to update
-            final int currentSackAmount = currentSackCount();
-            final int effectiveSackAmount = Math.max(currentSackAmount, Math.min(maxSackSize, currentSackAmount + paydirtToDeposit));
-
-			shouldEmptySack = effectiveSackAmount >= (maxSackSize - 28);
-            log.debug("Hopper deposit complete: paydirtDeposited={}, effectiveSackAmount={}, shouldEmptySack={}",
-                    paydirtToDeposit, effectiveSackAmount, shouldEmptySack);
+            final int payDirtLeft = payDirtCount();
+            expectedSackAmount = sackAmountAfterDeposit(effectiveSackCount(), paydirtToDeposit, payDirtLeft, maxSackSize);
+            shouldEmptySack |= isSackFilled(expectedSackAmount, maxSackSize);
+            log.debug("Hopper deposit complete: payDirtBefore={}, payDirtLeft={}, effectiveSackAmount={}, shouldEmptySack={}",
+                    paydirtToDeposit, payDirtLeft, expectedSackAmount, shouldEmptySack);
         }
         else
         {

@@ -164,6 +164,48 @@ public final class MotherloadMineScriptTest {
     }
 
     @Test
+    void bothSackSizesAreFilledBeforeEmptying() {
+        assertEquals(104, sackAmountWhenEmptied(108, 26));
+        assertEquals(108, sackAmountWhenEmptied(108, 27));
+        assertEquals(108, sackAmountWhenEmptied(108, 28));
+        assertEquals(182, sackAmountWhenEmptied(189, 26));
+        assertEquals(189, sackAmountWhenEmptied(189, 27));
+        assertEquals(189, sackAmountWhenEmptied(189, 28));
+    }
+
+    private static int sackAmountWhenEmptied(int maxSackSize, int slots) {
+        int sackAmount = 0;
+        while (!MotherloadMineScript.isSackFilled(sackAmount, maxSackSize)) {
+            int payDirt = 1;
+            while (!MotherloadMineScript.needsHopperDeposit(payDirt, payDirt == slots, maxSackSize - sackAmount)) payDirt++;
+            assertTrue(sackAmount + payDirt <= maxSackSize);
+            sackAmount = MotherloadMineScript.sackAmountAfterDeposit(sackAmount, payDirt, 0, maxSackSize);
+        }
+        return sackAmount;
+    }
+
+    @Test
+    void payDirtIsDepositedWhenItFillsTheRemainingSackSpace() {
+        assertFalse(MotherloadMineScript.needsHopperDeposit(25, false, 26));
+        assertTrue(MotherloadMineScript.needsHopperDeposit(26, false, 26));
+        assertTrue(MotherloadMineScript.needsHopperDeposit(28, true, 108));
+        assertFalse(MotherloadMineScript.needsHopperDeposit(0, true, 26));
+        assertFalse(MotherloadMineScript.needsHopperDeposit(2, false, 0));
+    }
+
+    @Test
+    void leftoverPayDirtMeansTheSackIsFull() {
+        assertEquals(108, MotherloadMineScript.sackAmountAfterDeposit(54, 28, 2, 108));
+        assertEquals(189, MotherloadMineScript.sackAmountAfterDeposit(135, 28, 7, 189));
+    }
+
+    @Test
+    void depositThatDidNotHappenIsNotCounted() {
+        assertEquals(54, MotherloadMineScript.sackAmountAfterDeposit(54, 28, 28, 108));
+        assertEquals(82, MotherloadMineScript.sackAmountAfterDeposit(82, 26, 27, 108));
+    }
+
+    @Test
     void enabledInventorySetupIsCheckedOnceEvenWhenAPickaxeIsCarried() {
         assertTrue(MotherloadMineScript.needsInventorySetup(true, true, false));
         assertFalse(MotherloadMineScript.needsInventorySetup(true, true, true));
