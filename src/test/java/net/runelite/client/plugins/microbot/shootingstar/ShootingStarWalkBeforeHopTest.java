@@ -343,6 +343,43 @@ class ShootingStarWalkBeforeHopTest
 		assertEquals(ShootingStarState.WALKING, ShootingStarScript.state);
 	}
 
+	@Test
+	void unreachableStarIsRemovedWhenTheSelectionWasClearedDuringTheWalk()
+	{
+		Star star = star(false);
+		walkEndsUnreachableWithSelection(star, null);
+
+		script.handleWalking(star);
+
+		verify(plugin).removeStar(star);
+		assertEquals(ShootingStarState.WAITING_FOR_STAR, ShootingStarScript.state);
+	}
+
+	@Test
+	void unreachableStarIsRemovedInsteadOfTheStarSelectedDuringTheWalk()
+	{
+		Star star = star(false);
+		Star newlySelected = star(false, OTHER_STAR_WORLD);
+		walkEndsUnreachableWithSelection(star, newlySelected);
+
+		script.handleWalking(star);
+
+		verify(plugin).removeStar(star);
+		verify(plugin, never()).removeStar(newlySelected);
+		assertEquals(ShootingStarState.WAITING_FOR_STAR, ShootingStarScript.state);
+	}
+
+	private void walkEndsUnreachableWithSelection(Star before, Star after)
+	{
+		standAt(FAR_AWAY, false);
+		player.when(Rs2Player::getWorld).thenReturn(STAR_WORLD);
+		when(plugin.getSelectedStar()).thenReturn(before);
+		walker.when(() -> Rs2Walker.walkWithState(any(WorldPoint.class), anyInt())).thenAnswer(invocation -> {
+			when(plugin.getSelectedStar()).thenReturn(after);
+			return WalkerState.UNREACHABLE;
+		});
+	}
+
 	private void standAt(WorldPoint location, boolean onMembersWorld)
 	{
 		player.when(Rs2Player::getWorldLocation).thenReturn(location);

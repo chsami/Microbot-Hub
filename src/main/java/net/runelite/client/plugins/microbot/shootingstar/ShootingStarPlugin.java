@@ -76,7 +76,7 @@ import net.runelite.client.util.ImageUtil;
 public class ShootingStarPlugin extends Plugin
 {
 
-	static final String version = "1.4.15";
+	static final String version = "1.4.16";
 	static final String MEMBERS_WORLD_REFUSAL = "You'd have to be a member to log into that world.";
 	static final String MEMBERS_STAR_CLEARED_STATUS = "Free-to-play account: members star cleared, select a free-to-play star in the panel";
 	static final String MEMBERS_STAR_SKIPPED_STATUS = "Free-to-play account: skipped members-world star, finding a free-to-play star";
