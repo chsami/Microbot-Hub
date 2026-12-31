@@ -293,6 +293,16 @@ public class revKillerScript extends Script {
         return Microbot.getRs2NpcCache().query().withId(7939).nearest();
     }
 
+    private WorldPoint knightLocation() {
+        Rs2NpcModel knight = revenentKnight();
+        return knight == null ? null : knight.getWorldLocation();
+    }
+
+    private boolean attackKnight() {
+        Rs2NpcModel knight = revenentKnight();
+        return knight != null && knight.click("Attack");
+    }
+
     public void kiteTheKnight(){
         WorldPoint startTile = new WorldPoint(3237,10225,0);
         WorldPoint secondTile = new WorldPoint(3244,10225,0);
@@ -314,8 +324,9 @@ public class revKillerScript extends Script {
                 return;
             } else {
                 Microbot.log("We need to click the rev.");
-                if(revenentKnight()!=null && revenentKnight().getWorldLocation().distanceTo(jammedTile)<=2) {
-                    if (revenentKnight().click("Attack")) {
+                WorldPoint knightTile = knightLocation();
+                if(knightTile!=null && knightTile.distanceTo(jammedTile)<=2) {
+                    if (attackKnight()) {
                         Microbot.log("We attacked the knight");
                         return;
                     }
@@ -325,7 +336,8 @@ public class revKillerScript extends Script {
             }
         } else {
             //if we come back from the bank and the rev is all ready jammed.
-            if(revenentKnight()!=null && revenentKnight().getWorldLocation().distanceTo(jammedTile)<=2){
+            WorldPoint knightTile = knightLocation();
+            if(knightTile!=null && knightTile.distanceTo(jammedTile)<=2){
                 if(!weAreInCombat()){
                     if(playerCheck()){return;}
                     if(!Rs2Player.getWorldLocation().equals(fifthTile)){
@@ -333,7 +345,9 @@ public class revKillerScript extends Script {
                         sleepUntil(() -> Rs2Player.isMoving(), Rs2Random.between(1000, 3000));
                         sleepUntil(() -> !Rs2Player.isMoving(), Rs2Random.between(2000, 3000));
                     }
-                    if (revenentKnight().click("Attack")) {
+                    Rs2NpcModel knight = revenentKnight();
+                    if(knight == null) return;
+                    if (knight.click("Attack")) {
                         Microbot.log("We attacked the knight");
                         return;
                     }
@@ -368,9 +382,10 @@ public class revKillerScript extends Script {
 
         if(Rs2Player.getWorldLocation().equals(startTile)){
             if(playerCheck()){return;}
-            if(revenentKnight() == null) return;
+            Rs2NpcModel knight = revenentKnight();
+            if(knight == null) return;
 
-            if(revenentKnight().click("Attack")){
+            if(knight.click("Attack")){
                 Microbot.log("We attacked the knight");
                 sleepUntil(()-> Rs2Player.isMoving(), Rs2Random.between(1000,3000));
                 sleepUntil(()-> !Rs2Player.isMoving(), Rs2Random.between(2000,3000));
@@ -393,33 +408,34 @@ public class revKillerScript extends Script {
         }
 
         if(Rs2Player.getWorldLocation().equals(secondTile)){
-            if(revenentKnight()!=null){
-                if(!revenentKnight().getWorldLocation().equals(thirdTile)){
-                    int io = 0;
-                    int tries = Rs2Random.between(40,80);
-                    while(!revenentKnight().getWorldLocation().equals(thirdTile)){
-                        if(!super.isRunning()){break;}
-                        if(isPkerAround()){break;}
-                        if(!WeAreInTheCaves()){break;}
-                        if(io > tries){break;}
-                        if(!Microbot.isLoggedIn()){return;}
-                        if(revenentKnight().getWorldLocation().distanceTo(Rs2Player.getWorldLocation())<=1 && !revenentKnight().getWorldLocation().equals(thirdTile)){
-                            Microbot.log("Rev is on a bad tile breaking loop");
-                            return;
-                        }
-                        if(!Rs2Player.getWorldLocation().equals(secondTile)){
-                            moveCameraToTile(secondTile);
-                            Rs2Walker.walkCanvas(secondTile);
-                            sleepUntil(()-> Rs2Player.getWorldLocation().equals(secondTile), Rs2Random.between(3000,6000));
-                        }
-                        sleepUntil(()-> revenentKnight().getWorldLocation().equals(thirdTile), Rs2Random.between(250,500));
-                        io++;
-                    }
+            int io = 0;
+            int tries = Rs2Random.between(40,80);
+            WorldPoint knightTile = knightLocation();
+            while(knightTile!=null && !knightTile.equals(thirdTile)){
+                if(!super.isRunning()){break;}
+                if(isPkerAround()){break;}
+                if(!WeAreInTheCaves()){break;}
+                if(io > tries){break;}
+                if(!Microbot.isLoggedIn()){return;}
+                if(knightTile.distanceTo(Rs2Player.getWorldLocation())<=1){
+                    Microbot.log("Rev is on a bad tile breaking loop");
+                    return;
                 }
+                if(!Rs2Player.getWorldLocation().equals(secondTile)){
+                    moveCameraToTile(secondTile);
+                    Rs2Walker.walkCanvas(secondTile);
+                    sleepUntil(()-> Rs2Player.getWorldLocation().equals(secondTile), Rs2Random.between(3000,6000));
+                }
+                sleepUntil(()-> {
+                    WorldPoint currentTile = knightLocation();
+                    return currentTile==null || currentTile.equals(thirdTile);
+                }, Rs2Random.between(250,500));
+                io++;
+                knightTile = knightLocation();
             }
         }
 
-        if(revenentKnight().getWorldLocation().equals(thirdTile)){
+        if(thirdTile.equals(knightLocation())){
             moveCameraToTile(fourthTile);
             Rs2Walker.walkCanvas(fourthTile);
             sleepUntil(()-> Rs2Player.isMoving(), Rs2Random.between(1000,3000));
@@ -439,7 +455,7 @@ public class revKillerScript extends Script {
         }
 
         if(Rs2Player.getWorldLocation().equals(fifthTile)) {
-            if (revenentKnight().click("Attack")) {
+            if (attackKnight()) {
                 Microbot.log("We attacked the knight");
                 Microbot.log("Rev should be locked");
             }
