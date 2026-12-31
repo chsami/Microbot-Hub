@@ -8,7 +8,7 @@ Plays the **Mastering Mixology** Herblore minigame in Aldarin from start to fini
 
 ## Features
 
-- **Clean herbs or unfinished potions**, or either one with a fallback when the bank runs out. Huasca is supported for aga paste.
+- **Herbs or unfinished potions**, or either one with a fallback when the bank runs out. Optional cleaning lets you use grimy herbs too. Huasca is supported for aga paste.
 - **Strict rounds:** exactly the 3 ordered potions, processed and handed in together. No spare potions piling up in your bag.
 - **Shortest route:** each round it picks the station order with the least walking, and it only ever left-clicks the stations.
 - **Tick-perfect levers:** one lever pull per tick, then straight to the vessel on the tick the mix is ready.
@@ -22,7 +22,7 @@ Plays the **Mastering Mixology** Herblore minigame in Aldarin from start to fini
 
 - **Microbot client 2.6.72 or newer.**
 - **60 Herblore** (not boostable) and **Children of the Sun**. More recipes unlock up to 81 Herblore; the game only gives you orders you can make.
-- **Clean herbs or unfinished potions in the bank, un-noted.** Grimy herbs are never used, so clean them first.
+- **Herbs or unfinished potions in the bank.** Enable herb cleaning to use grimy herbs. Each herb requires its usual Herblore level to clean.
 - **A few free bag slots:** 3 for potions, plus 1 for digweed.
 
 ## Setup
@@ -37,7 +37,8 @@ On start it sets the camera so the levers, vessel, stations and conveyor are all
 
 | Setting | What it does |
 |---|---|
-| **Refine from** | Clean herbs, unfinished potions, herbs then unfinished, or unfinished then herbs. |
+| **Refine from** | Herbs, unfinished potions, herbs then unfinished, or unfinished then herbs. |
+| **Clean the herbs if out of clean herbs** | When using herbs, withdraws the selected grimy herb after its clean form runs out. Starts cleaning and waits for the batch to finish before refining. Off by default. |
 | **Mox / Aga / Lye herb** | The herb (or its unfinished potion) for each paste. |
 | **Click the refiner every tick** | Clicks the refiner fast (285-310 clicks a minute) to refine twice as quickly. The mouse stays almost still. |
 | **Restock below** | Goes refining when any hopper drops below this amount (default 150). |

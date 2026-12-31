@@ -44,7 +44,7 @@ public class AutoMixologyPlugin extends Plugin
 {
 	private static final org.slf4j.Logger log = org.slf4j.LoggerFactory.getLogger(AutoMixologyPlugin.class);
 
-	static final String version = "1.1.0";
+	static final String version = "1.2.0";
 
 	private static final int[] ORDER_TYPE_VARBITS = {
 		VarbitID.MM_LAB_ORDER_1_TYPE, VarbitID.MM_LAB_ORDER_2_TYPE, VarbitID.MM_LAB_ORDER_3_TYPE};
