@@ -373,6 +373,12 @@ public class SalvagingScript {
 
         if (cargoHoldProcessing) {
             if (cargoHoldSalvageStackCount == 0) {
+                if (hasSalvageItems()) {
+                    log.info("No salvage left in cargo hold, processing withdrawn salvage at station");
+                    closeCargoHoldInterface();
+                    depositSalvageOrDrop(config);
+                    return true;
+                }
                 cargoHoldProcessing = false;
                 cargoHoldWithdrawFailures = 0;
                 cargoHoldWithdrawNoGainStreak = 0;
@@ -633,7 +639,7 @@ public class SalvagingScript {
     }
 
     private boolean shouldProcessCargoHold() {
-        if (cargoHoldCapacity < 0 || cargoHoldCount < 0) {
+        if (cargoHoldCapacity < 0 || cargoHoldCount < 0 || cargoHoldSalvageStackCount == 0) {
             return false;
         }
         int freeSlots = cargoHoldCapacity - cargoHoldCount;
@@ -1059,9 +1065,6 @@ public class SalvagingScript {
             log.info("Cargo hold: no salvage stack in hold UI; re-reading occupied count from open interface");
             readOccupiedCountFromOpenHoldInterface();
             closeCargoHoldInterface();
-            if (cargoHoldSalvageStackCount == 0) {
-                cargoHoldProcessing = false;
-            }
             return;
         }
 
@@ -1088,15 +1091,11 @@ public class SalvagingScript {
 
         int gained = Rs2Inventory.count("salvage") - salvageBefore;
         int countBeforeUiRead = cargoHoldCount;
-        int salvageCountBeforeUiRead = cargoHoldSalvageStackCount;
         readOccupiedCountFromOpenHoldInterface();
         if (gained > 0) {
             if (cargoHoldCount == countBeforeUiRead) {
                 cargoHoldCount = Math.max(0, cargoHoldCount - 1);
                 clampCargoHoldCount();
-            }
-            if (cargoHoldSalvageStackCount == salvageCountBeforeUiRead && cargoHoldSalvageStackCount > 0) {
-                cargoHoldSalvageStackCount = Math.max(0, cargoHoldSalvageStackCount - 1);
             }
             clampCargoHoldSalvageStackCount();
         }
