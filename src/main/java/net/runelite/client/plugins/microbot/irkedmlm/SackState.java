@@ -149,6 +149,15 @@ public final class SackState {
         markFull(nowMs, "hopper refused pay-dirt with a wheel running");
     }
 
+    public synchronized void onPartialDeposit(int countBefore, int accepted, long nowMs) {
+        if (countBefore == UNKNOWN || count < countBefore) {
+            return;
+        }
+        if (!definitelyFull() && countBefore + accepted >= capacity) {
+            markFull(nowMs, "hopper took only the pay-dirt that still fitted");
+        }
+    }
+
     private void markFull(long nowMs, String why) {
         count = capacity;
         fullPending = true;

@@ -229,6 +229,7 @@ public class IrkedMLMScript extends Script {
 
     /** Initial pay-dirt count captured before hopper reset, for post-deposit delta calc. */
     private int lastHopperDepositInitial = 0;
+    private int sackCountBeforeDeposit = SackState.UNKNOWN;
 
     /** Deposit-trip retry count. Owned by the script rather than HopperSession because each retry is a
      *  reset()+begin() pair and begin() zeroes the session's own counter, so a session-level count could
@@ -996,6 +997,9 @@ public class IrkedMLMScript extends Script {
 
             if (!hopperSession.isIdle()) {
                 HopperSession.HopperSubState beforeSub = hopperSession.getHopperSubState();
+                if (beforeSub != HopperSession.HopperSubState.VERIFYING) {
+                    sackCountBeforeDeposit = sackState.countOrUnknown();
+                }
 
                 hopperSession.tick();
 
@@ -1468,6 +1472,10 @@ public class IrkedMLMScript extends Script {
             return;
         }
 
+        if (residual < initial) {
+            sackState.onPartialDeposit(sackCountBeforeDeposit, initial - residual, System.currentTimeMillis());
+        }
+
         if (sackState.definitelyFull()) {
             log.info("[MLM] Audit: {} pay-dirt remains and the sack is full ({}) — clearing sack",
                     residual, sackState.capacity());
@@ -1480,11 +1488,10 @@ public class IrkedMLMScript extends Script {
             return;
         }
 
-        // NOTE: a partial deposit (0 < residual < initial) is NOT evidence of a full sack. The hopper
-        // accepts pay-dirt in chunks, so partial acceptance is the normal multi-click case and is
-        // handled by the tail of this method, which simply re-enters DEPOSIT_HOPPER for the rest.
-        // Fullness is only ever concluded from a hard signal: the chat message, the varbit, or two
-        // consecutive TOTAL refusals with a wheel running (below).
+        // NOTE: a partial deposit (0 < residual < initial) is NOT by itself evidence of a full sack.
+        // Fullness is only ever concluded from a hard signal: the chat message, the varbit, an accepted
+        // amount that used up the room counted before the deposit (above), or two consecutive TOTAL
+        // refusals with a wheel running (below).
 
         if (residual == initial) {
             // Deposit rejected with nothing accepted — the hopper is jammed. It only stalls when the water
