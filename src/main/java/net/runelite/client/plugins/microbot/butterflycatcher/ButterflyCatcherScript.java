@@ -39,6 +39,7 @@ public class ButterflyCatcherScript extends Script {
     private ButterflyType targetButterfly;
     private CatchMode     catchMode;
     private boolean       catchCommitted = false;
+    private final UnreachableTargets unreachableTargets = new UnreachableTargets();
 
     // -------------------------------------------------------------------------
     // Entry point
@@ -48,6 +49,7 @@ public class ButterflyCatcherScript extends Script {
         this.targetButterfly = config.butterflyType();
         this.catchMode       = config.catchMode();
         this.catchCommitted  = false;
+        unreachableTargets.clear();
 
         int requiredLevel = effectiveLevel();
         Microbot.log(TAG + " Starting — target: " + targetButterfly.getDisplayName()
@@ -87,6 +89,12 @@ public class ButterflyCatcherScript extends Script {
     public void shutdown() {
         super.shutdown();
         catchCommitted = false;
+    }
+
+    void onCantReachMessage() {
+        if (unreachableTargets.skipClicked(System.currentTimeMillis())) {
+            log.info(TAG + " Can't reach the clicked {}, trying another one", targetButterfly.getDisplayName());
+        }
     }
 
     // -------------------------------------------------------------------------
@@ -129,9 +137,11 @@ public class ButterflyCatcherScript extends Script {
         if (Rs2Player.isAnimating()) return;
 
         // Find nearest target NPC using the singleton cache
+        long now = System.currentTimeMillis();
         var target = Microbot.getRs2NpcCache()
                 .query()
                 .withIds(targetButterfly.getNpcIds())
+                .where(npc -> !unreachableTargets.isSkipped(npc.getNpc().getIndex(), now))
                 .nearest();
 
         if (target == null) {
@@ -140,6 +150,7 @@ public class ButterflyCatcherScript extends Script {
             return;
         }
 
+        unreachableTargets.clicking(target.getNpc().getIndex());
         boolean clicked = target.click("Catch");
         if (!clicked) {
             log.warn(TAG + " click(Catch) failed on {} at {}",
