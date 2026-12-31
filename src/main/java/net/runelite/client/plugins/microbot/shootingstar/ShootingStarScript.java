@@ -354,7 +354,7 @@ public class ShootingStarScript extends Script
 			if (walkerState == WalkerState.UNREACHABLE)
 			{
 				log.debug("Walker State is {}, removing star from list", walkerState);
-				plugin.removeStar(plugin.getSelectedStar());
+				plugin.removeStar(star);
 				plugin.updatePanelList(true);
 				state = ShootingStarState.WAITING_FOR_STAR;
 				return;
@@ -576,11 +576,11 @@ public class ShootingStarScript extends Script
 			if (currentStar == null || starModel == null)
 			{
 
-				if (plugin.getSelectedStar().getTier() == 1)
+				if (selectedStar.getTier() == 1)
 				{
 					plugin.setTotalStarsMined(plugin.getTotalStarsMined() + 1);
 				}
-				plugin.removeStar(plugin.getSelectedStar());
+				plugin.removeStar(selectedStar);
 				plugin.updatePanelList(true);
 
 				if (shouldBank())

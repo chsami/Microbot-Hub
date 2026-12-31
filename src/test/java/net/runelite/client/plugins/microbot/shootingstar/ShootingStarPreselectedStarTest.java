@@ -6,6 +6,8 @@ import java.util.stream.Stream;
 import net.runelite.api.Skill;
 import net.runelite.api.gameval.ItemID;
 import net.runelite.client.plugins.microbot.Microbot;
+import net.runelite.client.plugins.microbot.api.tileobject.Rs2TileObjectCache;
+import net.runelite.client.plugins.microbot.api.tileobject.Rs2TileObjectQueryable;
 import net.runelite.client.plugins.microbot.shootingstar.enums.ShootingStarState;
 import net.runelite.client.plugins.microbot.shootingstar.model.Star;
 import net.runelite.client.plugins.microbot.util.equipment.Rs2Equipment;
@@ -25,8 +27,11 @@ import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyInt;
+import static org.mockito.Mockito.RETURNS_SELF;
+import static org.mockito.Mockito.doAnswer;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.mockStatic;
+import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 class ShootingStarPreselectedStarTest
@@ -114,6 +119,27 @@ class ShootingStarPreselectedStarTest
 		assertTrue(script.hasStateChanged());
 		assertEquals(ShootingStarState.WALKING, script.updateStarState());
 		assertSame(star, currentStar());
+	}
+
+	@Test
+	void minedOutStarIsRemovedWhenTheSelectionIsClearedDuringTheUpdate()
+	{
+		script.updateStarState();
+		ShootingStarScript.state = ShootingStarState.MINING;
+		when(star.getTier()).thenReturn(1);
+		Rs2TileObjectCache cache = mock(Rs2TileObjectCache.class);
+		Rs2TileObjectQueryable query = mock(Rs2TileObjectQueryable.class, RETURNS_SELF);
+		microbot.when(Microbot::getRs2TileObjectCache).thenReturn(cache);
+		when(cache.query()).thenReturn(query);
+		doAnswer(invocation -> {
+			when(plugin.getSelectedStar()).thenReturn(null);
+			return null;
+		}).when(query).nearest(any(), anyInt());
+
+		assertEquals(ShootingStarState.BANKING, script.updateStarState());
+
+		verify(plugin).removeStar(star);
+		verify(plugin).setTotalStarsMined(1);
 	}
 
 	private Object currentStar() throws ReflectiveOperationException
