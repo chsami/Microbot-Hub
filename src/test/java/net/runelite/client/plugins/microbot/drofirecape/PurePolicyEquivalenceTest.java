@@ -4,6 +4,7 @@ package net.runelite.client.plugins.microbot.drofirecape;
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.util.*;
+import java.util.concurrent.*;
 import java.util.function.Supplier;
 import net.runelite.client.plugins.microbot.drofirecape.core.*;
 import net.runelite.client.plugins.microbot.drofirecape.core.FcModel.*;
@@ -99,17 +100,27 @@ class PurePolicyEquivalenceTest {
         return out.toString();
     }
 
+    /** Every trace builds its own controllers, so the traces are independent and can be computed side by side. */
     @Test void pureAndRegularDecisionsMatchPreRefactorControllersOnEveryFixture()throws Exception {
-        for(Map.Entry<String,String[]> golden:GOLDEN.entrySet()) {
-            String run=golden.getKey();String[] expected=golden.getValue();
-            String regularPlanner=plannerTrace(run,false),purePlanner=plannerTrace(run,true);
-            assertEquals(expected[0],digest(regularPlanner),"CombatPlanner decisions changed on "+run);
-            assertEquals(expected[1],digest(purePlanner),"PureCombatPlanner decisions changed on "+run);
-            assertNotEquals(regularPlanner,purePlanner,"Pure planner hooks must alter decisions on "+run);
-            String regularLure=lureTrace(run,false),pureLure=lureTrace(run,true);
-            assertEquals(expected[2],digest(regularLure),"LureController decisions changed on "+run);
-            assertEquals(expected[3],digest(pureLure),"PureLureController decisions changed on "+run);
-            assertNotEquals(regularLure,pureLure,"Pure lure hooks must alter decisions on "+run);
+        ExecutorService pool=Executors.newFixedThreadPool(Runtime.getRuntime().availableProcessors());
+        try {
+            Map<String,List<Future<String>>> traces=new LinkedHashMap<>();
+            for(String run:GOLDEN.keySet())traces.put(run,List.of(
+                pool.submit(()->plannerTrace(run,false)),pool.submit(()->plannerTrace(run,true)),
+                pool.submit(()->lureTrace(run,false)),pool.submit(()->lureTrace(run,true))));
+            for(Map.Entry<String,String[]> golden:GOLDEN.entrySet()) {
+                String run=golden.getKey();String[] expected=golden.getValue();List<Future<String>> trace=traces.get(run);
+                String regularPlanner=trace.get(0).get(),purePlanner=trace.get(1).get();
+                assertEquals(expected[0],digest(regularPlanner),"CombatPlanner decisions changed on "+run);
+                assertEquals(expected[1],digest(purePlanner),"PureCombatPlanner decisions changed on "+run);
+                assertNotEquals(regularPlanner,purePlanner,"Pure planner hooks must alter decisions on "+run);
+                String regularLure=trace.get(2).get(),pureLure=trace.get(3).get();
+                assertEquals(expected[2],digest(regularLure),"LureController decisions changed on "+run);
+                assertEquals(expected[3],digest(pureLure),"PureLureController decisions changed on "+run);
+                assertNotEquals(regularLure,pureLure,"Pure lure hooks must alter decisions on "+run);
+            }
+        } finally {
+            pool.shutdownNow();
         }
     }
 }
