@@ -2,6 +2,7 @@ package net.runelite.client.plugins.microbot.frostyrc;
 
 import net.runelite.api.*;
 import net.runelite.api.coords.WorldPoint;
+import net.runelite.api.gameval.InterfaceID;
 import net.runelite.api.gameval.ItemID;
 import net.runelite.api.gameval.ObjectID;
 import net.runelite.api.widgets.Widget;
@@ -50,6 +51,10 @@ public class RcScript extends Script {
     private final WorldPoint wrathRuinsLoc = new WorldPoint(2445, 2824, 0);
 
 	private volatile boolean forceDrinkAtFerox = false;
+
+    private static final int DIAL_FULL_ROTATION = 2048;
+    private static final int DIAL_STEP = 512;
+    private static final int DLS_DIAL_ROTATION = 3 * DIAL_STEP;
 
     public static final int pureEss = 7936;
     public static final int feroxPool = 39651;
@@ -127,12 +132,19 @@ public class RcScript extends Script {
                         handleBanking();
                         break;
                     case GOING_HOME:
+                        if (config.runeType() == RuneType.BLOOD && caveFairyRing.equals(plugin.getMyWorldPoint())) {
+                            state = State.WALKING_TO;
+                            break;
+                        }
                         if (config.usePoh()) {
                             handleGoingHome();
                         } else if (config.runeType() == RuneType.BLOOD && !config.usePoh()) {
                             handleArdyCloak();
                         } else if (config.runeType() == RuneType.WRATH) {
                             handleWrathWalking();
+                            break;
+                        }
+                        if (config.runeType() == RuneType.BLOOD && state != State.WALKING_TO) {
                             break;
                         }
                     case WALKING_TO:
@@ -379,7 +391,7 @@ public class RcScript extends Script {
         }
 
         for (Integer itemId : ardyCloakTeleport.getItemIds()) {
-            if (Rs2Equipment.isWearing(itemId)) {
+            if (plugin.getMyWorldPoint().distanceTo(monasteryFairyRing) > 7 && Rs2Equipment.isWearing(itemId)) {
                 Microbot.log("Using Ardy cloak");
                 Rs2Equipment.interact(itemId, ardyCloakTeleport.getInteraction());
                 Microbot.log("Waiting for region " + monasteryRegion);
@@ -402,18 +414,18 @@ public class RcScript extends Script {
                 })
                 .within(10).nearest();
 
-        if (plugin.getMyWorldPoint().distanceTo(monasteryFairyRing) < 7) {
+        if (plugin.getMyWorldPoint().distanceTo(monasteryFairyRing) <= 7) {
             if (fairyRing == null) {
                 Microbot.log("Unable to find fairies, resetting from bank to retry");
                 state = State.BANKING;
                 return;
             } else {
                 Microbot.log("Interacting with fairies");
-                fairyRing.click("Last-destination (DLS)");
-                sleepUntil(() -> plugin.getMyWorldPoint().equals(caveFairyRing));
+                if (useFairyRing(fairyRing)) {
+                    state = State.WALKING_TO;
+                }
             }
         }
-        state = State.WALKING_TO;
     }
 
     private void handleFarmingCape() {
@@ -535,7 +547,7 @@ public class RcScript extends Script {
                 homeTeleports = Teleports.HOUSE_TAB;
             }
             for (Integer itemId : homeTeleports.getItemIds()) {
-                if (Rs2Inventory.contains(itemId)) {
+                if (findPohFairyRing() == null && Rs2Inventory.contains(itemId)) {
                     Microbot.log("Using " + homeTeleports.getName());
                     Rs2Inventory.interact(itemId, homeTeleports.getInteraction());
                     sleepGaussian(1100, 200);
@@ -581,7 +593,7 @@ public class RcScript extends Script {
                 homeTeleports = Teleports.HOUSE_TAB;
             }
             for (Integer itemId : homeTeleports.getItemIds()) {
-                if (Rs2Inventory.contains(itemId)) {
+                if (findPohFairyRing() == null && Rs2Inventory.contains(itemId)) {
                     Microbot.log("Using " + homeTeleports.getName());
                     Rs2Inventory.interact(itemId, homeTeleports.getInteraction());
                     sleepGaussian(1100, 200);
@@ -615,29 +627,20 @@ public class RcScript extends Script {
         }
     }
 
+    private Rs2TileObjectModel findPohFairyRing() {
+        return Microbot.getRs2TileObjectCache().query()
+                .withIds(ObjectID.POH_FAIRY_RING, ObjectID.POH_SPIRIT_RING, ObjectID.XMAS20_POH_SPIRIT_RING)
+                .nearest();
+    }
+
     private void handlePohFairyRing() {
-        if (Microbot.getRs2TileObjectCache().query().withId(ObjectID.POH_FAIRY_RING).nearest() != null) {
-            Microbot.getRs2TileObjectCache().query().interact(ObjectID.POH_FAIRY_RING, "Last-destination (DLS)");
+        Rs2TileObjectModel fairyRing = findPohFairyRing();
+        if (fairyRing != null) {
             Microbot.log("Using fairy ring");
-            Rs2Player.waitForAnimation(1200);
-            sleepUntil(() -> plugin.getMyWorldPoint().equals(caveFairyRing), 1200);
-            state = State.WALKING_TO;
+            state = useFairyRing(fairyRing) ? State.WALKING_TO : State.GOING_HOME;
         } else {
-            Rs2TileObjectModel pohTreeRing = Microbot.getRs2TileObjectCache().query()
-                    .where(obj -> {
-                        String name = obj.getName();
-                        return name != null && name.toLowerCase().contains("spirit");
-                    })
-                    .within(10).nearest();
-            if (pohTreeRing != null) {
-                pohTreeRing.click("Ring-last-destination (DLS)");
-                Microbot.log("Using fairy tree");
-                Rs2Player.waitForAnimation();
-                sleepUntil(() -> plugin.getMyWorldPoint().equals(caveFairyRing));
-            } else {
-                Microbot.log("Unable to find fairy ring, resetting to banking for a retry");
-                state = State.BANKING;
-            }
+            Microbot.log("Unable to find fairy ring, resetting to banking for a retry");
+            state = State.BANKING;
         }
 
         if (caveFairyRing.equals(Rs2Player.getWorldLocation())) {
@@ -645,6 +648,58 @@ public class RcScript extends Script {
         }
     }
 
+    private boolean useFairyRing(Rs2TileObjectModel ring) {
+        boolean travelling;
+        if (ring.hasAction("Last-destination (DLS)")) {
+            travelling = ring.click("Last-destination (DLS)");
+        } else if (ring.hasAction("Ring-last-destination (DLS)")) {
+            travelling = ring.click("Ring-last-destination (DLS)");
+        } else {
+            travelling = configureFairyRing(ring);
+        }
+        if (!travelling || !sleepUntil(() -> caveFairyRing.equals(plugin.getMyWorldPoint()), 15000)) {
+            Microbot.log("Fairy ring trip to DLS failed, retrying");
+            return false;
+        }
+        return true;
+    }
+
+    private boolean configureFairyRing(Rs2TileObjectModel ring) {
+        if (!Rs2Widget.isWidgetVisible(InterfaceID.Fairyrings.CONFIRM)) {
+            if (!ring.click(ring.hasAction("Ring-configure") ? "Ring-configure" : "Configure")
+                    || !sleepUntil(() -> Rs2Widget.isWidgetVisible(InterfaceID.Fairyrings.CONFIRM), 10000)) {
+                return false;
+            }
+        }
+        return rotateDialToDls(InterfaceID.Fairyrings.ROOT_MODEL3, InterfaceID.Fairyrings._1_CLOCKWISE, InterfaceID.Fairyrings._1_ANTICLOCKWISE)
+                && rotateDialToDls(InterfaceID.Fairyrings.ROOT_MODEL4, InterfaceID.Fairyrings._2_CLOCKWISE, InterfaceID.Fairyrings._2_ANTICLOCKWISE)
+                && rotateDialToDls(InterfaceID.Fairyrings.ROOT_MODEL5, InterfaceID.Fairyrings._3_CLOCKWISE, InterfaceID.Fairyrings._3_ANTICLOCKWISE)
+                && Rs2Widget.clickWidget(InterfaceID.Fairyrings.CONFIRM);
+    }
+
+    private boolean rotateDialToDls(int dial, int clockwiseButton, int anticlockwiseButton) {
+        int rotation = dialRotation(dial);
+        if (rotation < 0) {
+            return false;
+        }
+        int clockwiseTurns = Math.floorMod(rotation - DLS_DIAL_ROTATION, DIAL_FULL_ROTATION) / DIAL_STEP;
+        boolean clockwise = clockwiseTurns <= 2;
+        int turns = clockwise ? clockwiseTurns : 1;
+        for (int i = 0; i < turns; i++) {
+            int expected = Math.floorMod(rotation + (clockwise ? -DIAL_STEP : DIAL_STEP), DIAL_FULL_ROTATION);
+            if (!Rs2Widget.clickWidget(clockwise ? clockwiseButton : anticlockwiseButton)
+                    || !sleepUntil(() -> dialRotation(dial) == expected, 3000)) {
+                return false;
+            }
+            rotation = expected;
+        }
+        return rotation == DLS_DIAL_ROTATION;
+    }
+
+    private int dialRotation(int dial) {
+        Widget widget = Rs2Widget.getWidget(dial);
+        return widget == null ? -1 : widget.getRotationY();
+    }
 
     private void handleWalking() {
         if (plugin.isBreakHandlerEnabled()) {
