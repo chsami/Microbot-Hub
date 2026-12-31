@@ -24,6 +24,7 @@ import net.runelite.client.plugins.microbot.sailing.features.trials.debug.BoatPa
 import javax.inject.Inject;
 import javax.inject.Singleton;
 import java.util.*;
+import java.util.function.IntUnaryOperator;
 
 @Slf4j
 @Singleton
@@ -57,6 +58,9 @@ public class TrialsScript {
             new WorldPoint(3002, 2788, 0),
             new WorldPoint(3037, 2761, 0),
             new WorldPoint(3096, 2775, 0));
+    static final Map<WorldPoint, Integer> TEMPOR_MARLIN_SUPPLY_VARBITS = Map.of(
+            new WorldPoint(3028, 2815, 0), VarbitID.SAILING_BT_OBJECTIVE32,
+            new WorldPoint(3096, 2775, 0), VarbitID.SAILING_BT_OBJECTIVE33);
     private static final int RUM_INTERACTION_DISTANCE = 15;
     private static final int RUM_RETRY_TICKS = 2;
     private static final int TRIM_RETRY_TICKS = 2;
@@ -205,8 +209,10 @@ public class TrialsScript {
                 currentWaypointIndex = 0;
             }
 
-            Set<WorldPoint> supplyWaypoints = info.Location == TrialLocations.TemporTantrum && info.Rank == TrialRanks.Marlin
-                    ? TEMPOR_MARLIN_SUPPLY_WAYPOINTS : Set.of();
+            boolean temporMarlin = info.Location == TrialLocations.TemporTantrum && info.Rank == TrialRanks.Marlin;
+            Set<WorldPoint> supplyWaypoints = temporMarlin ? TEMPOR_MARLIN_SUPPLY_WAYPOINTS : Set.of();
+            Set<WorldPoint> collectedSupplyWaypoints = temporMarlin
+                    ? Microbot.getClientThread().invoke(() -> getCollectedSupplyWaypoints(client::getVarbitValue)) : Set.of();
             currentWaypointIndex = getNextWaypointIndex(routePoints, currentWaypointIndex, boatPos, supplyWaypoints);
             int currentTick = Microbot.getClientThread().invoke(client::getTickCount);
             boolean holdingRecoveryHeading = isHoldingRecoveryHeading(currentTick);
@@ -214,6 +220,7 @@ public class TrialsScript {
                 recoveryUntilTick = -1;
                 currentWaypointIndex = getNearestWaypointAheadIndex(routePoints, currentWaypointIndex, boatPos, supplyWaypoints);
             }
+            currentWaypointIndex = skipCollectedSupplyWaypoint(routePoints, currentWaypointIndex, collectedSupplyWaypoints);
             WorldPoint target = routePoints.get(currentWaypointIndex);
 
             final WorldPoint hintTarget = target;
@@ -307,6 +314,22 @@ public class TrialsScript {
             currentWaypointIndex++;
         }
         return currentWaypointIndex;
+    }
+
+    static Set<WorldPoint> getCollectedSupplyWaypoints(IntUnaryOperator varbitValue) {
+        Set<WorldPoint> collected = new HashSet<>();
+        TEMPOR_MARLIN_SUPPLY_VARBITS.forEach((waypoint, varbit) -> {
+            if (varbitValue.applyAsInt(varbit) == 0) {
+                collected.add(waypoint);
+            }
+        });
+        return collected;
+    }
+
+    static int skipCollectedSupplyWaypoint(List<WorldPoint> routePoints, int currentWaypointIndex,
+                                           Set<WorldPoint> collectedSupplyWaypoints) {
+        return collectedSupplyWaypoints.contains(routePoints.get(currentWaypointIndex))
+                ? (currentWaypointIndex + 1) % routePoints.size() : currentWaypointIndex;
     }
 
     private static boolean hasPassedWaypoint(WorldPoint waypoint, WorldPoint nextWaypoint, WorldPoint boatPosition) {
