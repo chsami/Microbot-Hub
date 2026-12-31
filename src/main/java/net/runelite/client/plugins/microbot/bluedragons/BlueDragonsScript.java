@@ -73,6 +73,7 @@ public class BlueDragonsScript extends Script {
             try {
                 if (!super.run() || !Microbot.isLoggedIn()) return;
                 if (!isRunning()) return;
+                if (Microbot.getClient().getLocalPlayer() == null) return;
 
                 switch (currentState) {
                     case STARTING:
@@ -340,8 +341,10 @@ public class BlueDragonsScript extends Script {
     }
 
     private boolean isPlayerAtSafeSpot() {
-        return SAFE_SPOT.equals(Microbot.getClientThread().invoke(() ->
-                Microbot.getClient().getLocalPlayer().getWorldLocation()));
+        return SAFE_SPOT.equals(Microbot.getClientThread().invoke(() -> {
+            Player localPlayer = Microbot.getClient().getLocalPlayer();
+            return localPlayer == null ? null : localPlayer.getWorldLocation();
+        }));
     }
 
     private boolean hopIfPlayerAtSafeSpot() {
