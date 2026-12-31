@@ -11,6 +11,7 @@ import net.runelite.api.gameval.VarbitID;
 import net.runelite.api.widgets.Widget;
 import net.runelite.client.plugins.microbot.Microbot;
 import net.runelite.client.plugins.microbot.Script;
+import net.runelite.client.plugins.microbot.api.npc.models.Rs2NpcModel;
 import net.runelite.client.plugins.microbot.api.tileobject.models.Rs2TileObjectModel;
 import net.runelite.client.plugins.microbot.util.widget.Rs2Widget;
 import net.runelite.client.plugins.microbot.util.antiban.Rs2Antiban;
@@ -194,8 +195,17 @@ public class GabulhasKarambwansScript extends Script {
         sleepUntil(() -> !Rs2Bank.isOpen(), 3000);
     }
 
-    private void interactWithFishingSpot() {
-        Microbot.getRs2NpcCache().query().withId(NpcID._0_45_48_KARAMBWAN).interact("Fish");
+    void interactWithFishingSpot() {
+        Rs2NpcModel fishingSpot = Microbot.getRs2NpcCache().query().withId(NpcID._0_45_48_KARAMBWAN).nearestOnClientThread();
+        if (fishingSpot == null) {
+            Microbot.status = "Waiting for a karambwan fishing spot";
+            log.warn("No karambwan fishing spot found nearby, retrying");
+            return;
+        }
+        if (!fishingSpot.click("Fish")) {
+            Microbot.status = "Could not click the karambwan fishing spot, retrying";
+            log.warn("Could not click the karambwan fishing spot, retrying");
+        }
     }
 
     private boolean walkToFish() {

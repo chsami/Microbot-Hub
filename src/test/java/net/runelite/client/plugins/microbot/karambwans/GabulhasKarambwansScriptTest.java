@@ -1,7 +1,11 @@
 package net.runelite.client.plugins.microbot.karambwans;
 
 import net.runelite.api.coords.WorldPoint;
+import net.runelite.api.gameval.NpcID;
 import net.runelite.client.plugins.microbot.Microbot;
+import net.runelite.client.plugins.microbot.api.npc.Rs2NpcCache;
+import net.runelite.client.plugins.microbot.api.npc.Rs2NpcQueryable;
+import net.runelite.client.plugins.microbot.api.npc.models.Rs2NpcModel;
 import net.runelite.client.plugins.microbot.karambwans.enums.KarambwanBankLocation;
 import net.runelite.client.plugins.microbot.util.antiban.Rs2Antiban;
 import net.runelite.client.plugins.microbot.util.bank.Rs2Bank;
@@ -15,6 +19,7 @@ import java.util.concurrent.ScheduledExecutorService;
 import java.util.concurrent.ScheduledFuture;
 import java.util.concurrent.TimeUnit;
 
+import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTimeoutPreemptively;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyInt;
@@ -23,6 +28,7 @@ import static org.mockito.Mockito.doReturn;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.mockStatic;
 import static org.mockito.Mockito.times;
+import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 class GabulhasKarambwansScriptTest {
@@ -80,5 +86,54 @@ class GabulhasKarambwansScriptTest {
                 bank.verify(Rs2Bank::openBank, times(0));
             }
         });
+    }
+
+    @Test
+    void fishingSpotOnUnreachableWaterIsClicked() {
+        try (MockedStatic<Microbot> microbot = mockStatic(Microbot.class)) {
+            Rs2NpcModel fishingSpot = mock(Rs2NpcModel.class);
+            when(fishingSpot.isReachable()).thenReturn(false);
+            when(fishingSpot.click("Fish")).thenReturn(true);
+            stubNearestFishingSpot(microbot, fishingSpot);
+            Microbot.status = "";
+
+            new GabulhasKarambwansScript().interactWithFishingSpot();
+
+            verify(fishingSpot).click("Fish");
+            assertEquals("", Microbot.status);
+        }
+    }
+
+    @Test
+    void failedFishingSpotClickIsShownInTheStatus() {
+        try (MockedStatic<Microbot> microbot = mockStatic(Microbot.class)) {
+            Rs2NpcModel fishingSpot = mock(Rs2NpcModel.class);
+            when(fishingSpot.click("Fish")).thenReturn(false);
+            stubNearestFishingSpot(microbot, fishingSpot);
+
+            new GabulhasKarambwansScript().interactWithFishingSpot();
+
+            assertEquals("Could not click the karambwan fishing spot, retrying", Microbot.status);
+        }
+    }
+
+    @Test
+    void missingFishingSpotIsShownInTheStatus() {
+        try (MockedStatic<Microbot> microbot = mockStatic(Microbot.class)) {
+            stubNearestFishingSpot(microbot, null);
+
+            new GabulhasKarambwansScript().interactWithFishingSpot();
+
+            assertEquals("Waiting for a karambwan fishing spot", Microbot.status);
+        }
+    }
+
+    private static void stubNearestFishingSpot(MockedStatic<Microbot> microbot, Rs2NpcModel fishingSpot) {
+        Rs2NpcQueryable query = mock(Rs2NpcQueryable.class);
+        when(query.withId(NpcID._0_45_48_KARAMBWAN)).thenReturn(query);
+        when(query.nearestOnClientThread()).thenReturn(fishingSpot);
+        Rs2NpcCache cache = mock(Rs2NpcCache.class);
+        when(cache.query()).thenReturn(query);
+        microbot.when(Microbot::getRs2NpcCache).thenReturn(cache);
     }
 }
