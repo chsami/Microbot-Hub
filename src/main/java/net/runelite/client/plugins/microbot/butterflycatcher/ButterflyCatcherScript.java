@@ -39,6 +39,7 @@ public class ButterflyCatcherScript extends Script {
     private ButterflyType targetButterfly;
     private CatchMode     catchMode;
     private boolean       catchCommitted = false;
+    private boolean       allUnreachableLogged = false;
     private final UnreachableTargets unreachableTargets = new UnreachableTargets();
 
     // -------------------------------------------------------------------------
@@ -49,6 +50,7 @@ public class ButterflyCatcherScript extends Script {
         this.targetButterfly = config.butterflyType();
         this.catchMode       = config.catchMode();
         this.catchCommitted  = false;
+        this.allUnreachableLogged = false;
         unreachableTargets.clear();
 
         int requiredLevel = effectiveLevel();
@@ -93,7 +95,8 @@ public class ButterflyCatcherScript extends Script {
 
     void onCantReachMessage() {
         if (unreachableTargets.skipClicked(System.currentTimeMillis())) {
-            log.info(TAG + " Can't reach the clicked {}, trying another one", targetButterfly.getDisplayName());
+            log.info(TAG + " Can't reach this {}, skipping it for {} seconds.",
+                    targetButterfly.getDisplayName(), UnreachableTargets.SKIP_MS / 1000);
         }
     }
 
@@ -125,7 +128,7 @@ public class ButterflyCatcherScript extends Script {
     // Catching logic
     // -------------------------------------------------------------------------
 
-    private void tickCatching() {
+    void tickCatching() {
         // Don't spam-click while already committed to a catch attempt
         if (catchCommitted) {
             if (Rs2Player.isAnimating() || Rs2Player.isMoving()) {
@@ -145,11 +148,16 @@ public class ButterflyCatcherScript extends Script {
                 .nearest();
 
         if (target == null) {
+            if (isTargetNearby()) {
+                logAllUnreachable();
+                return;
+            }
             Microbot.log(TAG + " No " + targetButterfly.getDisplayName()
                     + " found nearby (IDs: " + Arrays.toString(targetButterfly.getNpcIds()) + ") — waiting.");
             return;
         }
 
+        allUnreachableLogged = false;
         unreachableTargets.clicking(target.getNpc().getIndex());
         boolean clicked = target.click("Catch");
         if (!clicked) {
@@ -167,6 +175,21 @@ public class ButterflyCatcherScript extends Script {
     // -------------------------------------------------------------------------
     // Helpers
     // -------------------------------------------------------------------------
+
+    private boolean isTargetNearby() {
+        return Microbot.getRs2NpcCache()
+                .query()
+                .withIds(targetButterfly.getNpcIds())
+                .nearest() != null;
+    }
+
+    private void logAllUnreachable() {
+        if (allUnreachableLogged) return;
+        allUnreachableLogged = true;
+        Microbot.log(TAG + " Can't reach any " + targetButterfly.getDisplayName()
+                + " from here. Trying again within " + UnreachableTargets.SKIP_MS / 1000 + " seconds. "
+                + "If this keeps happening, move closer to them.");
+    }
 
     private int effectiveLevel() {
         return catchMode == CatchMode.BUTTERFLY_NET
