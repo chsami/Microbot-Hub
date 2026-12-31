@@ -23,6 +23,8 @@ import net.runelite.client.plugins.microbot.util.player.Rs2Player;
 import net.runelite.client.plugins.microbot.util.tabs.Rs2Tab;
 import net.runelite.client.plugins.microbot.util.tile.Rs2Tile;
 import net.runelite.client.plugins.microbot.util.walker.Rs2Walker;
+import net.runelite.client.plugins.microbot.util.walker.WalkerState;
+import org.slf4j.event.Level;
 
 import java.util.Arrays;
 import java.util.Comparator;
@@ -70,6 +72,8 @@ public class EnsouledHeadSlayerScript extends Script {
 
     public boolean run(EnsouledHeadSlayerConfig config) {
         BOT_STATE = config.startingState();
+        noRoomToReanimate = false;
+        tilesWithoutRoom.clear();
         mainScheduledFuture = scheduledExecutorService.scheduleWithFixedDelay(() -> {
             try {
                 if (!super.run()) return;
@@ -159,7 +163,7 @@ public class EnsouledHeadSlayerScript extends Script {
                     }
                     return;
                 }
-                if (leaveTileWithoutRoom()) {
+                if (leaveTileWithoutRoom(spell.getName())) {
                     return;
                 }
                 Rs2Magic.cast(spell.getMagicSpell());
@@ -168,7 +172,7 @@ public class EnsouledHeadSlayerScript extends Script {
                 lastReanimationAt = System.currentTimeMillis();
                 sleepUntil(() -> noRoomToReanimate || Microbot.getRs2TileObjectCache().query().withId(ENSOULED_GROUND_GRAPHICS).nearest() != null, 4000);
                 if (noRoomToReanimate) {
-                    leaveTileWithoutRoom();
+                    leaveTileWithoutRoom(spell.getName());
                     return;
                 }
                 sleepUntil(() -> Microbot.getRs2TileObjectCache().query().withId(ENSOULED_GROUND_GRAPHICS).nearest() == null, 4000);
@@ -181,9 +185,10 @@ public class EnsouledHeadSlayerScript extends Script {
         }
     }
 
-    private boolean leaveTileWithoutRoom() {
+    private boolean leaveTileWithoutRoom(String headName) {
         WorldPoint playerLocation = Rs2Player.getWorldLocation();
-        if (noRoomToReanimate) {
+        boolean refused = noRoomToReanimate;
+        if (refused) {
             noRoomToReanimate = false;
             lastReanimationAt = 0;
             tilesWithoutRoom.add(playerLocation);
@@ -193,13 +198,18 @@ public class EnsouledHeadSlayerScript extends Script {
         }
         WorldPoint tile = nextReanimationTile(playerLocation);
         if (tile == null) {
-            Microbot.log("No untried tile near the altar, walking back to it.");
+            Microbot.log("No room to reanimate " + headName + " on any tile near the Dark Altar. Trying them all again."
+                    + " If this keeps happening, stop the script, stand in a more open spot, set 'Override starting state' to Reanimating"
+                    + " and start again, or pick a smaller head under 'Ensouled head'.", Level.WARN);
             tilesWithoutRoom.clear();
-            Rs2Walker.walkTo(ALTAR_LOCATION);
+            Rs2Walker.walkTo(ALTAR_LOCATION, 0);
             return true;
         }
-        Microbot.log("No room to reanimate here, trying another tile near the altar.");
-        if (!Rs2Walker.walkTo(tile, 0)) {
+        if (refused) {
+            Microbot.log("No room to reanimate here, trying another tile near the altar.");
+        }
+        if (Rs2Walker.walkWithState(tile, 0) == WalkerState.UNREACHABLE) {
+            Microbot.log("Could not reach that tile, trying the next one.");
             tilesWithoutRoom.add(tile);
         }
         return true;
@@ -403,8 +413,6 @@ public class EnsouledHeadSlayerScript extends Script {
         BOT_STATE = EnsouledHeadSlayerStatus.BANKING;
         firstRun = true;
         lastReanimationAt = 0;
-        noRoomToReanimate = false;
-        tilesWithoutRoom.clear();
         super.shutdown();
     }
 

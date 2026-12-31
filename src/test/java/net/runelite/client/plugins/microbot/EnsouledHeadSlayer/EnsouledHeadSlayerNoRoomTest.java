@@ -22,16 +22,19 @@ import net.runelite.client.plugins.microbot.util.player.Rs2Player;
 import net.runelite.client.plugins.microbot.util.tabs.Rs2Tab;
 import net.runelite.client.plugins.microbot.util.tile.Rs2Tile;
 import net.runelite.client.plugins.microbot.util.walker.Rs2Walker;
+import net.runelite.client.plugins.microbot.util.walker.WalkerState;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.mockito.MockedStatic;
+import org.slf4j.event.Level;
 
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
+import java.util.concurrent.ScheduledExecutorService;
 import java.util.stream.Stream;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -39,9 +42,11 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyInt;
 import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.ArgumentMatchers.startsWith;
 import static org.mockito.Mockito.RETURNS_SELF;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.mockStatic;
+import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.when;
 
 class EnsouledHeadSlayerNoRoomTest {
@@ -53,7 +58,9 @@ class EnsouledHeadSlayerNoRoomTest {
     private final List<WorldPoint> exactWalks = new ArrayList<>();
     private final HashMap<WorldPoint, Integer> reachable = new HashMap<>();
     private final Set<WorldPoint> blocked = new HashSet<>();
+    private final Set<WorldPoint> interrupted = new HashSet<>();
     private final EnsouledHeadSlayerConfig config = mock(EnsouledHeadSlayerConfig.class);
+    private MockedStatic<Microbot> microbot;
     private MockedStatic<Rs2Walker> walker;
     private WorldPoint location = START;
     private EnsouledHeadSlayerScript script;
@@ -79,7 +86,7 @@ class EnsouledHeadSlayerNoRoomTest {
         when(objects.nearest()).thenReturn(null);
         when(objectCache.query()).thenReturn(objects);
 
-        MockedStatic<Microbot> microbot = open(Microbot.class);
+        microbot = open(Microbot.class);
         microbot.when(Microbot::getClient).thenReturn(client);
         microbot.when(Microbot::getRs2NpcCache).thenReturn(npcCache);
         microbot.when(Microbot::getRs2TileObjectCache).thenReturn(objectCache);
@@ -102,17 +109,24 @@ class EnsouledHeadSlayerNoRoomTest {
 
         open(Rs2Tile.class).when(() -> Rs2Tile.getReachableTilesFromTile(any(), anyInt())).thenAnswer(i -> reachable);
         walker = open(Rs2Walker.class);
-        walker.when(() -> Rs2Walker.walkTo(any(WorldPoint.class), eq(0))).thenAnswer(i -> {
+        walker.when(() -> Rs2Walker.walkWithState(any(WorldPoint.class), eq(0))).thenAnswer(i -> {
             WorldPoint target = i.getArgument(0);
             exactWalks.add(target);
+            if (interrupted.remove(target)) {
+                return WalkerState.MOVING;
+            }
             if (blocked.contains(target)) {
-                return false;
+                return WalkerState.UNREACHABLE;
             }
             location = target;
-            return true;
+            return WalkerState.ARRIVED;
         });
 
-        script = new EnsouledHeadSlayerScript();
+        script = new EnsouledHeadSlayerScript() {
+            {
+                scheduledExecutorService = mock(ScheduledExecutorService.class);
+            }
+        };
         script.BOT_STATE = EnsouledHeadSlayerStatus.REANIMATING;
         reachable.put(START, 0);
     }
@@ -152,14 +166,45 @@ class EnsouledHeadSlayerNoRoomTest {
 
         assertEquals(List.of(START), castTiles);
         assertEquals(List.of(unreachable, fallback), exactWalks);
+        microbot.verify(() -> Microbot.log("No room to reanimate here, trying another tile near the altar."), times(1));
+        microbot.verify(() -> Microbot.log("Could not reach that tile, trying the next one."), times(1));
+    }
+
+    @Test
+    void retriesTheSameTileWhenTheWalkWasInterrupted() {
+        WorldPoint first = new WorldPoint(1711, 3883, 0);
+        reachable.put(first, 2);
+        reachable.put(new WorldPoint(1709, 3883, 0), 4);
+        interrupted.add(first);
+
+        script.handleReanimatingAndKilling(config);
+        script.handleReanimatingAndKilling(config);
+
+        assertEquals(List.of(first, first), exactWalks);
     }
 
     @Test
     void walksBackToTheAltarWhenNoTileIsLeft() {
         script.handleReanimatingAndKilling(config);
 
-        walker.verify(() -> Rs2Walker.walkTo(script.ALTAR_LOCATION));
+        walker.verify(() -> Rs2Walker.walkTo(script.ALTAR_LOCATION, 0));
+        microbot.verify(() -> Microbot.log(startsWith("No room to reanimate Ensouled dragon head on any tile near the Dark Altar."), eq(Level.WARN)), times(1));
         assertEquals(List.of(), exactWalks);
+    }
+
+    @Test
+    void forgetsRefusedTilesOnStart() {
+        WorldPoint first = new WorldPoint(1711, 3883, 0);
+        reachable.put(first, 2);
+        when(config.startingState()).thenReturn(EnsouledHeadSlayerStatus.REANIMATING);
+
+        script.handleReanimatingAndKilling(config);
+        location = START;
+        script.noRoomToReanimate = true;
+        script.run(config);
+        script.handleReanimatingAndKilling(config);
+
+        assertEquals(List.of(START, START), castTiles);
     }
 
     private <T> MockedStatic<T> open(Class<T> type) {
