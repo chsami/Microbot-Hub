@@ -25,7 +25,7 @@ import java.awt.*;
 )
 @Slf4j
 public class AIOCamdozPlugin extends Plugin {
-    public final static String version = "1.0.3";
+    public final static String version = "1.0.4";
 
     @Inject
     private AIOCamdozConfig config;
