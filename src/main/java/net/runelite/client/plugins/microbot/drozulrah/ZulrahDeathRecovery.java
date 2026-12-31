@@ -16,7 +16,7 @@ final class ZulrahDeathRecovery {
     static final class Frame {
         WorldPoint here;
         boolean arena, bankOpen, bankReady, ring, teleport, ringStock, teleportStock, inventoryFull;
-        boolean retrievalOpen, nothingToCollect, hasContinue;
+        boolean retrievalOpen, takeAllOffered, nothingToCollect, hasContinue;
         int retrievalItems, carriedSlots;
     }
     interface Actions {
@@ -35,6 +35,7 @@ final class ZulrahDeathRecovery {
     private Spawn spawn;
     private long enteredAt=-1L, nextInputAt, pausedAt=-1L;
     private int beforeClaim;
+    private boolean takeAllClicked;
     private String status="Waiting for death respawn";
     Stage stage(){return stage;}
     String status(){return status;}
@@ -91,13 +92,19 @@ final class ZulrahDeathRecovery {
                 else if(f.inventoryFull)stop(now,"inventory full; reclaim remains with priestess");
                 else {
                     beforeClaim=f.carriedSlots;
+                    takeAllClicked=f.takeAllOffered;
                     if(inputReady(now) && a.reclaim())move(Stage.WAIT_RECLAIM,now,"Reclaim clicked; waiting for observed collection");
                 }
                 break;
             case WAIT_RECLAIM:
                 if((f.retrievalOpen && f.retrievalItems==0) || (!f.retrievalOpen && f.carriedSlots>beforeClaim))
                     move(Stage.CLEAR_INTERFACE,now,"Reclaim result observed");
-                else if(now-enteredAt>20000L)stop(now,"reclaim not completed; check fee or inventory space");break;
+                else if(now-enteredAt>20000L)stop(now,"reclaim not completed; check fee or inventory space");
+                else if(f.retrievalOpen && f.takeAllOffered && !takeAllClicked && inputReady(now) && a.reclaim()) {
+                    takeAllClicked=true;
+                    move(Stage.WAIT_RECLAIM,now,"Fee paid; Take-All clicked, waiting for observed collection");
+                }
+                break;
             case CLEAR_INTERFACE:
                 if(!f.retrievalOpen && !f.hasContinue)move(Stage.FEROX,now,"Returning to Ferox after collection");
                 else if(inputReady(now))a.clearInterface();break;

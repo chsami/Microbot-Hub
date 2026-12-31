@@ -751,6 +751,14 @@ public class DroZulrahScript extends Script
         }
     };
 
+    static boolean offersTakeAll(Widget button) {
+        if (button == null || button.isHidden()) return false;
+        String[] actions = button.getActions();
+        if (actions != null && Arrays.stream(actions).anyMatch("Take-All"::equalsIgnoreCase)) return true;
+        Widget[] children = button.getDynamicChildren();
+        return children != null && Arrays.stream(children).anyMatch(DroZulrahScript::offersTakeAll);
+    }
+
     private void tickDeathRecovery(WorldPoint location) {
         ZulrahDeathRecovery recovery = deathRecovery;
         if (recovery == null) return;
@@ -764,7 +772,10 @@ public class DroZulrahScript extends Script
             frame.inventoryFull = Rs2Inventory.isFull();
             frame.carriedSlots = Rs2Inventory.fullSlotCount() + Rs2Equipment.items().size();
             frame.retrievalOpen = Rs2Widget.isWidgetVisible(InterfaceID.GravestoneRetrieval.ITEMS_CONTAINER);
-            if (frame.retrievalOpen) frame.retrievalItems = net.runelite.client.plugins.microbot.util.death.Rs2Death.getDeathsOfficeItems().size();
+            if (frame.retrievalOpen) {
+                frame.retrievalItems = net.runelite.client.plugins.microbot.util.death.Rs2Death.getDeathsOfficeItems().size();
+                frame.takeAllOffered = offersTakeAll(Microbot.getClient().getWidget(InterfaceID.GravestoneRetrieval.BUTTON));
+            }
             frame.nothingToCollect = Rs2Dialogue.hasDialogueText("don't have anything for you to collect");
             frame.hasContinue = Rs2Dialogue.hasContinue();
             return frame;

@@ -17,7 +17,7 @@ public class DroZulrahDescriptorTest
     }
 
     @Test public void runtimeLogReportsThePublishedPluginVersion() {
-        assertEquals("1.10.23", descriptor.version());
+        assertEquals("1.10.24", descriptor.version());
         assertEquals(descriptor.version(), DroZulrahScript.BUILD);
     }
 

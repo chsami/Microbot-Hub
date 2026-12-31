@@ -12,7 +12,7 @@ public class ZulrahDeathRecoveryTest {
         final ZulrahDeathRecovery recovery=new ZulrahDeathRecovery();
         final ZulrahDeathRecovery.Frame f=new ZulrahDeathRecovery.Frame();
         final List<String> calls=new ArrayList<>();
-        boolean emptyPriestess,claimWorks=true,teleportWorks=true;
+        boolean emptyPriestess,feeDue,unlockWorks=true,claimWorks=true,teleportWorks=true;
         final ZulrahDeathRecovery.Actions actions=new ZulrahDeathRecovery.Actions() {
             public void bank(ZulrahDeathRecovery.Spawn spawn){calls.add("bank:"+spawn);f.bankOpen=true;}
             public void withdrawRing(){calls.add("ring");f.ring=true;}
@@ -20,8 +20,10 @@ public class ZulrahDeathRecoveryTest {
             public void closeBank(){calls.add("close");f.bankOpen=false;}
             public boolean teleport(){calls.add("shore");if(teleportWorks)f.here=new WorldPoint(2195,3055,0);f.teleport=false;return true;}
             public boolean collect(){calls.add("collect");f.nothingToCollect=emptyPriestess;f.hasContinue=emptyPriestess;
-                f.retrievalOpen=!emptyPriestess;f.retrievalItems=emptyPriestess?0:7;return true;}
-            public boolean reclaim(){calls.add("reclaim");if(claimWorks){f.retrievalOpen=false;f.retrievalItems=0;f.carriedSlots+=7;}return true;}
+                f.retrievalOpen=!emptyPriestess;f.retrievalItems=emptyPriestess?0:7;f.takeAllOffered=!emptyPriestess && !feeDue;return true;}
+            public boolean reclaim(){
+                if(!f.takeAllOffered){calls.add("unlock");f.takeAllOffered=unlockWorks;return true;}
+                calls.add("reclaim");if(claimWorks){f.retrievalOpen=false;f.retrievalItems=0;f.carriedSlots+=7;}return true;}
             public void clearInterface(){calls.add("clear");f.hasContinue=false;f.retrievalOpen=false;}
             public boolean ferox(){calls.add("ferox");f.here=new WorldPoint(3153,3635,0);return true;}
         };
@@ -33,6 +35,24 @@ public class ZulrahDeathRecoveryTest {
             Run r=new Run(p);r.pump();assertTrue(r.recovery.done(),r.recovery.status());
             assertEquals(Arrays.asList("bank:"+ZulrahDeathRecovery.spawnAt(p),"ring","teleport-item","close","shore","collect","reclaim","ferox"),r.calls);
             List<String> previous=new ArrayList<>(r.calls);r.recovery.tick(r.f,70000,r.actions);assertEquals(previous,r.calls);
+        }
+    }
+    @Test public void feeIsPaidOnceThenItemsAreTakenBeforeFerox() {
+        Run r=new Run(new WorldPoint(3222,3217,0));r.feeDue=true;r.pump();
+        assertTrue(r.recovery.done(),r.recovery.status());
+        assertEquals(Arrays.asList("bank:LUMBRIDGE","ring","teleport-item","close","shore","collect","unlock","reclaim","ferox"),r.calls);
+    }
+    @Test public void unlockIsNeverRepeatedWhenTakeAllDoesNotAppear() {
+        Run r=new Run(new WorldPoint(3222,3217,0));r.feeDue=true;r.unlockWorks=false;r.pump();
+        assertTrue(r.recovery.stopped());assertTrue(r.recovery.status().contains("reclaim not completed"));
+        assertEquals(1,r.calls.stream().filter("unlock"::equals).count());
+        assertFalse(r.calls.contains("reclaim"));assertFalse(r.calls.contains("ferox"));
+    }
+    @Test public void takeAllIsClickedOnlyOnceWithOrWithoutFee() {
+        for(boolean fee:new boolean[]{false,true}) {
+            Run r=new Run(new WorldPoint(3222,3217,0));r.feeDue=fee;r.claimWorks=false;r.pump();
+            assertTrue(r.recovery.stopped());
+            assertEquals(1,r.calls.stream().filter("reclaim"::equals).count());
         }
     }
     @Test public void missingRingStopsBeforeWithdrawalOrTravel() {
