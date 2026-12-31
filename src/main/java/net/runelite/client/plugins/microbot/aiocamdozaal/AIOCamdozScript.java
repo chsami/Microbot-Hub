@@ -383,9 +383,9 @@ public class AIOCamdozScript extends Script {
                 boolean fishingSpotClicked = true;
                 if (!Rs2Player.isInteracting() && !Rs2Player.isMoving()) {
                     if (netToUse == 303) {
-                        fishingSpotClicked = Microbot.getRs2NpcCache().query().withId(FISHING_SPOT_ID).where(spot -> isFishingSpotInArea(spot.getWorldLocation())).interact("Small Net");
+                        fishingSpotClicked = clickFishingSpot("Small Net");
                     } else if (netToUse == 305) {
-                        fishingSpotClicked = Microbot.getRs2NpcCache().query().withId(FISHING_SPOT_ID).where(spot -> isFishingSpotInArea(spot.getWorldLocation())).interact("Big Net");
+                        fishingSpotClicked = clickFishingSpot("Big Net");
 
                     }
                 }
@@ -843,6 +843,14 @@ public class AIOCamdozScript extends Script {
             default:
                 return new int[0];
         }
+    }
+
+    static boolean clickFishingSpot(String action) {
+        Rs2NpcModel fishingSpot = Microbot.getRs2NpcCache().query()
+                .withId(FISHING_SPOT_ID)
+                .where(spot -> isFishingSpotInArea(spot.getWorldLocation()))
+                .nearestOnClientThread();
+        return fishingSpot != null && fishingSpot.click(action);
     }
 
     static boolean isFishingSpotInArea(WorldPoint spot) {
