@@ -117,6 +117,28 @@ public class YourPlugin extends Plugin {
 
 Clients refuse to install or load only the listed `affectedVersions` of a `broken` plugin; other versions stay installable. `unverified` reports are shown as warnings and never block. Mark a plugin `broken` only after reproducing the failure, never because it has not been updated recently. When a fix ships, publish a new version (not listed in `affectedVersions`) or change the status to `ok`. The `disable` descriptor flag hides a plugin from the Hub for everyone who has not installed it, and clients stop loading installed copies so users can remove them.
 
+### Plugin Ownership and Agent Fixes
+
+`plugin-owners.json` in the repository root lists the owners of each plugin folder by GitHub account. The numeric `id` is what counts, because a login can be renamed. A plugin that is not in the file has no owner yet.
+
+```json
+{
+  "pestcontrol": [{"login": "chsami", "id": 23292806}]
+}
+```
+
+- **New plugin:** add an entry for your folder with your own account in the same pull request. Your id is the `id` field on `https://api.github.com/users/<your login>`.
+- **Hand over or share a plugin:** as its owner, open a pull request that changes your entry.
+- **Claim a plugin without an owner:** open a pull request that adds your entry. The Hub maintainer decides.
+
+Agents may fix bugs in every plugin by default. To turn that off for your plugin, add this next to `version` in the plugin class and increase the version:
+
+```java
+static final boolean agentFixes = false;
+```
+
+The "Plugin ownership" check fails when someone other than an owner or the Hub maintainer changes this setting or an existing entry. Anyone can still open other pull requests for your plugin.
+
 ### Best Practices
 
 - **Naming**: Use or create tags inside of the `PluginConstants` to keep tags consistent across plugins
