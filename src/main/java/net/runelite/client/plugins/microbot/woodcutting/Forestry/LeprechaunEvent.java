@@ -7,10 +7,12 @@ import net.runelite.api.gameval.ObjectID;
 import net.runelite.client.plugins.microbot.BlockingEvent;
 import net.runelite.client.plugins.microbot.BlockingEventPriority;
 import net.runelite.client.plugins.microbot.Microbot;
+import net.runelite.client.plugins.microbot.api.npc.models.Rs2NpcModel;
 import net.runelite.client.plugins.microbot.util.Global;
 import net.runelite.client.plugins.microbot.util.player.Rs2Player;
 import net.runelite.client.plugins.microbot.util.walker.Rs2Walker;
 import net.runelite.client.plugins.microbot.woodcutting.AutoWoodcuttingPlugin;
+import net.runelite.client.plugins.microbot.woodcutting.AutoWoodcuttingScript;
 import net.runelite.client.plugins.microbot.woodcutting.enums.ForestryEvents;
 import org.slf4j.event.Level;
 
@@ -26,27 +28,36 @@ public class LeprechaunEvent implements BlockingEvent {
 
     @Override
     public boolean validate() {
+        return findLeprechaun(Rs2Player.getWorldLocation()) != null;
+    }
+
+    private Rs2NpcModel findLeprechaun(WorldPoint center) {
         try{
-            if (plugin == null || !Microbot.isPluginEnabled(plugin)) return false;
-            if (Microbot.getClient() == null || !Microbot.isLoggedIn()) return false;
-            var leprechaun = Microbot.getRs2NpcCache().query()
+            if (plugin == null || !Microbot.isPluginEnabled(plugin)) return null;
+            if (Microbot.getClient() == null || !Microbot.isLoggedIn()) return null;
+            return Microbot.getRs2NpcCache().query()
                     .withId(NpcID.GATHERING_EVENT_WOODCUTTING_LEPRECHAUN)
+                    .within(center, AutoWoodcuttingScript.FORESTRY_DISTANCE)
                     .nearest();
-            return leprechaun != null;
         } catch (Exception e) {
-            log.error("LeprechaunEvent: Exception in validate method", e);
-            return false;
+            log.error("LeprechaunEvent: Exception while looking for the leprechaun", e);
+            return null;
         }
     }
 
     @Override
     public boolean execute() {
+        var leprechaun = findLeprechaun(Rs2Player.getWorldLocation());
+        if (leprechaun == null) return true;
+        WorldPoint eventLocation = leprechaun.getWorldLocation();
+
         Microbot.log("LeprechaunEvent: Executing Leprechaun event");
         plugin.currentForestryEvent = ForestryEvents.RAINBOW;
         Rs2Walker.setTarget(null); // stop walking, stop moving to bank for example
-        while (this.validate()) {
+        while (findLeprechaun(eventLocation) != null) {
             log.info("LeprechaunEvent: Leprechaun event still valid, continuing execution get opbject");
-            var endOfRainbow = Microbot.getRs2TileObjectCache().query().withId(ObjectID.GATHERING_EVENT_WOODCUTTING_LEPRECHAUN_RAINBOW).nearest();
+            var endOfRainbow = Microbot.getRs2TileObjectCache().query().withId(ObjectID.GATHERING_EVENT_WOODCUTTING_LEPRECHAUN_RAINBOW)
+                    .within(eventLocation, AutoWoodcuttingScript.FORESTRY_DISTANCE).nearest();
             if (endOfRainbow == null) {
                 log.warn("LeprechaunEvent: End of the rainbow not found, retrying...");
                 sleepGaussian(900, 300);

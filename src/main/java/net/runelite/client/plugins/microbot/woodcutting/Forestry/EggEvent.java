@@ -7,11 +7,13 @@ import net.runelite.api.gameval.ObjectID;
 import net.runelite.client.plugins.microbot.BlockingEvent;
 import net.runelite.client.plugins.microbot.BlockingEventPriority;
 import net.runelite.client.plugins.microbot.Microbot;
+import net.runelite.client.plugins.microbot.api.npc.models.Rs2NpcModel;
 import net.runelite.client.plugins.microbot.util.dialogues.Rs2Dialogue;
 import net.runelite.client.plugins.microbot.util.inventory.Rs2Inventory;
 import net.runelite.client.plugins.microbot.util.player.Rs2Player;
 import net.runelite.client.plugins.microbot.util.walker.Rs2Walker;
 import net.runelite.client.plugins.microbot.woodcutting.AutoWoodcuttingPlugin;
+import net.runelite.client.plugins.microbot.woodcutting.AutoWoodcuttingScript;
 import net.runelite.client.plugins.microbot.woodcutting.enums.ForestryEvents;
 import net.runelite.client.plugins.microbot.woodcutting.enums.WoodcuttingTree;
 
@@ -29,16 +31,20 @@ public class EggEvent implements BlockingEvent {
 
     @Override
     public boolean validate() {
+        return findForester(Rs2Player.getWorldLocation()) != null;
+    }
+
+    private Rs2NpcModel findForester(WorldPoint center) {
         try{
-            if (plugin == null || !Microbot.isPluginEnabled(plugin)) return false;
-            if (Microbot.getClient() == null || !Microbot.isLoggedIn()) return false;
-            var forester = Microbot.getRs2NpcCache().query()
+            if (plugin == null || !Microbot.isPluginEnabled(plugin)) return null;
+            if (Microbot.getClient() == null || !Microbot.isLoggedIn()) return null;
+            return Microbot.getRs2NpcCache().query()
                     .withId(NpcID.GATHERING_EVENT_PHEASANT_FORESTER)
+                    .within(center, AutoWoodcuttingScript.FORESTRY_DISTANCE)
                     .nearest();
-            return forester != null;
         } catch (Exception e) {
-            log.error("EggEvent: Exception in validate method", e);
-            return false;
+            log.error("EggEvent: Exception while looking for the forester", e);
+            return null;
         }
     }
 
@@ -46,13 +52,12 @@ public class EggEvent implements BlockingEvent {
     public boolean execute() {
 
         Microbot.log("EggEvent: Executing Egg event");
-        var forester = Microbot.getRs2NpcCache().query()
-                .withId(NpcID.GATHERING_EVENT_PHEASANT_FORESTER)
-                .nearest();
+        var forester = findForester(Rs2Player.getWorldLocation());
         if (forester == null) {
             Microbot.log("EggEvent: Forester not found, cannot proceed with egg event.");
             return true;
         }
+        WorldPoint eventLocation = forester.getWorldLocation();
 
         plugin.currentForestryEvent = ForestryEvents.PHEASANT;
 
@@ -68,7 +73,7 @@ public class EggEvent implements BlockingEvent {
             }
         }
         Rs2Walker.setTarget(null); // stop walking, stop moving to bank for example
-        while (this.validate()) {
+        while (findForester(eventLocation) != null) {
 
             // If we have an egg, interact with the forester
             if (Rs2Inventory.contains("Pheasant egg")) {
@@ -80,7 +85,8 @@ public class EggEvent implements BlockingEvent {
             }
 
             // If we don't have an egg, interact with the pheasant nest
-            var nests = Microbot.getRs2TileObjectCache().query().where(gameObject -> gameObject.getId() == ObjectID.GATHERING_EVENT_PHEASANT_NEST02).toList();
+            var nests = Microbot.getRs2TileObjectCache().query().where(gameObject -> gameObject.getId() == ObjectID.GATHERING_EVENT_PHEASANT_NEST02)
+                    .within(eventLocation, AutoWoodcuttingScript.FORESTRY_DISTANCE).toList();
             var pheasants = Microbot.getRs2NpcCache().query().withId(NpcID.GATHERING_EVENT_PHEASANT).toList();
 
             if (nests.isEmpty() || pheasants.isEmpty()) {
