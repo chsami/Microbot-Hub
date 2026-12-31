@@ -11,15 +11,11 @@ import net.runelite.client.plugins.PluginDescriptor;
 import net.runelite.client.plugins.microbot.Microbot;
 import net.runelite.client.plugins.microbot.PluginConstants;
 import net.runelite.client.plugins.microbot.util.misc.TimeUtils;
-import net.runelite.client.plugins.microbot.util.walker.Rs2Walker;
 import net.runelite.client.ui.overlay.OverlayManager;
 
 import javax.inject.Inject;
 import java.awt.*;
 import java.time.Instant;
-import java.util.concurrent.Executors;
-import java.util.concurrent.ScheduledExecutorService;
-import java.util.concurrent.TimeUnit;
 
 @PluginDescriptor(
         name = PluginDescriptor.TaFCat + "Ensouled Heads",
@@ -34,7 +30,7 @@ import java.util.concurrent.TimeUnit;
 )
 public class EnsouledHeadSlayerPlugin extends Plugin {
 
-    public final static String version = "1.0.5";
+    public final static String version = "1.0.6";
 
     private Instant scriptStartTime;
     @Inject
@@ -45,7 +41,6 @@ public class EnsouledHeadSlayerPlugin extends Plugin {
     private EnsouledHeadSlayerOverlay ensouledHeadSlayerOverlay;
     @Inject
     private EnsouledHeadSlayerScript ensouledHeadSlayerScript;
-    private ScheduledExecutorService scheduledExecutorService;
     private int startingXp = 0;
     private int startingLevel = 0;
 
@@ -84,15 +79,10 @@ public class EnsouledHeadSlayerPlugin extends Plugin {
             startingXp = Microbot.getClient().getSkillExperience(Skill.PRAYER);
             startingLevel = Microbot.getClient().getRealSkillLevel(Skill.PRAYER);
         }
-        scheduledExecutorService = Executors.newSingleThreadScheduledExecutor();
     }
 
     @Override
     protected void shutDown() {
-        if (scheduledExecutorService != null) {
-            scheduledExecutorService.shutdownNow();
-            scheduledExecutorService = null;
-        }
         ensouledHeadSlayerScript.shutdown();
         overlayManager.remove(ensouledHeadSlayerOverlay);
         startingXp = 0;
@@ -108,13 +98,8 @@ public class EnsouledHeadSlayerPlugin extends Plugin {
 
     @Subscribe
     public void onChatMessage(ChatMessage event) {
-        ScheduledExecutorService executor = scheduledExecutorService;
-        if (executor != null && event.getType() == ChatMessageType.GAMEMESSAGE && event.getMessage().equalsIgnoreCase("The creature wouldn't have room to re-animate there.")) {
-            Microbot.log("Can't summon here, walking to altar.");
-            executor.schedule(() ->
-            {
-                Rs2Walker.walkTo(ensouledHeadSlayerScript.ALTAR_LOCATION);
-            }, 100, TimeUnit.MILLISECONDS);
+        if (event.getType() == ChatMessageType.GAMEMESSAGE && event.getMessage().equalsIgnoreCase("The creature wouldn't have room to re-animate there.")) {
+            ensouledHeadSlayerScript.noRoomToReanimate = true;
         }
     }
 }

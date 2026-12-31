@@ -21,12 +21,16 @@ import net.runelite.client.plugins.microbot.util.magic.Spell;
 import net.runelite.client.plugins.microbot.util.math.Rs2Random;
 import net.runelite.client.plugins.microbot.util.player.Rs2Player;
 import net.runelite.client.plugins.microbot.util.tabs.Rs2Tab;
+import net.runelite.client.plugins.microbot.util.tile.Rs2Tile;
 import net.runelite.client.plugins.microbot.util.walker.Rs2Walker;
 
 import java.util.Arrays;
+import java.util.Comparator;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.Map;
 import java.util.Objects;
+import java.util.Set;
 import java.util.concurrent.TimeUnit;
 
 import static net.runelite.client.plugins.microbot.EnsouledHeadSlayer.EnsouledHeadSlayerScript.*;
@@ -40,7 +44,11 @@ public class EnsouledHeadSlayerScript extends Script {
     private final WorldArea SUMMON_AREA = new WorldArea(ALTAR_LOCATION, 40, 40);
     private boolean firstRun = true;
     private static final long REANIMATION_TIMEOUT_MS = 30_000;
+    private static final int ALTAR_TILE_RADIUS = 5;
+    private static final int REACHABLE_TILE_DISTANCE = 20;
     long lastReanimationAt = 0;
+    volatile boolean noRoomToReanimate = false;
+    private final Set<WorldPoint> tilesWithoutRoom = new HashSet<>();
 
     {
         Microbot.enableAutoRunOn = false;
@@ -151,11 +159,18 @@ public class EnsouledHeadSlayerScript extends Script {
                     }
                     return;
                 }
+                if (leaveTileWithoutRoom()) {
+                    return;
+                }
                 Rs2Magic.cast(spell.getMagicSpell());
                 sleepUntil(() -> Rs2Tab.getCurrentTab() == InterfaceTab.INVENTORY, 1000);
                 Rs2Inventory.interact(ensouledHeadItem);
                 lastReanimationAt = System.currentTimeMillis();
-                sleepUntil(() -> Microbot.getRs2TileObjectCache().query().withId(ENSOULED_GROUND_GRAPHICS).nearest() != null, 4000);
+                sleepUntil(() -> noRoomToReanimate || Microbot.getRs2TileObjectCache().query().withId(ENSOULED_GROUND_GRAPHICS).nearest() != null, 4000);
+                if (noRoomToReanimate) {
+                    leaveTileWithoutRoom();
+                    return;
+                }
                 sleepUntil(() -> Microbot.getRs2TileObjectCache().query().withId(ENSOULED_GROUND_GRAPHICS).nearest() == null, 4000);
                 if (sleepUntil(this::isFightingReanimated, Rs2Random.between(3500, 4500))) {
                     lastReanimationAt = 0;
@@ -164,6 +179,39 @@ public class EnsouledHeadSlayerScript extends Script {
         } else if (enemy != null) {
             enemy.click("Attack");
         }
+    }
+
+    private boolean leaveTileWithoutRoom() {
+        WorldPoint playerLocation = Rs2Player.getWorldLocation();
+        if (noRoomToReanimate) {
+            noRoomToReanimate = false;
+            lastReanimationAt = 0;
+            tilesWithoutRoom.add(playerLocation);
+        }
+        if (!tilesWithoutRoom.contains(playerLocation)) {
+            return false;
+        }
+        WorldPoint tile = nextReanimationTile(playerLocation);
+        if (tile == null) {
+            Microbot.log("No untried tile near the altar, walking back to it.");
+            tilesWithoutRoom.clear();
+            Rs2Walker.walkTo(ALTAR_LOCATION);
+            return true;
+        }
+        Microbot.log("No room to reanimate here, trying another tile near the altar.");
+        if (!Rs2Walker.walkTo(tile, 0)) {
+            tilesWithoutRoom.add(tile);
+        }
+        return true;
+    }
+
+    private WorldPoint nextReanimationTile(WorldPoint playerLocation) {
+        return Rs2Tile.getReachableTilesFromTile(playerLocation, REACHABLE_TILE_DISTANCE).entrySet().stream()
+                .filter(e -> e.getKey().distanceTo(ALTAR_LOCATION) <= ALTAR_TILE_RADIUS && !tilesWithoutRoom.contains(e.getKey()))
+                .min(Comparator.<Map.Entry<WorldPoint, Integer>>comparingInt(e -> e.getKey().distanceTo(ALTAR_LOCATION))
+                        .thenComparingInt(Map.Entry::getValue))
+                .map(Map.Entry::getKey)
+                .orElse(null);
     }
 
     private Rs2NpcModel findReanimatedEnemy() {
@@ -355,6 +403,8 @@ public class EnsouledHeadSlayerScript extends Script {
         BOT_STATE = EnsouledHeadSlayerStatus.BANKING;
         firstRun = true;
         lastReanimationAt = 0;
+        noRoomToReanimate = false;
+        tilesWithoutRoom.clear();
         super.shutdown();
     }
 
