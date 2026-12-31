@@ -4,8 +4,11 @@ import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
 import net.runelite.api.coords.WorldPoint;
+import net.runelite.api.widgets.Widget;
 import org.junit.jupiter.api.Test;
 import static org.junit.jupiter.api.Assertions.*;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.when;
 
 public class ZulrahDeathRecoveryTest {
     private static class Run {
@@ -45,6 +48,7 @@ public class ZulrahDeathRecoveryTest {
     @Test public void unlockIsNeverRepeatedWhenTakeAllDoesNotAppear() {
         Run r=new Run(new WorldPoint(3222,3217,0));r.feeDue=true;r.unlockWorks=false;r.pump();
         assertTrue(r.recovery.stopped());assertTrue(r.recovery.status().contains("reclaim not completed"));
+        assertTrue(r.recovery.status().contains("Take-All did not appear after Unlock"));
         assertEquals(1,r.calls.stream().filter("unlock"::equals).count());
         assertFalse(r.calls.contains("reclaim"));assertFalse(r.calls.contains("ferox"));
     }
@@ -52,8 +56,31 @@ public class ZulrahDeathRecoveryTest {
         for(boolean fee:new boolean[]{false,true}) {
             Run r=new Run(new WorldPoint(3222,3217,0));r.feeDue=fee;r.claimWorks=false;r.pump();
             assertTrue(r.recovery.stopped());
+            assertTrue(r.recovery.status().contains("items are still with Priestess Zul-Gwenwynig"));
             assertEquals(1,r.calls.stream().filter("reclaim"::equals).count());
         }
+    }
+    @Test public void firstClickStatusNamesTheButtonThatWasClicked() {
+        for(boolean fee:new boolean[]{false,true}) {
+            Run r=new Run(new WorldPoint(3222,3217,0));r.feeDue=fee;r.unlockWorks=false;r.claimWorks=false;
+            for(long t=0;t<60000 && r.recovery.stage()!=ZulrahDeathRecovery.Stage.WAIT_RECLAIM;t+=800)r.recovery.tick(r.f,t,r.actions);
+            assertEquals(fee?"Unlock clicked; paying reclaim fee":"Take-All clicked; waiting for items",r.recovery.status());
+        }
+    }
+    @Test public void takeAllIsReadFromTheButtonOrAnyOfItsChildren() {
+        assertFalse(DroZulrahScript.offersTakeAll(null));
+        assertFalse(DroZulrahScript.offersTakeAll(button("Unlock")));
+        assertTrue(DroZulrahScript.offersTakeAll(button("Take-All")));
+        Widget hidden=button("Take-All");when(hidden.isHidden()).thenReturn(true);
+        assertFalse(DroZulrahScript.offersTakeAll(hidden));
+        Widget[] label={button("Take-All")};
+        Widget dynamicParent=mock(Widget.class);when(dynamicParent.getDynamicChildren()).thenReturn(label);
+        Widget staticParent=mock(Widget.class);when(staticParent.getStaticChildren()).thenReturn(label);
+        Widget nestedParent=mock(Widget.class);when(nestedParent.getNestedChildren()).thenReturn(label);
+        for(Widget parent:Arrays.asList(dynamicParent,staticParent,nestedParent))assertTrue(DroZulrahScript.offersTakeAll(parent));
+    }
+    private static Widget button(String action) {
+        Widget widget=mock(Widget.class);when(widget.getActions()).thenReturn(new String[]{null,action});return widget;
     }
     @Test public void missingRingStopsBeforeWithdrawalOrTravel() {
         Run r=new Run(new WorldPoint(3222,3217,0));r.f.ringStock=false;r.pump();

@@ -755,7 +755,12 @@ public class DroZulrahScript extends Script
         if (button == null || button.isHidden()) return false;
         String[] actions = button.getActions();
         if (actions != null && Arrays.stream(actions).anyMatch("Take-All"::equalsIgnoreCase)) return true;
-        Widget[] children = button.getDynamicChildren();
+        return anyOffersTakeAll(button.getDynamicChildren())
+                || anyOffersTakeAll(button.getStaticChildren())
+                || anyOffersTakeAll(button.getNestedChildren());
+    }
+
+    private static boolean anyOffersTakeAll(Widget[] children) {
         return children != null && Arrays.stream(children).anyMatch(DroZulrahScript::offersTakeAll);
     }
 
