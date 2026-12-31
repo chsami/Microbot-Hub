@@ -156,7 +156,7 @@ public interface AutoWoodcuttingConfig extends Config {
     @ConfigItem(
             keyName = "FletchingType",
             name = "Fletching type",
-            description = "Type of item to fletch (only applies if primary action is FLETCH)",
+            description = "Type of item to fletch (only applies if primary action is FLETCH). Blisterwood logs are always made into stakes",
             position = 1,
             section = inventorySection
     )

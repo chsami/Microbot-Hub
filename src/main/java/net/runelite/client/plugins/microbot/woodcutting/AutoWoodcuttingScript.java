@@ -76,6 +76,7 @@ public class AutoWoodcuttingScript extends Script {
             WoodcuttingTree.MAGIC,
             WoodcuttingTree.REDWOOD
     );
+    private static final String BLISTERWOOD_FLETCHED_ITEM = "stake";
     private static WorldPoint returnPoint;
     public volatile boolean cannotLightFire = false;
     private static final int MAX_FIRE_SPOT_DISTANCE = 10;
@@ -458,8 +459,15 @@ public class AutoWoodcuttingScript extends Script {
 
     List<String> bankItemNames(AutoWoodcuttingConfig config) {
         List<String> itemNames = Arrays.stream(config.itemsToBank().split(",")).map(String::toLowerCase).collect(Collectors.toList());
-        itemNames.add(config.fletchingType().getContainsInventoryName().toLowerCase());
+        itemNames.add(fletchedItemName(config));
         return itemNames;
+    }
+
+    String fletchedItemName(AutoWoodcuttingConfig config) {
+        if (getActiveTree() == WoodcuttingTree.BLISTERWOOD) {
+            return BLISTERWOOD_FLETCHED_ITEM;
+        }
+        return config.fletchingType().getContainsInventoryName().toLowerCase();
     }
 
     boolean shouldBank(AutoWoodcuttingConfig config, List<String> itemNames, String itemName) {
@@ -657,12 +665,13 @@ public class AutoWoodcuttingScript extends Script {
             return !Rs2Inventory.isFull();
         }
         WoodcuttingTree treeType = getActiveTree();
+        String fletchedItemName = fletchedItemName(config);
         int logCount = Rs2Inventory.count(treeType.getLogID());
         if (logCount > 0) {
             //TODO: should we really stop script if fletching failed?
-            boolean startFletchingSucces = Rs2Fletching.fletchItems(treeType.getLogID(), config.fletchingType().getContainsInventoryName(), "All");
-            int fletchedItems = Rs2Inventory.getList(itemBounds -> itemBounds.getName().contains(config.fletchingType().getContainsInventoryName())).size();
-            log.info("We fletched {} {} into {} of {} , success: {}", logCount, treeType, fletchedItems, config.fletchingType().getContainsInventoryName(), startFletchingSucces);
+            boolean startFletchingSucces = Rs2Fletching.fletchItems(treeType.getLogID(), fletchedItemName, "All");
+            int fletchedItems = Rs2Inventory.itemQuantity(itemBounds -> itemBounds.getName().toLowerCase().contains(fletchedItemName));
+            log.info("We fletched {} {} into {} of {} , success: {}", logCount, treeType, fletchedItems, fletchedItemName, startFletchingSucces);
             if (!startFletchingSucces) {
                 return false;
             }
@@ -679,19 +688,19 @@ public class AutoWoodcuttingScript extends Script {
                 break;
             case DROP:
 
-                Rs2Fletching.dropFletchedItems(config.fletchingType().getContainsInventoryName());
+                Rs2Fletching.dropFletchedItems(fletchedItemName);
                 Rs2Inventory.waitForInventoryChanges(1800);
                 break;
             case STRING_AND_DROP:
             case STRING_AND_BANK:
-                if (Rs2Inventory.contains("bow string")) {
-                    Rs2Fletching.stringBows(config.fletchingType().getContainsInventoryName());
+                if (treeType != WoodcuttingTree.BLISTERWOOD && Rs2Inventory.contains("bow string")) {
+                    Rs2Fletching.stringBows(fletchedItemName);
                 }
                 if (config.secondaryAction() == WoodcuttingSecondaryAction.STRING_AND_BANK) {
                     if (!handleBanking(config)) return false;
                     walkBack(config);
                 } else {
-                    Rs2Fletching.dropFletchedItems(config.fletchingType().getContainsInventoryName());
+                    Rs2Fletching.dropFletchedItems(fletchedItemName);
                     Rs2Inventory.waitForInventoryChanges(1800);
                 }
                 break;
