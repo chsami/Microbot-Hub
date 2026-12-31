@@ -75,7 +75,6 @@ public class MageTrainingArenaScript extends Script {
     private MageTrainingArenaConfig config;
     private Rooms currentRoom;
     private int nextHpThreshold = 50;
-    private Boolean btp = null;
     private int shapesToPick = 3;
     private int telekineticStuckCount = 0;
     private TelekineticRooms telekineticStuckRoom;
@@ -585,6 +584,10 @@ public class MageTrainingArenaScript extends Script {
         return emptySlots > ENCHANT_SHAPE_SLOTS;
     }
 
+    static MagicAction getBonesSpell() {
+        return Rs2Magic.canCast(MagicAction.BONES_TO_PEACHES) ? MagicAction.BONES_TO_PEACHES : MagicAction.BONES_TO_BANANAS;
+    }
+
     private void handleGraveyardRoom() {
         if (areRoomRequirementsInvalid()) {
             if (!config.repeatRoom()) {
@@ -593,12 +596,9 @@ public class MageTrainingArenaScript extends Script {
             return;
         }
 
-        if (btp == null)
-            btp = Rs2Magic.canCast(MagicAction.BONES_TO_PEACHES);
-
         var boneGoal = 28 - Rs2Inventory.items().filter(x -> x.getName().equalsIgnoreCase("Animals' bones")).count();
         if (mtaPlugin.getGraveyardRoom().getCounter() != null && mtaPlugin.getGraveyardRoom().getCounter().getCount() >= boneGoal) {
-            Rs2Magic.cast(btp ? MagicAction.BONES_TO_PEACHES : MagicAction.BONES_TO_BANANAS);
+            Rs2Magic.cast(getBonesSpell());
             Rs2Player.waitForAnimation();
             if(!Rs2Tab.isCurrentTab(InterfaceTab.INVENTORY)){
                 sleep(500,1000);
@@ -612,11 +612,12 @@ public class MageTrainingArenaScript extends Script {
             var currentHp = Microbot.getClient().getBoostedSkillLevel(Skill.HITPOINTS);
             var maxHp = Microbot.getClient().getRealSkillLevel(Skill.HITPOINTS);
             if ((currentHp * 100) / maxHp < nextHpThreshold) {
-                var maxAmountToEat = (maxHp - currentHp) / (btp ? 8 : 2);
+                var hasPeaches = Rs2Inventory.contains(ItemID.PEACH);
+                var maxAmountToEat = (maxHp - currentHp) / (hasPeaches ? 8 : 2);
                 var amountToEat = Rs2Random.between(Math.min(2, maxAmountToEat), Math.min(6, maxAmountToEat));
                 nextHpThreshold = Rs2Random.between(config.healingThresholdMin(), config.healingThresholdMax());
                 for (int i = 0; i < amountToEat; i++) {
-                    Rs2Inventory.interact(btp ? ItemID.PEACH : ItemID.BANANA, "eat");
+                    Rs2Inventory.interact(hasPeaches ? ItemID.PEACH : ItemID.BANANA, "eat");
 
                     if (i < amountToEat - 1)
                         sleepGaussian(1400, 350);
