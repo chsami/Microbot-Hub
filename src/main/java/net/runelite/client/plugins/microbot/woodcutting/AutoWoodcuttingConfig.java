@@ -235,7 +235,7 @@ public interface AutoWoodcuttingConfig extends Config {
     @ConfigItem(
             keyName = "enableForestry",
             name = "Enable forestry",
-            description = "Enable forestry features",
+            description = "Join forestry events that start within 15 tiles of you. Events further away are ignored",
             position = 0,
             section = forestrySection
     )

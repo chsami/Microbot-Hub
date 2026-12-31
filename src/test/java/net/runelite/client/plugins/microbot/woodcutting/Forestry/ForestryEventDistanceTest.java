@@ -19,6 +19,7 @@ import net.runelite.client.plugins.microbot.util.inventory.Rs2Inventory;
 import net.runelite.client.plugins.microbot.util.player.Rs2Player;
 import net.runelite.client.plugins.microbot.util.walker.Rs2Walker;
 import net.runelite.client.plugins.microbot.woodcutting.AutoWoodcuttingPlugin;
+import net.runelite.client.plugins.microbot.woodcutting.enums.ForestryEvents;
 import net.runelite.client.plugins.microbot.woodcutting.enums.WoodcuttingTree;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
@@ -31,10 +32,12 @@ import org.mockito.MockedStatic;
 import java.lang.reflect.Field;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.concurrent.TimeUnit;
 import java.util.function.BooleanSupplier;
 import java.util.function.Function;
 import java.util.stream.Stream;
 
+import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
@@ -56,6 +59,8 @@ class ForestryEventDistanceTest {
     private final AutoWoodcuttingPlugin plugin = mock(AutoWoodcuttingPlugin.class);
     private final List<Rs2NpcModel> npcs = new ArrayList<>();
     private final List<Rs2TileObjectModel> objects = new ArrayList<>();
+
+    private long nanos;
 
     private MockedStatic<Microbot> microbot;
     private MockedStatic<Rs2Player> player;
@@ -85,6 +90,8 @@ class ForestryEventDistanceTest {
         microbot.when(Microbot::getRs2NpcCache).thenReturn(npcCache);
         inventory.when(() -> Rs2Inventory.count(anyInt())).thenReturn(10);
         player.when(Rs2Player::getWorldLocation).thenReturn(PLAYER);
+        global.when(() -> Global.sleepUntil(any(BooleanSupplier.class), anyInt()))
+                .thenAnswer(i -> timeOut(i.getArgument(1)));
     }
 
     @AfterEach
@@ -173,7 +180,7 @@ class ForestryEventDistanceTest {
     void rootEventStopsClickingWhenNothingHappensUntilTheRootsAreGone() {
         Rs2TileObjectModel root = root(ObjectID.GATHERING_EVENT_RISING_ROOTS, PLAYER.dx(5));
         objects.add(root);
-        RootEvent event = new RootEvent(plugin);
+        RootEvent event = rootEvent();
 
         assertTrue(event.validate());
         assertTrue(event.execute());
@@ -181,6 +188,7 @@ class ForestryEventDistanceTest {
         verify(root, times(3)).click("Chop down");
         verify(plugin, never()).incrementForestryEventCompleted();
         assertFalse(event.validate());
+        assertEquals(ForestryEvents.NONE, plugin.currentForestryEvent);
 
         objects.clear();
         assertFalse(event.validate());
@@ -198,12 +206,40 @@ class ForestryEventDistanceTest {
             return true;
         });
         global.when(() -> Global.sleepUntil(any(BooleanSupplier.class), anyInt()))
-                .thenAnswer(i -> clicks[0] % 3 == 0);
+                .thenAnswer(i -> clicks[0] % 3 == 0 || timeOut(i.getArgument(1)));
 
-        assertTrue(new RootEvent(plugin).execute());
+        assertTrue(rootEvent().execute());
 
         verify(root, times(6)).click("Chop down");
         verify(plugin).incrementForestryEventCompleted();
+    }
+
+    @Test
+    void rootEventDoesNotGiveUpWhenHumanInputCutsTheWaitShort() {
+        Rs2TileObjectModel root = root(ObjectID.GATHERING_EVENT_RISING_ROOTS, PLAYER.dx(1));
+        objects.add(root);
+        int[] clicks = {0};
+        when(root.click("Chop down")).thenAnswer(i -> {
+            if (++clicks[0] == 6) objects.clear();
+            return true;
+        });
+        global.when(() -> Global.sleepUntil(any(BooleanSupplier.class), anyInt())).thenReturn(false);
+
+        assertTrue(rootEvent().execute());
+
+        verify(root, times(6)).click("Chop down");
+        verify(plugin).incrementForestryEventCompleted();
+    }
+
+    private RootEvent rootEvent() {
+        RootEvent event = new RootEvent(plugin);
+        event.nanoClock = () -> nanos;
+        return event;
+    }
+
+    private boolean timeOut(int millis) {
+        nanos += TimeUnit.MILLISECONDS.toNanos(millis);
+        return false;
     }
 
     private static Rs2NpcModel npc(int id, WorldPoint location) {

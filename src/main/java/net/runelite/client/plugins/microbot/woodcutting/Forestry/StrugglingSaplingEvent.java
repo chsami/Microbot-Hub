@@ -78,9 +78,11 @@ public class StrugglingSaplingEvent implements BlockingEvent {
                     )
                     .findFirst()
                     .orElse(null);
+            if (sapling == null) return true;
 
             var ingredients = Microbot.getRs2TileObjectCache().query()
                     .where(gameObject -> ingredientIds.contains(gameObject.getId()))
+                    .within(sapling.getWorldLocation(), AutoWoodcuttingScript.FORESTRY_DISTANCE)
                     .toList()
                     .stream()
                     .filter(obj -> obj.hasAction("Collect"))

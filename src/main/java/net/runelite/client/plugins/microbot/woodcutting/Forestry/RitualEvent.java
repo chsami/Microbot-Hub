@@ -14,7 +14,9 @@ import net.runelite.client.plugins.microbot.woodcutting.AutoWoodcuttingScript;
 import net.runelite.client.plugins.microbot.woodcutting.enums.ForestryEvents;
 import org.slf4j.event.Level;
 
+import java.util.ArrayList;
 import java.util.List;
+import java.util.stream.Collectors;
 
 import static net.runelite.client.plugins.microbot.util.Global.sleepGaussian;
 import static net.runelite.client.plugins.microbot.util.Global.sleepUntil;
@@ -63,7 +65,7 @@ public class RitualEvent implements BlockingEvent {
         }
         
         while (findDryad(eventLocation) != null) {
-            var targetCircle = this.solveCircles(plugin.ritualCircles);
+            var targetCircle = this.solveCircles(circlesNear(eventLocation));
             if (targetCircle == null) {
                 Microbot.log("RitualEvent: No target circle found, cannot proceed with the ritual.", Level.INFO);
                 sleepGaussian(600, 150);
@@ -96,6 +98,15 @@ public class RitualEvent implements BlockingEvent {
     @Override
     public BlockingEventPriority priority() {
         return BlockingEventPriority.NORMAL;
+    }
+
+    private List<Rs2NpcModel> circlesNear(WorldPoint center) {
+        return new ArrayList<>(plugin.ritualCircles).stream()
+                .filter(circle -> {
+                    WorldPoint location = circle.getWorldLocation();
+                    return location != null && location.distanceTo(center) <= AutoWoodcuttingScript.FORESTRY_DISTANCE;
+                })
+                .collect(Collectors.toList());
     }
 
     private Rs2NpcModel solveCircles(List<Rs2NpcModel> ritualCircles) {

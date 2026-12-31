@@ -124,10 +124,13 @@ class ForestryEventPlayerLocationTest {
 
     @Test
     void ritualEventWaitsForPlayerLocationThenWalksToTheCircle() throws Exception {
-        when(npcQuery.nearest()).thenReturn(mock(Rs2NpcModel.class), mock(Rs2NpcModel.class), mock(Rs2NpcModel.class), null);
+        Rs2NpcModel dryad = mock(Rs2NpcModel.class);
+        when(dryad.getWorldLocation()).thenReturn(PLAYER);
+        when(npcQuery.nearest()).thenReturn(dryad, dryad, dryad, null);
         net.runelite.client.plugins.microbot.util.npc.Rs2NpcModel target = circle(10);
-        when(target.getWorldLocation()).thenReturn(TARGET);
-        setRitualCircles(Arrays.asList(circle(0), circle(0), circle(5), circle(5), target));
+        net.runelite.client.plugins.microbot.util.npc.Rs2NpcModel otherRitual = circle(3);
+        when(otherRitual.getWorldLocation()).thenReturn(TARGET.dx(31));
+        setRitualCircles(Arrays.asList(otherRitual, circle(0), circle(0), circle(5), circle(5), target));
 
         assertTrue(new RitualEvent(plugin).execute());
 
@@ -176,6 +179,7 @@ class ForestryEventPlayerLocationTest {
 
         global.verify(() -> Global.sleepUntil(any(BooleanSupplier.class), eq(1200)), times(1));
         verify(ingredient, times(1)).click("Collect");
+        verify(objectQuery).within(TARGET, 15);
         verify(plugin).incrementForestryEventCompleted();
     }
 
@@ -191,6 +195,7 @@ class ForestryEventPlayerLocationTest {
     private static net.runelite.client.plugins.microbot.util.npc.Rs2NpcModel circle(int offset) {
         net.runelite.client.plugins.microbot.util.npc.Rs2NpcModel circle = mock(net.runelite.client.plugins.microbot.util.npc.Rs2NpcModel.class);
         when(circle.getId()).thenReturn(NpcID.GATHERING_EVENT_ENCHANTED_RITUAL_A_1 + offset);
+        when(circle.getWorldLocation()).thenReturn(TARGET);
         return circle;
     }
 

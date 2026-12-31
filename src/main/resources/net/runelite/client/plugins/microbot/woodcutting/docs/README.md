@@ -7,7 +7,7 @@ The **Auto Woodcutting Plugin** is a RuneLite plugin for the Microbot framework 
 ## Features
 
 - **Automated Woodcutting:** Automatically chops selected tree types and manages movement between trees.
-- **Forestry Event Handling:** Supports and reacts to various forestry events (e.g., Entlings, Foxes, Rituals, Hives, and more) for enhanced XP and rewards.
+- **Forestry Event Handling:** Supports and reacts to various forestry events (e.g., Entlings, Foxes, Rituals, Hives, and more) for enhanced XP and rewards. Join forestry events that start within 15 tiles of you. Events further away are ignored.
 - **Customizable Actions:** Configure primary and secondary actions, such as dropping logs, banking, or fletching.
 - **Overlay Display:** Shows real-time status, current action, and progress through an in-game overlay.
 - **Safe Start/Stop:** Easily start or stop the script from the sidebar panel.

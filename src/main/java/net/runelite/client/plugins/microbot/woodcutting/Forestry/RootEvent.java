@@ -16,14 +16,19 @@ import net.runelite.client.plugins.microbot.woodcutting.AutoWoodcuttingPlugin;
 import net.runelite.client.plugins.microbot.woodcutting.AutoWoodcuttingScript;
 import net.runelite.client.plugins.microbot.woodcutting.enums.ForestryEvents;
 
+import java.util.concurrent.TimeUnit;
+import java.util.function.LongSupplier;
+
 import static net.runelite.client.plugins.microbot.util.Global.sleepUntil;
 @Slf4j
 public class RootEvent implements BlockingEvent {
 
     private static final int MAX_FAILED_CLICKS = 3;
+    private static final int CHOP_START_TIMEOUT_MS = 5000;
 
     private final AutoWoodcuttingPlugin plugin;
     private volatile boolean gaveUp = false;
+    LongSupplier nanoClock = System::nanoTime;
 
     public RootEvent(AutoWoodcuttingPlugin plugin) {
         this.plugin = plugin;
@@ -80,12 +85,16 @@ public class RootEvent implements BlockingEvent {
             WorldPoint locationBeforeClick = Rs2Player.getWorldLocation();
             Microbot.log("RootEvent: Interacting with root at " + root.getWorldLocation());
             root.click("Chop down");
-            if (waitForChoppingToFinish(eventLocation) || locationBeforeClick == null
+            long waitStart = nanoClock.getAsLong();
+            boolean chopped = waitForChoppingToFinish(eventLocation);
+            boolean waitedFully = nanoClock.getAsLong() - waitStart >= TimeUnit.MILLISECONDS.toNanos(CHOP_START_TIMEOUT_MS);
+            if (chopped || locationBeforeClick == null
                     || !locationBeforeClick.equals(Rs2Player.getWorldLocation())) {
                 failedClicks = 0;
-            } else if (++failedClicks >= MAX_FAILED_CLICKS) {
-                Microbot.log("RootEvent: Cannot reach the roots, skipping this event.");
+            } else if (waitedFully && ++failedClicks >= MAX_FAILED_CLICKS) {
+                Microbot.log("RootEvent: Clicking the roots did nothing " + MAX_FAILED_CLICKS + " times, skipping this event and carrying on.");
                 gaveUp = true;
+                plugin.currentForestryEvent = ForestryEvents.NONE;
                 return true;
             }
         }
@@ -94,7 +103,7 @@ public class RootEvent implements BlockingEvent {
     }
 
     private boolean waitForChoppingToFinish(WorldPoint eventLocation) {
-        if (!sleepUntil(Rs2Player::isAnimating, 5000)) return false;
+        if (!sleepUntil(Rs2Player::isAnimating, CHOP_START_TIMEOUT_MS)) return false;
         sleepUntil(() -> !Rs2Player.isAnimating() || findRoot(eventLocation) == null, 40000);
         return true;
     }
