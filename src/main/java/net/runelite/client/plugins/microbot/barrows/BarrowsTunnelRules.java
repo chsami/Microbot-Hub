@@ -115,6 +115,7 @@ final class BarrowsTunnelRules {
             List<T> aggressors,
             Predicate<T> alreadyFighting,
             Predicate<T> attackRejected,
+            Predicate<T> reachable,
             ToIntFunction<T> distance,
             int maxDistance) {
         if (aggressors == null) {
@@ -133,7 +134,7 @@ final class BarrowsTunnelRules {
             if (dist > maxDistance) {
                 continue;
             }
-            if (dist < bestDistance) {
+            if (dist < bestDistance && reachable.test(aggressor)) {
                 bestDistance = dist;
                 best = aggressor;
             }

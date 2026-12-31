@@ -24,7 +24,7 @@ import java.awt.*;
         tags = {"combat", "mm", "barrows"}, // Tags to categorize the plugin (optional, default is '')
         authors = { "Gage" }, // Author(s) of the plugin (optional, default is "Unknown Author")
         version = BarrowsPlugin.version, // Version of the plugin (required)
-        minClientVersion = "2.1.0", // Minimum client version required to run the plugin (required)
+        minClientVersion = "2.6.75", // Minimum client version required to run the plugin (required)
         iconUrl = "https://chsami.github.io/Microbot-Hub/BarrowsPlugin/assets/icon.png", // URL to plugin icon shown in client (optional)
         cardUrl = "https://chsami.github.io/Microbot-Hub/BarrowsPlugin/assets/card.png", // URL to plugin card image for website (optional)
         enabledByDefault = PluginConstants.DEFAULT_ENABLED, // Whether the plugin is enabled by default
@@ -32,7 +32,7 @@ import java.awt.*;
 )
 @Slf4j
 public class BarrowsPlugin extends Plugin  {
-    public static final String version = "2.5.31";
+    public static final String version = "2.5.32";
 
     private static final String SHORTEST_PATH_GROUP = "shortestpath";
     private static final String BANK_TRIP_WHEN_CACHE_UNAVAILABLE = "bankTripWhenCacheUnavailable";
