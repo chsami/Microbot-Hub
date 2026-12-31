@@ -34,7 +34,8 @@ The **Delve Prayer Helper Plugin** automatically prays against the attacks of th
 - From 1.0.3, when attacks land on back-to-back ticks, the helper keeps the first attack's prayer until that hit lands and then switches to the next one, so the overlay may show the next prayer while the following attack is still in the air.
 - While praying your mouse input can get interrupted, be careful.
 - The protection prayer stays on for the whole fight (from 1.0.1) and only turns off when the boss is dead or gone. Bring enough prayer restores. "No Offensive Prayer in Shield Phase" only turns off the offensive prayer, not the protection prayer.
-- The rock/slam volley is not detected yet. The helper keeps the last protection prayer (from the boss's last standard attack) on, so if the rocks are a different style, switch prayer manually.
+- The helper also reacts to the melee, magic and ranged projectiles of the rock/slam volley.
+- From 1.0.4, if a prayer click is lost, the helper clicks again after two game ticks and keeps switching for the next attacks in the meantime. The attack that was about to land can still hit you.
 
 ---
 
