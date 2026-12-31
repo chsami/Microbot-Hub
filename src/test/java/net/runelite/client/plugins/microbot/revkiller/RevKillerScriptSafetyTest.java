@@ -8,6 +8,7 @@ import net.runelite.api.Player;
 import net.runelite.api.coords.WorldPoint;
 import net.runelite.api.kit.KitType;
 import net.runelite.client.plugins.microbot.Microbot;
+import net.runelite.client.plugins.microbot.api.npc.models.Rs2NpcModel;
 import net.runelite.client.plugins.microbot.util.bank.enums.BankLocation;
 import net.runelite.client.plugins.microbot.util.bank.Rs2Bank;
 import net.runelite.client.plugins.microbot.util.equipment.Rs2Equipment;
@@ -27,8 +28,11 @@ import java.util.ArrayList;
 import java.util.EnumMap;
 import java.util.List;
 import java.util.Map;
+import java.util.concurrent.atomic.AtomicInteger;
+import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.Predicate;
 
+import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -39,6 +43,8 @@ import static org.mockito.ArgumentMatchers.anyInt;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.ArgumentMatchers.isNull;
+import static org.mockito.Mockito.doAnswer;
+import static org.mockito.Mockito.doNothing;
 import static org.mockito.Mockito.doReturn;
 import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.mock;
@@ -509,6 +515,85 @@ class RevKillerScriptSafetyTest {
 
         assertFalse(isPkerAround(local, attacker));
         verify(other, never()).getName();
+    }
+
+    @Test
+    @Timeout(10)
+    void kiteEndsQuietlyWhenTheKnightDisappearsDuringTheWait() {
+        Rs2NpcModel knight = knightAt(new WorldPoint(3239, 10225, 0));
+
+        kiteFrom(new WorldPoint(3244, 10225, 0), knight, knight, null);
+
+        verify(knight, never()).click(anyString());
+    }
+
+    @Test
+    @Timeout(10)
+    void kiteEndsQuietlyWhenTheKnightIsAlreadyGoneAtTheWaitTile() {
+        kiteFrom(new WorldPoint(3244, 10225, 0), new Rs2NpcModel[]{null});
+    }
+
+    @Test
+    @Timeout(10)
+    void kiteEndsQuietlyWhenTheKnightDisappearsBeforeWeReattackTheJam() {
+        Rs2NpcModel knight = knightAt(new WorldPoint(3244, 10224, 0));
+
+        kiteFrom(new WorldPoint(3248, 10225, 0), knight, null);
+
+        verify(knight, never()).click(anyString());
+    }
+
+    @Test
+    @Timeout(10)
+    void jammedKnightIsStillAttacked() {
+        Rs2NpcModel knight = knightAt(new WorldPoint(3244, 10224, 0));
+        when(knight.click("Attack")).thenReturn(true);
+
+        kiteFrom(new WorldPoint(3248, 10225, 0), knight);
+
+        verify(knight).click("Attack");
+    }
+
+    private static Rs2NpcModel knightAt(WorldPoint tile) {
+        Rs2NpcModel knight = mock(Rs2NpcModel.class);
+        when(knight.getWorldLocation()).thenReturn(tile);
+        return knight;
+    }
+
+    private static void kiteFrom(WorldPoint kiteTile, Rs2NpcModel... lookups) {
+        WorldPoint startTile = new WorldPoint(3237, 10225, 0);
+        AtomicInteger lookup = new AtomicInteger();
+        AtomicReference<WorldPoint> position = new AtomicReference<>(kiteTile);
+        revKillerScript script = spy(new revKillerScript());
+        doReturn(true).when(script).isRunning();
+        doReturn(false).when(script).isPkerAround();
+        doReturn(false).when(script).playerCheck();
+        doReturn(false).when(script).goodLootOnGround();
+        doReturn(true).when(script).areWeEquipped();
+        doReturn(false).when(script).isItTimeToGo();
+        doReturn(false).when(script).weAreInCombat();
+        doNothing().when(script).moveCameraToTile(any());
+        doAnswer(i -> position.get().equals(startTile)
+                ? knightAt(startTile)
+                : lookups[Math.min(lookup.getAndIncrement(), lookups.length - 1)]).when(script).revenentKnight();
+        try (MockedStatic<Microbot> microbot = mockStatic(Microbot.class);
+             MockedStatic<Rs2Player> player = mockStatic(Rs2Player.class);
+             MockedStatic<Rs2Walker> walker = mockStatic(Rs2Walker.class);
+             MockedStatic<Rs2Random> random = mockStatic(Rs2Random.class)) {
+            microbot.when(Microbot::getClient).thenReturn(mock(Client.class));
+            microbot.when(Microbot::isLoggedIn).thenReturn(true);
+            random.when(() -> Rs2Random.between(anyInt(), anyInt())).thenReturn(20);
+            random.when(() -> Rs2Random.nextInt(anyInt(), anyInt(), anyDouble(), anyBoolean())).thenReturn(1);
+            player.when(Rs2Player::getWorldLocation).thenAnswer(i -> position.get());
+            walker.when(() -> Rs2Walker.walkCanvas(any())).thenAnswer(i -> {
+                position.set(i.getArgument(0));
+                return null;
+            });
+
+            assertDoesNotThrow(script::kiteTheKnight);
+
+            microbot.verify(() -> Microbot.logStackTrace(anyString(), any()), never());
+        }
     }
 
     private static Rs2PlayerModel attackerInteractingWith(Actor target) {
