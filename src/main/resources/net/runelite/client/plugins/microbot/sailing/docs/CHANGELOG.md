@@ -5,6 +5,13 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ---
 
+## [2.2.68]
+
+### Fixed
+- **Salvaging station not used when the cargo hold is full**: With Use Cargo Hold on and a salvaging station on your boat, the script now sorts the salvage it takes out of the cargo hold at the station. Before, it could put that salvage straight back in the hold and repeat this over and over.
+
+---
+
 ## [2.2.67]
 
 ### Fixed
