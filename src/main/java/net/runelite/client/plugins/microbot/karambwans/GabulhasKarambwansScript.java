@@ -58,6 +58,7 @@ public class GabulhasKarambwansScript extends Script {
         this.config = config;
         failedWalksToFish = 0;
         houseTeleportLanded = false;
+        GabulhasKarambwansInfo.fishingProblem = null;
         Microbot.enableAutoRunOn = false;
         Rs2Antiban.setActivity(Activity.CATCHING_RAW_KARAMBWAN);
         mainScheduledFuture = scheduledExecutorService.scheduleWithFixedDelay(() -> {
@@ -197,15 +198,16 @@ public class GabulhasKarambwansScript extends Script {
 
     void interactWithFishingSpot() {
         Rs2NpcModel fishingSpot = Microbot.getRs2NpcCache().query().withId(NpcID._0_45_48_KARAMBWAN).nearestOnClientThread();
+        FishingProblem problem = null;
         if (fishingSpot == null) {
-            Microbot.status = "Waiting for a karambwan fishing spot";
-            log.warn("No karambwan fishing spot found nearby, retrying");
-            return;
+            problem = FishingProblem.NO_SPOT;
+        } else if (!fishingSpot.click("Fish")) {
+            problem = FishingProblem.CLICK_FAILED;
         }
-        if (!fishingSpot.click("Fish")) {
-            Microbot.status = "Could not click the karambwan fishing spot, retrying";
-            log.warn("Could not click the karambwan fishing spot, retrying");
+        if (problem != null && problem != GabulhasKarambwansInfo.fishingProblem) {
+            log.warn(problem.getMessage());
         }
+        GabulhasKarambwansInfo.fishingProblem = problem;
     }
 
     private boolean walkToFish() {
