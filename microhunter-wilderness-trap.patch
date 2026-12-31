@@ -1,0 +1,131 @@
+diff --git a/src/main/java/net/runelite/client/plugins/microbot/microhunter/AutoHunterConfig.java b/src/main/java/net/runelite/client/plugins/microbot/microhunter/AutoHunterConfig.java
+index 197b7d9..f45dff9 100644
+--- a/src/main/java/net/runelite/client/plugins/microbot/microhunter/AutoHunterConfig.java
++++ b/src/main/java/net/runelite/client/plugins/microbot/microhunter/AutoHunterConfig.java
+@@ -8,10 +8,10 @@ import net.runelite.client.config.Range;
+ import net.runelite.http.api.worlds.WorldRegion;
+ 
+ @ConfigGroup("AutoHunter")
+-@ConfigInformation("Builds and maintains box traps in a compact five-dot layout around the initial session tile. "
++@ConfigInformation("Builds and maintains box traps in a compact dot layout around the initial session tile. "
+         + "Start in your chosen hunting area with box traps in inventory. For other box-trap creatures, leave Center on best spawn OFF; "
+-        + "spawn centering is specific to red chinchompas. Other areas have not been live-validated. Uses the normal Hunter-level trap limit; "
+-        + "the extra Wilderness trap is not supported.")
++        + "spawn centering is specific to red chinchompas. Other areas have not been live-validated. Uses the Hunter-level trap limit, "
++        + "plus one extra trap when started in the Wilderness.")
+ public interface AutoHunterConfig extends Config {
+     @ConfigItem(
+             position = 1,
+diff --git a/src/main/java/net/runelite/client/plugins/microbot/microhunter/AutoHunterPlugin.java b/src/main/java/net/runelite/client/plugins/microbot/microhunter/AutoHunterPlugin.java
+index c086583..7d6b573 100644
+--- a/src/main/java/net/runelite/client/plugins/microbot/microhunter/AutoHunterPlugin.java
++++ b/src/main/java/net/runelite/client/plugins/microbot/microhunter/AutoHunterPlugin.java
+@@ -31,7 +31,7 @@ import java.awt.*;
+ @Slf4j
+ @PluginDependency(HunterPlugin.class)
+ public class AutoHunterPlugin extends Plugin {
+-    public static final String version = "1.5.7";
++    public static final String version = "1.5.8";
+     @Inject
+     private AutoHunterConfig config;
+ 
+diff --git a/src/main/java/net/runelite/client/plugins/microbot/microhunter/scripts/AutoChinScript.java b/src/main/java/net/runelite/client/plugins/microbot/microhunter/scripts/AutoChinScript.java
+index e3f1207..24cda70 100644
+--- a/src/main/java/net/runelite/client/plugins/microbot/microhunter/scripts/AutoChinScript.java
++++ b/src/main/java/net/runelite/client/plugins/microbot/microhunter/scripts/AutoChinScript.java
+@@ -271,7 +271,8 @@ public class AutoChinScript extends Script {
+                 preparedTrapNeedsReacquire = true;
+                 preparedTrapExpiresAt = System.currentTimeMillis() + 3_000;
+             }
+-            trapLimit = AutoHunterPlanner.normalBoxTrapLimit(Rs2Player.getRealSkillLevel(Skill.HUNTER));
++            trapLimit = AutoHunterPlanner.boxTrapLimit(Rs2Player.getRealSkillLevel(Skill.HUNTER),
++                    AutoHunterPlanner.isInWilderness(startTile));
+             expireSpawnObservations();
+             updateSpawnRing(config);
+             activeTraps = countActiveManagedTraps();
+@@ -313,7 +314,7 @@ public class AutoChinScript extends Script {
+             if (layMissingManagedTrap()) return;
+             if (interactWithOldestActionableTrap()) return;
+             if (runIdleMouseWander(config)) return;
+-            transition(State.MONITORING, "Monitoring four-trap layout");
++            transition(State.MONITORING, "Monitoring trap layout");
+         } catch (Exception ex) {
+             Microbot.logStackTrace(getClass().getSimpleName(), ex);
+         }
+@@ -1342,6 +1343,8 @@ public class AutoChinScript extends Script {
+         if (tile == null || (!allowManagedTile && managedTiles.contains(tile))) return false;
+         if (startTile == null || tile.getPlane() != startTile.getPlane()
+                 || tile.distanceTo(startTile) > huntingRadius) return false;
++        // A Wilderness session has the extra trap, so keep every trap inside the Wilderness.
++        if (AutoHunterPlanner.isInWilderness(startTile) && !AutoHunterPlanner.isInWilderness(tile)) return false;
+         if (hasAnyObjectAt(tile)) return false;
+         if (Microbot.getRs2TileItemCache().query().withId(ItemID.BOX_TRAP).within(tile, 0).count() > 0) return false;
+         Rs2PlayerModel localPlayer = Rs2Player.getLocalPlayer();
+diff --git a/src/main/java/net/runelite/client/plugins/microbot/microhunter/scripts/AutoHunterPlanner.java b/src/main/java/net/runelite/client/plugins/microbot/microhunter/scripts/AutoHunterPlanner.java
+index 36c439b..e102091 100644
+--- a/src/main/java/net/runelite/client/plugins/microbot/microhunter/scripts/AutoHunterPlanner.java
++++ b/src/main/java/net/runelite/client/plugins/microbot/microhunter/scripts/AutoHunterPlanner.java
+@@ -65,6 +65,17 @@ public final class AutoHunterPlanner {
+         return 1;
+     }
+ 
++    /** Surface Wilderness only, by coordinates, so it does not depend on the server sending a varbit. */
++    static boolean isInWilderness(WorldPoint tile) {
++        return tile != null
++                && tile.getX() >= 2944 && tile.getX() <= 3391
++                && tile.getY() >= 3525 && tile.getY() <= 3967;
++    }
++
++    static int boxTrapLimit(int hunterLevel, boolean inWilderness) {
++        return normalBoxTrapLimit(hunterLevel) + (inWilderness ? 1 : 0);
++    }
++
+     public static TrapState classifyActions(String[] actions) {
+         if (hasAction(actions, "check")) return TrapState.CAUGHT;
+         if (hasAction(actions, "reset")) return TrapState.FAILED;
+@@ -91,7 +102,7 @@ public final class AutoHunterPlanner {
+     }
+ 
+     public static List<WorldPoint> fiveDotLayout(WorldPoint center, int trapLimit) {
+-        List<WorldPoint> result = new ArrayList<>(Math.min(5, Math.max(0, trapLimit)));
++        List<WorldPoint> result = new ArrayList<>(Math.min(6, Math.max(0, trapLimit)));
+         if (center == null || trapLimit <= 0) return result;
+ 
+         result.add(center.dx(-1).dy(1));
+@@ -101,7 +112,10 @@ public final class AutoHunterPlanner {
+         result.add(center.dx(1).dy(-1));
+         if (trapLimit == 3) return result;
+         result.add(center.dx(-1).dy(-1));
+-        if (trapLimit >= 5) result.add(center);
++        if (trapLimit == 4) return result;
++        result.add(center);
++        if (trapLimit == 5) return result;
++        result.add(center.dy(2));
+         return result;
+     }
+ 
+diff --git a/src/test/java/net/runelite/client/plugins/microbot/microhunter/scripts/AutoHunterPlannerTest.java b/src/test/java/net/runelite/client/plugins/microbot/microhunter/scripts/AutoHunterPlannerTest.java
+index 6bd85d7..95ecb2f 100644
+--- a/src/test/java/net/runelite/client/plugins/microbot/microhunter/scripts/AutoHunterPlannerTest.java
++++ b/src/test/java/net/runelite/client/plugins/microbot/microhunter/scripts/AutoHunterPlannerTest.java
+@@ -129,4 +129,20 @@ class AutoHunterPlannerTest {
+         assertTrue(AutoHunterPlanner.spawnScore(3, 1_000, 2)
+                 > AutoHunterPlanner.spawnScore(2, 500_000, 10));
+     }
++
++    @Test
++    void wildernessAddsOneBoxTrap() {
++        assertEquals(5, AutoHunterPlanner.boxTrapLimit(80, false));
++        assertEquals(6, AutoHunterPlanner.boxTrapLimit(80, true));
++        assertEquals(2, AutoHunterPlanner.boxTrapLimit(1, true));
++        assertTrue(AutoHunterPlanner.isInWilderness(new WorldPoint(3140, 3770, 0)));
++        assertFalse(AutoHunterPlanner.isInWilderness(new WorldPoint(3200, 3200, 0)));
++        assertFalse(AutoHunterPlanner.isInWilderness(null));
++    }
++
++    @Test
++    void sixthTrapGetsItsOwnTile() {
++        WorldPoint center = new WorldPoint(3140, 3770, 0);
++        assertEquals(6, AutoHunterPlanner.fiveDotLayout(center, 6).stream().distinct().count());
++    }
+ }
