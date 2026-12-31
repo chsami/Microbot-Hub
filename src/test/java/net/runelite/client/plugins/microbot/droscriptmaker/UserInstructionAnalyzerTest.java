@@ -410,6 +410,50 @@ class UserInstructionAnalyzerTest
         assertFalse(bp.stateMachine.dropItemNames.contains("Shark"), "Food must be excluded from dropItemNames");
     }
 
+    @Test
+    void carriesNegationAcrossOrAndSplitsItemListsOnOr()
+    {
+        UserInstructionAnalyzer.ParsedIntent lootOrDrop = UserInstructionAnalyzer.parse("don't loot or drop bones");
+        assertTrue(lootOrDrop.dropItems.isEmpty(), "'don't loot or drop bones' must not become Drop: Bones");
+        assertTrue(lootOrDrop.lootItems.isEmpty());
+        assertNull(lootOrDrop.enableLooting, "Item-specific negated loot must not disable all looting");
+        assertTrue(lootOrDrop.excludeDropItems.contains("Bones"));
+        assertTrue(lootOrDrop.excludeLootItems.contains("Bones"));
+        assertTrue(lootOrDrop.summaryNotes.stream().noneMatch(n -> n.startsWith("Drop:")));
+
+        UserInstructionAnalyzer.ParsedIntent dropOrSplit = UserInstructionAnalyzer.parse("don't drop bones or feathers");
+        assertTrue(dropOrSplit.dropItems.isEmpty());
+        assertEquals(List.of("Bones", "Feather"), dropOrSplit.excludeDropItems);
+
+        UserInstructionAnalyzer.ParsedIntent dropOrLoot = UserInstructionAnalyzer.parse("don't drop or loot bones");
+        assertTrue(dropOrLoot.dropItems.isEmpty());
+        assertTrue(dropOrLoot.lootItems.isEmpty());
+        assertTrue(dropOrLoot.excludeDropItems.contains("Bones"));
+        assertTrue(dropOrLoot.excludeLootItems.contains("Bones"));
+
+        // Negation must NOT leak past "and" into an independent positive drop clause
+        UserInstructionAnalyzer.ParsedIntent noBankAndDrop = UserInstructionAnalyzer.parse("don't bank and drop bones");
+        assertEquals(Boolean.FALSE, noBankAndDrop.enableBanking);
+        assertEquals(List.of("Bones"), noBankAndDrop.dropItems);
+    }
+
+    @Test
+    void parsesNaturalNoBankPhrasesWhileKeepingDontBankAtPlaceSeparate()
+    {
+        assertEquals(Boolean.FALSE, UserInstructionAnalyzer.parse("don't use the bank").enableBanking);
+        assertEquals(Boolean.FALSE, UserInstructionAnalyzer.parse("never go to the bank").enableBanking);
+        assertEquals(Boolean.FALSE, UserInstructionAnalyzer.parse("no banking at all").enableBanking);
+
+        UserInstructionAnalyzer.ParsedIntent dontBankAtPlace = UserInstructionAnalyzer.parse("don't bank at lumbridge");
+        assertNull(dontBankAtPlace.enableBanking, "'don't bank at <place>' must not disable banking globally");
+        assertNull(dontBankAtPlace.bankLocation);
+
+        UserInstructionAnalyzer.ParsedIntent alternateBank = UserInstructionAnalyzer.parse(
+                "don't bank at lumbridge, bank at varrock west");
+        assertEquals(Boolean.TRUE, alternateBank.enableBanking);
+        assertEquals(BankLocation.VARROCK_WEST, alternateBank.bankLocation);
+    }
+
     private static ScriptStep attackStep(String npcName, int x, int y)
     {
         ScriptStep s = new ScriptStep();

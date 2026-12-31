@@ -610,7 +610,8 @@ public class GeneratedScriptTemplate extends Script
             }
             if (resolved != State.DROP_INVENTORY && resolved != State.BANK_AND_RESUPPLY
                     && resolved != State.RETURN_TO_BANK
-                    && Rs2Inventory.isFull() && shouldStopWhenInventoryFull())
+                    && Rs2Inventory.isFull() && shouldStopWhenInventoryFull()
+                    && executor.countDropItems(effectiveDropItemNames()) <= 0)
             {
                 stopWithMessage("Inventory full (banking disabled)",
                         "inventory is full and banking is disabled.");

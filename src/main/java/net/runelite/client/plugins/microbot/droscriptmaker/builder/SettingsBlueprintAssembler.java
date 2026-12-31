@@ -140,8 +140,7 @@ public final class SettingsBlueprintAssembler
             }
         }
 
-        if (!o.autoBankWhenFull && !analyzed.stateMachine.hasBanking
-                && analyzed.stateMachine.archetype == ScriptArchetype.GATHER_BANK)
+        if (!o.autoBankWhenFull && shouldStopWhenFullWithoutBank(analyzed))
         {
             analyzed.stateMachine.stopWhenInventoryFull = true;
         }
@@ -150,6 +149,44 @@ public final class SettingsBlueprintAssembler
         scrubProtectedDrops(analyzed);
 
         return analyzed;
+    }
+
+    /**
+     * Returns true when a non-banking, non-power-drop gathering script with no required processing
+     * inputs (so chop-then-fletch keeps running) must stop cleanly on a full inventory instead of idling.
+     */
+    public static boolean shouldStopWhenFullWithoutBank(ScriptBlueprint bp)
+    {
+        if (bp == null || bp.stateMachine == null) return false;
+        if (bp.stateMachine.hasBanking) return false;
+        if (bp.stateMachine.archetype == ScriptArchetype.GATHER_DROP
+                || bp.stateMachine.archetype == ScriptArchetype.STAGE_PROGRESSION)
+        {
+            return false;
+        }
+        if (bp.stateMachine.requiredInputItems != null && !bp.stateMachine.requiredInputItems.isEmpty())
+        {
+            return false;
+        }
+        if (bp.stateMachine.archetype == ScriptArchetype.GATHER_BANK)
+        {
+            return true;
+        }
+        return hasGatheringStep(bp);
+    }
+
+    private static boolean hasGatheringStep(ScriptBlueprint bp)
+    {
+        if (bp == null || bp.steps == null) return false;
+        for (ScriptStep s : bp.steps)
+        {
+            if (s != null && s.enabled && s.type != null
+                    && GeneratedDropSafety.isGatheringStep(s.type.name(), s.action, s.targetName))
+            {
+                return true;
+            }
+        }
+        return false;
     }
 
     public static void scrubProtectedDrops(ScriptBlueprint bp)

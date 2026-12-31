@@ -1,7 +1,9 @@
 package net.runelite.client.plugins.microbot.droscriptmaker;
 
+import com.google.gson.Gson;
 import java.io.IOException;
 import java.lang.reflect.Field;
+import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
@@ -19,6 +21,7 @@ import net.runelite.client.events.ExternalPluginsChanged;
 import net.runelite.client.plugins.microbot.droscriptmaker.analysis.MicrobotApiMatcher;
 import net.runelite.client.plugins.microbot.droscriptmaker.analysis.RecordingAnalyzer;
 import net.runelite.client.plugins.microbot.droscriptmaker.analysis.SpellAndPrayerCatalog;
+import net.runelite.client.plugins.microbot.droscriptmaker.analysis.UserInstructionAnalyzer;
 import net.runelite.client.plugins.microbot.droscriptmaker.builder.JavaSourceGenerator;
 import net.runelite.client.plugins.microbot.droscriptmaker.builder.SettingsBlueprintAssembler;
 import net.runelite.client.plugins.microbot.droscriptmaker.io.DroRecordingDiscovery;
@@ -32,6 +35,8 @@ import net.runelite.client.plugins.microbot.droscriptmaker.model.ScriptBlueprint
 import net.runelite.client.plugins.microbot.droscriptmaker.model.ScriptStep;
 import net.runelite.client.plugins.microbot.droscriptmaker.model.StepActionType;
 import net.runelite.client.plugins.microbot.droscriptmaker.model.WaitCondition;
+import net.runelite.client.plugins.microbot.droscriptmaker.template.GeneratedBlueprintModels;
+import net.runelite.client.plugins.microbot.droscriptmaker.template.GeneratedDropSafety;
 import net.runelite.client.plugins.microbot.droscriptmaker.template.GeneratedStepExecutor;
 import net.runelite.client.plugins.microbot.util.bank.enums.BankLocation;
 import org.junit.jupiter.api.Test;
@@ -340,6 +345,219 @@ class DroScriptMakerSettingsAndPlatformTest
         assertEquals(15, bp.defaults.loopLimit);
         assertEquals(7500, bp.defaults.minLootGeValue);
         assertFalse(bp.stateMachine.hasBanking, "autoBankWhenFull=false must not auto-enable banking");
+    }
+
+    @Test
+    void fullCompilePathDontPowerDropBankAtLumbridgeClearsRecordedDropsAndAddsBankTrip(@TempDir Path tempDir) throws Exception
+    {
+        Path recDir = tempDir.resolve("power-drop-oaks");
+        Files.createDirectories(recDir);
+        int invWidget = (149 << 16);
+        Files.writeString(recDir.resolve("events.jsonl"), String.join("\n", List.of(
+                "{\"type\":\"session_start\",\"tick\":1}",
+                objJson(5, "Chop down", "Oak tree", 10820, 3190, 3240),
+                "{\"type\":\"menu_click\",\"tick\":12,\"option\":\"Drop\",\"target\":\"Oak logs\",\"action\":\"CC_OP\",\"param1\":" + invWidget + ",\"itemId\":1521}",
+                "{\"type\":\"session_stop\",\"tick\":20}"
+        )) + "\n", StandardCharsets.UTF_8);
+
+        DroScriptMakerConfig cfg = defaultMockConfig("don't power drop, bank at lumbridge", true);
+        DroScriptMakerPlugin plugin = pluginWithMockConfig(cfg, Mockito.mock(ConfigManager.class));
+        List<DroScriptMakerPlugin.PathWithRole> targets = List.of(new DroScriptMakerPlugin.PathWithRole(recDir, RecordingRole.AUTO));
+
+        // 1. Full compileBlueprint path
+        UserInstructionAnalyzer.ParsedIntent intent = UserInstructionAnalyzer.parse(cfg.userInstructions());
+        ScriptBlueprint compiled = plugin.compileBlueprint(targets, intent);
+        assertNotEquals(ScriptArchetype.GATHER_DROP, compiled.stateMachine.archetype);
+        assertTrue(compiled.stateMachine.dropItemNames.isEmpty(), "Recorded Oak logs drop must be cleared");
+        assertTrue(compiled.stateMachine.hasBanking, "Bank trip must be added when power-drop is disabled");
+        assertTrue(compiled.whenFullSteps.stream().anyMatch(s ->
+                        s.type == StepActionType.BANK_AT_LOCATION && s.bankLocationName.contains("LUMBRIDGE")),
+                "Expected Lumbridge bank step in whenFullSteps");
+
+        // 2. Full populateFromBlueprint path (second SettingsBlueprintAssembler.apply call site)
+        ScriptBlueprint previewBp = RecordingAnalyzer.analyze(
+                net.runelite.client.plugins.microbot.droscriptmaker.io.DroRecordingReader.read(recDir),
+                true, true, "droplugins", OverlayStyle.DRO_BRASS).blueprint;
+        assertEquals(ScriptArchetype.GATHER_DROP, previewBp.stateMachine.archetype);
+        assertTrue(previewBp.stateMachine.dropItemNames.contains("Oak logs"));
+
+        plugin.populateFromBlueprint(targets, previewBp);
+        assertNotEquals(ScriptArchetype.GATHER_DROP, previewBp.stateMachine.archetype);
+        assertTrue(previewBp.stateMachine.dropItemNames.isEmpty());
+        assertTrue(previewBp.stateMachine.hasBanking);
+        assertTrue(previewBp.whenFullSteps.stream().anyMatch(s ->
+                s.type == StepActionType.BANK_AT_LOCATION && s.bankLocationName.contains("LUMBRIDGE")));
+    }
+
+    @Test
+    void fullCompilePathPowerDropDontDropCoalProtectsCoalInKeepToolItemsAndRuntime(@TempDir Path tempDir) throws Exception
+    {
+        Path recDir = tempDir.resolve("mine-iron-and-coal");
+        Files.createDirectories(recDir);
+        int bankDepAll = (12 << 16) | 42;
+        Files.writeString(recDir.resolve("events.jsonl"), String.join("\n", List.of(
+                "{\"type\":\"session_start\",\"tick\":1}",
+                objJson(5, "Mine", "Iron rocks", 11364, 3032, 9737),
+                objJson(15, "Mine", "Coal rocks", 11366, 3034, 9738),
+                objJson(30, "Bank", "Bank chest", 26707, 3013, 9718),
+                "{\"type\":\"menu_click\",\"tick\":34,\"option\":\"Deposit inventory\",\"target\":\"\",\"action\":\"CC_OP\",\"param1\":" + bankDepAll + ",\"resolvedTarget\":{\"widgetId\":" + bankDepAll + "}}",
+                "{\"type\":\"session_stop\",\"tick\":40}"
+        )) + "\n", StandardCharsets.UTF_8);
+
+        DroScriptMakerConfig cfg = defaultMockConfig("power drop, don't drop coal", true);
+        DroScriptMakerPlugin plugin = pluginWithMockConfig(cfg, Mockito.mock(ConfigManager.class));
+        List<DroScriptMakerPlugin.PathWithRole> targets = List.of(new DroScriptMakerPlugin.PathWithRole(recDir, RecordingRole.AUTO));
+
+        ScriptBlueprint compiled = plugin.compileBlueprint(targets, UserInstructionAnalyzer.parse(cfg.userInstructions()));
+        assertEquals(ScriptArchetype.GATHER_DROP, compiled.stateMachine.archetype);
+        assertTrue(compiled.stateMachine.keepToolItems.contains("Coal"), "Coal must be added to keepToolItems");
+        assertFalse(compiled.stateMachine.gatheredItemNames.contains("Coal"));
+        assertTrue(compiled.stateMachine.gatheredItemNames.contains("Iron ore"));
+
+        // Verify runtime power-drop eligibility protects Coal while still dropping Iron ore
+        GeneratedBlueprintModels.Blueprint runtimeBp = new Gson().fromJson(
+                new Gson().toJson(compiled), GeneratedBlueprintModels.Blueprint.class);
+        assertFalse(GeneratedDropSafety.isEligiblePowerDropItemName(
+                "Coal",
+                runtimeBp.stateMachine.dropItemNames,
+                runtimeBp.stateMachine.gatheredItemNames,
+                List.of(),
+                runtimeBp.steps,
+                "", "",
+                runtimeBp.stateMachine.keepToolItems,
+                runtimeBp.stateMachine.requiredInputItems,
+                runtimeBp.stateMachine.bankWithdrawnItems,
+                false), "Coal must NOT be dropped by GATHER_DROP");
+        assertTrue(GeneratedDropSafety.isEligiblePowerDropItemName(
+                "Iron ore",
+                runtimeBp.stateMachine.dropItemNames,
+                runtimeBp.stateMachine.gatheredItemNames,
+                List.of(),
+                runtimeBp.steps,
+                "", "",
+                runtimeBp.stateMachine.keepToolItems,
+                runtimeBp.stateMachine.requiredInputItems,
+                runtimeBp.stateMachine.bankWithdrawnItems,
+                false), "Iron ore should still be power-dropped");
+    }
+
+    @Test
+    void fullCompilePathGatherOnlyStopsWhenFullWithoutBankWhileChopThenFletchKeepsRunning(@TempDir Path tempDir) throws Exception
+    {
+        // 1. Gather-only recording (no bank, no drop -> compiles to SEQUENTIAL_ROUTE)
+        Path gatherOnlyDir = tempDir.resolve("gather-only-oaks");
+        Files.createDirectories(gatherOnlyDir);
+        Files.writeString(gatherOnlyDir.resolve("events.jsonl"), String.join("\n", List.of(
+                "{\"type\":\"session_start\",\"tick\":1}",
+                objJson(5, "Chop down", "Oak tree", 10820, 3190, 3240),
+                "{\"type\":\"session_stop\",\"tick\":20}"
+        )) + "\n", StandardCharsets.UTF_8);
+
+        List<DroScriptMakerPlugin.PathWithRole> gatherTargets = List.of(
+                new DroScriptMakerPlugin.PathWithRole(gatherOnlyDir, RecordingRole.AUTO));
+
+        // 1a. "no bank" prompt on gather-only recording sets stopWhenInventoryFull
+        DroScriptMakerConfig noBankCfg = defaultMockConfig("no bank", true);
+        DroScriptMakerPlugin plugin1 = pluginWithMockConfig(noBankCfg, Mockito.mock(ConfigManager.class));
+        ScriptBlueprint bpNoBank = plugin1.compileBlueprint(gatherTargets, UserInstructionAnalyzer.parse("no bank"));
+        assertFalse(bpNoBank.stateMachine.hasBanking);
+        assertTrue(bpNoBank.stateMachine.stopWhenInventoryFull,
+                "'no bank' on gather-only recording must set stopWhenInventoryFull");
+
+        // 1b. "don't use the bank" / "never go to the bank" / "no banking at all" also disable banking and stop when full
+        for (String phrase : List.of("don't use the bank", "never go to the bank", "no banking at all"))
+        {
+            DroScriptMakerConfig phraseCfg = defaultMockConfig(phrase, true);
+            DroScriptMakerPlugin p = pluginWithMockConfig(phraseCfg, Mockito.mock(ConfigManager.class));
+            ScriptBlueprint bp = p.compileBlueprint(gatherTargets, UserInstructionAnalyzer.parse(phrase));
+            assertFalse(bp.stateMachine.hasBanking, "Phrase must disable banking: " + phrase);
+            assertTrue(bp.stateMachine.stopWhenInventoryFull, "Phrase must set stopWhenInventoryFull: " + phrase);
+        }
+
+        // 1c. Unchecked "Auto-bank when full" setting on gather-only recording sets stopWhenInventoryFull
+        DroScriptMakerConfig autoBankOffCfg = defaultMockConfig("", false);
+        DroScriptMakerPlugin plugin2 = pluginWithMockConfig(autoBankOffCfg, Mockito.mock(ConfigManager.class));
+        ScriptBlueprint bpAutoBankOff = plugin2.compileBlueprint(gatherTargets, UserInstructionAnalyzer.parse(""));
+        assertFalse(bpAutoBankOff.stateMachine.hasBanking);
+        assertTrue(bpAutoBankOff.stateMachine.stopWhenInventoryFull,
+                "autoBankWhenFull=false on gather-only recording must set stopWhenInventoryFull");
+
+        // 2. Chop-then-fletch recording (has requiredInputItems = ["Oak logs"]) keeps running without stopWhenInventoryFull!
+        Path fletchDir = tempDir.resolve("chop-then-fletch");
+        Files.createDirectories(fletchDir);
+        int invWidget = (149 << 16);
+        Files.writeString(fletchDir.resolve("events.jsonl"), String.join("\n", List.of(
+                "{\"type\":\"session_start\",\"tick\":1}",
+                objJson(5, "Chop down", "Oak tree", 10820, 3190, 3240),
+                "{\"type\":\"menu_click\",\"tick\":12,\"option\":\"Use\",\"target\":\"Knife\",\"action\":\"WIDGET_TARGET\",\"param1\":" + invWidget + ",\"itemId\":946}",
+                "{\"type\":\"menu_click\",\"tick\":13,\"option\":\"Use\",\"target\":\"Knife -> Oak logs\",\"action\":\"WIDGET_TARGET_ON_WIDGET\",\"param1\":" + invWidget + ",\"itemId\":1521}",
+                "{\"type\":\"session_stop\",\"tick\":25}"
+        )) + "\n", StandardCharsets.UTF_8);
+        Files.writeString(fletchDir.resolve("session.jsonl"),
+                "{\"type\":\"tick\",\"tick\":11,\"sessionMs\":6600,\"player\":{\"world\":{\"x\":3190,\"y\":3240,\"plane\":0},\"animation\":-1},"
+                + "\"inventory\":[{\"slot\":0,\"id\":946,\"quantity\":1,\"name\":\"Knife\"},{\"slot\":1,\"id\":1521,\"quantity\":10,\"name\":\"Oak logs\"}],\"scene\":{\"instance\":false}}\n",
+                StandardCharsets.UTF_8);
+
+        List<DroScriptMakerPlugin.PathWithRole> fletchTargets = List.of(
+                new DroScriptMakerPlugin.PathWithRole(fletchDir, RecordingRole.AUTO));
+
+        ScriptBlueprint bpFletchNoBank = plugin1.compileBlueprint(fletchTargets, UserInstructionAnalyzer.parse("no bank"));
+        assertFalse(bpFletchNoBank.stateMachine.hasBanking);
+        assertTrue(bpFletchNoBank.stateMachine.requiredInputItems.contains("Oak logs"));
+        assertFalse(bpFletchNoBank.stateMachine.stopWhenInventoryFull,
+                "Chop-then-fletch (non-empty requiredInputItems) must keep running instead of stopping when full");
+
+        ScriptBlueprint bpFletchAutoOff = plugin2.compileBlueprint(fletchTargets, UserInstructionAnalyzer.parse(""));
+        assertFalse(bpFletchAutoOff.stateMachine.stopWhenInventoryFull,
+                "autoBankWhenFull=false on chop-then-fletch must keep running");
+
+        // 3. "no bank, drop oak logs" on gather-only recording keeps dropItemNames = ["Oak logs"] + stopWhenInventoryFull
+        DroScriptMakerConfig noBankDropCfg = defaultMockConfig("no bank, drop oak logs", true);
+        DroScriptMakerPlugin plugin3 = pluginWithMockConfig(noBankDropCfg, Mockito.mock(ConfigManager.class));
+        ScriptBlueprint bpNoBankDrop = plugin3.compileBlueprint(gatherTargets, UserInstructionAnalyzer.parse("no bank, drop oak logs"));
+        assertFalse(bpNoBankDrop.stateMachine.hasBanking);
+        assertTrue(bpNoBankDrop.stateMachine.dropItemNames.contains("Oak logs"));
+        assertTrue(bpNoBankDrop.stateMachine.stopWhenInventoryFull);
+    }
+
+    private static DroScriptMakerConfig defaultMockConfig(String instructions, boolean autoBankWhenFull)
+    {
+        DroScriptMakerConfig cfg = Mockito.mock(DroScriptMakerConfig.class);
+        Mockito.when(cfg.defaultAuthor()).thenReturn("droplugins");
+        Mockito.when(cfg.autoDetectLoops()).thenReturn(true);
+        Mockito.when(cfg.filterMistakeMarkers()).thenReturn(true);
+        Mockito.when(cfg.useInventorySetup()).thenReturn(false);
+        Mockito.when(cfg.inventorySetup()).thenReturn(null);
+        Mockito.when(cfg.useNearestBank()).thenReturn(true);
+        Mockito.when(cfg.bankLocation()).thenReturn(BankLocation.GRAND_EXCHANGE);
+        Mockito.when(cfg.useEfficientWalker()).thenReturn(true);
+        Mockito.when(cfg.humanLikeBehavior()).thenReturn(true);
+        Mockito.when(cfg.eatAtHpPercent()).thenReturn(55);
+        Mockito.when(cfg.minLootGeValue()).thenReturn(0);
+        Mockito.when(cfg.autoBankWhenFull()).thenReturn(autoBankWhenFull);
+        Mockito.when(cfg.loopLimit()).thenReturn(0);
+        Mockito.when(cfg.userInstructions()).thenReturn(instructions);
+        Mockito.when(cfg.selectedRecording()).thenReturn("");
+        Mockito.when(cfg.scriptName()).thenReturn("");
+        Mockito.when(cfg.lootItemNames()).thenReturn("");
+        Mockito.when(cfg.foodName()).thenReturn("Lobster");
+        return cfg;
+    }
+
+    private static DroScriptMakerPlugin pluginWithMockConfig(DroScriptMakerConfig cfg, ConfigManager cm) throws Exception
+    {
+        DroScriptMakerPlugin plugin = new DroScriptMakerPlugin();
+        setField(plugin, "config", cfg);
+        setField(plugin, "configManager", cm);
+        return plugin;
+    }
+
+    private static String objJson(int tick, String opt, String name, int id, int x, int y)
+    {
+        return "{\"type\":\"menu_click\",\"tick\":" + tick + ",\"option\":\"" + opt + "\",\"target\":\"" + name
+                + "\",\"action\":\"GAME_OBJECT_FIRST_OPTION\",\"identifier\":" + id
+                + ",\"resolvedTarget\":{\"id\":" + id + ",\"world\":{\"x\":" + x + ",\"y\":" + y
+                + ",\"plane\":0},\"objects\":[{\"id\":" + id + ",\"name\":\"" + name + "\"}]}}";
     }
 
     private static void setField(Object target, String name, Object value) throws Exception

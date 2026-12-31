@@ -254,15 +254,9 @@ public final class GeneratedStepExecutor
                     }
                     continue;
                 }
-                if (inMainLoop && script.hasWhenFullLane())
-                {
-                    return StepResult.triggerWhenFull("Inventory full — banking");
-                }
-                if (script.shouldStopWhenInventoryFull())
-                {
-                    return StepResult.safetyStop("Inventory full (banking disabled)");
-                }
-                return StepResult.ok();
+                return handleFullInventoryWithoutPowerDrop(
+                        inMainLoop,
+                        countDropItems(script.effectiveDropItemNames()) > 0);
             }
             if (System.currentTimeMillis() > deadline)
             {
@@ -1421,6 +1415,24 @@ public final class GeneratedStepExecutor
             }
         }
         return true;
+    }
+
+    StepResult handleFullInventoryWithoutPowerDrop(boolean inMainLoop, boolean hasEffectiveDropItems)
+    {
+        if (inMainLoop && script.hasWhenFullLane())
+        {
+            return StepResult.triggerWhenFull("Inventory full — banking");
+        }
+        if (hasEffectiveDropItems)
+        {
+            // Yield back to the state machine so the next tick enters DROP_INVENTORY and drops configured items.
+            return StepResult.ok();
+        }
+        if (script.shouldStopWhenInventoryFull())
+        {
+            return StepResult.safetyStop("Inventory full (banking disabled)");
+        }
+        return StepResult.ok();
     }
 
     StepResult handleMissingUseItem(String itemName, int itemId)

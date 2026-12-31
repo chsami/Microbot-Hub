@@ -114,7 +114,15 @@ public final class UserInstructionAnalyzer
             "\\bdrop(?:ping)?\\s+all\\b([^,.;\\n]*)",
             Pattern.CASE_INSENSITIVE);
     private static final Pattern NO_BANK_PATTERN = Pattern.compile(
-            "\\b(?:no\\s+bank(?:ing)?|(?:don't|dont|do\\s+not|never|skip|disable|without|avoid)\\s+(?:auto[\\s-]*)?bank(?:ing)?(?:\\s+when\\s+full)?)(?=$|[,.;\\n]|\\s+(?:and|but|then|when|if|or|just|only|eat(?:ing)?|drink(?:ing)?|drop(?:ping)?|loot(?:ing)?|kill(?:ing)?|attack(?:ing)?|bury(?:ing)?|hop(?:ping)?|stop(?:ping)?|use|run|for|power)\\b)",
+            "\\b(?:"
+                    + "no\\s+bank(?:ing)?(?:\\s+at\\s+all)?"
+                    + "|(?:don't|dont|do\\s+not|never|skip|disable|without|avoid)\\s+"
+                    + "(?:(?:use|using|go(?:ing)?\\s+to|walk(?:ing)?\\s+to|run(?:ning)?\\s+to|head(?:ing)?\\s+to|return(?:ing)?\\s+to|visit(?:ing)?)\\s+(?:the\\s+|a\\s+|any\\s+)?bank"
+                    + "|(?:auto[\\s-]*)?bank(?:ing)?(?:\\s+(?:when\\s+full|at\\s+all))?)"
+                    + ")(?=$|[,.;\\n]|\\s+(?:at\\s+all\\b|ever\\b|and|but|then|when|if|or|just|only|eat(?:ing)?|drink(?:ing)?|drop(?:ping)?|loot(?:ing)?|kill(?:ing)?|attack(?:ing)?|bury(?:ing)?|hop(?:ping)?|stop(?:ping)?|use|run|for|power)\\b)",
+            Pattern.CASE_INSENSITIVE);
+    private static final Pattern BARE_BANK_VERB_PATTERN = Pattern.compile(
+            "\\bbank(?:ing)?\\b(?=$|[,.;\\n]|\\s+(?:at\\s+all\\b|when\\s+full\\b|and|but|then|or|when|if)\\b)",
             Pattern.CASE_INSENSITIVE);
     private static final Pattern NEAREST_BANK_PATTERN = Pattern.compile(
             "\\b(?:nearest|closest)\\s+bank\\b",
@@ -211,8 +219,23 @@ public final class UserInstructionAnalyzer
             Pattern.CASE_INSENSITIVE);
     private static final Pattern CLAUSE_NEGATION_PATTERN = Pattern.compile(
             "(?:^|[\\s(\"'/])(?:don't|dont|do\\s+not|doesn't|doesnt|does\\s+not|never|no|not|without|skip|avoid|disable|stop|turn\\s+off)"
-                    + "(?:\\s+(?:ever|auto|automatically|always|really|my|the|any|all|power|world|use|using|drink|drinking|eat|eating|take|taking|bring|bringing|do|doing)){0,4}"
+                    + "(?:\\s+(?:ever|auto|automatically|always|really|my|the|a|an|any|all|power|world|use|using|go|going|walk|walking|to|drink|drinking|eat|eating|take|taking|bring|bringing|do|doing)){0,5}"
                     + "\\s+$",
+            Pattern.CASE_INSENSITIVE);
+    private static final Pattern CLAUSE_NEGATION_START_PATTERN = Pattern.compile(
+            "^\\s*(?:(?:please|just|also)\\s+)*(?:don't|dont|do\\s+not|doesn't|doesnt|does\\s+not|never|no|not|without|skip|avoid|disable|stop|turn\\s+off)\\b",
+            Pattern.CASE_INSENSITIVE);
+    private static final Pattern OR_CARRY_SUFFIX_PATTERN = Pattern.compile(
+            "\\b(?:or|nor)(?:\\s+(?:ever|auto|automatically|always|really|my|the|a|an|any|all|power|world|use|using|go|going|walk|walking|to|drink|drinking|eat|eating|take|taking|bring|bringing|do|doing)){0,5}\\s+$",
+            Pattern.CASE_INSENSITIVE);
+    private static final Pattern SUBCLAUSE_RESET_PATTERN = Pattern.compile(
+            "\\b(?:and|but|then)\\b",
+            Pattern.CASE_INSENSITIVE);
+    private static final Pattern SHARED_OR_LOOT_VERB_PREFIX_PATTERN = Pattern.compile(
+            "^or\\s+(?:drop(?:ping)?|bury(?:ing)?)\\s+(.+)$",
+            Pattern.CASE_INSENSITIVE);
+    private static final Pattern SHARED_OR_DROP_VERB_PREFIX_PATTERN = Pattern.compile(
+            "^or\\s+(?:loot(?:ing)?|pick(?:ing)?\\s*up|pickup|bury(?:ing)?)\\s+(.+)$",
             Pattern.CASE_INSENSITIVE);
 
     private static final Pattern CLAUSE_STOP_WORDS = Pattern.compile(
@@ -385,6 +408,25 @@ public final class UserInstructionAnalyzer
     }
 
     /**
+     * Adjusts blueprint state BEFORE SettingsBlueprintAssembler.apply() so turning off power-drop
+     * on a recorded GATHER_DROP script clears recorded drops and switches out of GATHER_DROP
+     * before SettingsBlueprintAssembler decides whether to add a bank trip.
+     */
+    public static void prepareBlueprintBeforeAssembly(ParsedIntent intent, ScriptBlueprint bp)
+    {
+        if (intent == null || bp == null || bp.stateMachine == null || intent.isEmpty())
+        {
+            return;
+        }
+        if (Boolean.FALSE.equals(intent.powerDrop)
+                && bp.stateMachine.archetype == ScriptArchetype.GATHER_DROP)
+        {
+            bp.stateMachine.dropItemNames.clear();
+            bp.stateMachine.archetype = ScriptArchetype.SEQUENTIAL_ROUTE;
+        }
+    }
+
+    /**
      * Applies blueprint-level intents AFTER SettingsBlueprintAssembler.apply() (target filtering,
      * power-drop / no-bank overrides, junk drops, bone burying, world hopping, run-once, prayer pot name).
      */
@@ -474,10 +516,21 @@ public final class UserInstructionAnalyzer
             }
         }
 
+        if (Boolean.FALSE.equals(intent.powerDrop)
+                && bp.stateMachine.archetype == ScriptArchetype.GATHER_DROP)
+        {
+            bp.stateMachine.dropItemNames.clear();
+            bp.stateMachine.archetype = bp.stateMachine.hasBanking
+                    ? ScriptArchetype.GATHER_BANK
+                    : ScriptArchetype.SEQUENTIAL_ROUTE;
+        }
+
         if (!intent.excludeDropItems.isEmpty())
         {
             bp.stateMachine.dropItemNames.removeIf(
                     d -> GeneratedDropSafety.matchesAnyItemName(d, intent.excludeDropItems));
+            bp.stateMachine.gatheredItemNames.removeIf(
+                    g -> GeneratedDropSafety.matchesAnyItemName(g, intent.excludeDropItems));
         }
         if (!intent.dropItems.isEmpty())
         {
@@ -525,22 +578,29 @@ public final class UserInstructionAnalyzer
         else if (Boolean.FALSE.equals(intent.enableBanking))
         {
             preserveBankWithdrawnItems(bp);
-            boolean wasGatherBank = bp.stateMachine.archetype == ScriptArchetype.GATHER_BANK;
             bp.stateMachine.hasBanking = false;
             bp.stateMachine.bankSteps.clear();
             bp.stateMachine.returnToBankSteps.clear();
             bp.whenFullSteps.clear();
-            if (wasGatherBank)
+            if (SettingsBlueprintAssembler.shouldStopWhenFullWithoutBank(bp))
             {
                 bp.stateMachine.stopWhenInventoryFull = true;
             }
         }
-        else if (Boolean.FALSE.equals(intent.powerDrop)
-                && bp.stateMachine.archetype == ScriptArchetype.GATHER_DROP)
+
+        // In GATHER_DROP, keep items the user explicitly asked not to drop ("power drop, don't drop coal")
+        // by removing them from gatheredItemNames and adding them to keepToolItems (protected at runtime).
+        if (!intent.excludeDropItems.isEmpty() && bp.stateMachine.archetype == ScriptArchetype.GATHER_DROP)
         {
-            bp.stateMachine.archetype = bp.stateMachine.hasBanking
-                    ? ScriptArchetype.GATHER_BANK
-                    : ScriptArchetype.SEQUENTIAL_ROUTE;
+            bp.stateMachine.gatheredItemNames.removeIf(
+                    g -> GeneratedDropSafety.matchesAnyItemName(g, intent.excludeDropItems));
+            for (String keep : intent.excludeDropItems)
+            {
+                if (!GeneratedDropSafety.matchesAnyItemName(keep, bp.stateMachine.keepToolItems))
+                {
+                    bp.stateMachine.keepToolItems.add(keep);
+                }
+            }
         }
 
         if (Boolean.TRUE.equals(intent.runOnce))
@@ -835,6 +895,18 @@ public final class UserInstructionAnalyzer
         {
             intent.enableBanking = false;
         }
+        else
+        {
+            Matcher bvm = BARE_BANK_VERB_PATTERN.matcher(text);
+            while (bvm.find())
+            {
+                if (isNegatedBefore(text, bvm.start()))
+                {
+                    intent.enableBanking = false;
+                    break;
+                }
+            }
+        }
 
         Matcher nbm = NEAREST_BANK_PATTERN.matcher(text);
         while (nbm.find())
@@ -1113,6 +1185,16 @@ public final class UserInstructionAnalyzer
         {
             boolean negated = isNegatedBefore(text, lm.start());
             String rawClause = lm.group(1);
+            boolean sharedOrVerb = false;
+            if (negated)
+            {
+                Matcher shared = SHARED_OR_LOOT_VERB_PREFIX_PATTERN.matcher(rawClause.trim());
+                if (shared.matches())
+                {
+                    rawClause = shared.group(1);
+                    sharedOrVerb = true;
+                }
+            }
             int stopIdx = clauseStopIndex(rawClause);
             String clause = rawClause.substring(0, stopIdx).replaceAll("[,.;:!]+$", "").trim();
             // Strip trailing GP phrases like "and drops over 5k" or "items worth 10k"
@@ -1136,7 +1218,7 @@ public final class UserInstructionAnalyzer
                     }
                 }
             }
-            searchFrom = Math.max(lm.start() + 4, lm.start(1) + stopIdx);
+            searchFrom = sharedOrVerb ? (lm.start() + 4) : Math.max(lm.start() + 4, lm.start(1) + stopIdx);
         }
 
         // 4. GP value threshold: require an explicit gp/k/m unit OR an explicit loot/drop/worth clause
@@ -1194,6 +1276,16 @@ public final class UserInstructionAnalyzer
         {
             boolean negated = isNegatedBefore(text, dm.start());
             String rawClause = dm.group(1);
+            boolean sharedOrVerb = false;
+            if (negated)
+            {
+                Matcher shared = SHARED_OR_DROP_VERB_PREFIX_PATTERN.matcher(rawClause.trim());
+                if (shared.matches())
+                {
+                    rawClause = shared.group(1);
+                    sharedOrVerb = true;
+                }
+            }
             int stopIdx = clauseStopIndex(rawClause);
             String clause = rawClause.substring(0, stopIdx).replaceAll("[,.;:!]+$", "").trim();
             for (String item : splitItemList(clause))
@@ -1214,7 +1306,7 @@ public final class UserInstructionAnalyzer
                     }
                 }
             }
-            searchFrom = Math.max(dm.start() + 4, dm.start(1) + stopIdx);
+            searchFrom = sharedOrVerb ? (dm.start() + 4) : Math.max(dm.start() + 4, dm.start(1) + stopIdx);
         }
     }
 
@@ -1235,7 +1327,19 @@ public final class UserInstructionAnalyzer
             }
         }
         String prefix = text.substring(clauseStart, startIdx).replace('-', ' ');
-        return CLAUSE_NEGATION_PATTERN.matcher(prefix).find();
+        if (CLAUSE_NEGATION_PATTERN.matcher(prefix).find())
+        {
+            return true;
+        }
+        // Carry negation across "or" / "nor" within the same subclause (e.g. "don't loot or drop bones")
+        String subclause = prefix;
+        Matcher reset = SUBCLAUSE_RESET_PATTERN.matcher(prefix);
+        while (reset.find())
+        {
+            subclause = prefix.substring(reset.end());
+        }
+        return OR_CARRY_SUFFIX_PATTERN.matcher(subclause).find()
+                && CLAUSE_NEGATION_START_PATTERN.matcher(subclause).find();
     }
 
     private static void parseTargetFilters(String text, String lower, ParsedIntent intent)
@@ -1697,8 +1801,11 @@ public final class UserInstructionAnalyzer
     {
         List<String> out = new ArrayList<>();
         if (clause == null || clause.trim().isEmpty()) return out;
-        String trimmedClause = clause.trim().replaceAll("(?i)\\s+(?:and|or|but|then)$", "").trim();
-        String[] parts = trimmedClause.split("\\s*(?:,|\\band\\b|&|\\+)\\s*");
+        String trimmedClause = clause.trim()
+                .replaceAll("(?i)^(?:and|or|nor|but|then)\\s+", "")
+                .replaceAll("(?i)\\s+(?:and|or|nor|but|then)$", "")
+                .trim();
+        String[] parts = trimmedClause.split("\\s*(?:,|\\band\\b|\\bor\\b|\\bnor\\b|&|\\+)\\s*");
         for (String p : parts)
         {
             String clean = p.replaceAll("(?i)^(?:(?:of|the|any|all|some|my)\\s+)+", "").trim();

@@ -242,6 +242,32 @@ class GeneratedScriptSafetyTest
         assertFalse(script.shouldStopWhenInventoryFull());
     }
 
+    @Test
+    void noBankDropOakLogsYieldsToDropStateWhenFullAndStopsOnlyWhenNothingCanGo()
+    {
+        GeneratedBlueprintModels.Blueprint bp = new GeneratedBlueprintModels.Blueprint();
+        bp.stateMachine.archetype = "SEQUENTIAL_ROUTE";
+        bp.stateMachine.hasBanking = false;
+        bp.stateMachine.stopWhenInventoryFull = true;
+        bp.stateMachine.dropItemNames.add("Oak logs");
+
+        GeneratedConfigTemplate cfg = configStub("", 0, false, "", false, "", true);
+        GeneratedScriptTemplate script = new GeneratedScriptTemplate();
+        script.initStateForTest(bp, cfg);
+        GeneratedStepExecutor exec = new GeneratedStepExecutor(script, cfg, null, null);
+
+        assertEquals(List.of("Oak logs"), script.effectiveDropItemNames());
+
+        // Inventory holds Oak logs -> return SUCCESS (ok) so next tick enters DROP_INVENTORY and drops them
+        GeneratedStepExecutor.StepResult hasDrops = exec.handleFullInventoryWithoutPowerDrop(true, true);
+        assertEquals(GeneratedStepExecutor.Outcome.SUCCESS, hasDrops.outcome);
+
+        // Inventory holds nothing from effectiveDropItemNames() -> stop with message
+        GeneratedStepExecutor.StepResult noDrops = exec.handleFullInventoryWithoutPowerDrop(true, false);
+        assertEquals(GeneratedStepExecutor.Outcome.STOP_SAFETY, noDrops.outcome);
+        assertTrue(noDrops.message.toLowerCase().contains("inventory full"));
+    }
+
     private static Rs2ItemModel mockItem(String name, boolean isFood, String... actions)
     {
         Rs2ItemModel m = Mockito.mock(Rs2ItemModel.class);

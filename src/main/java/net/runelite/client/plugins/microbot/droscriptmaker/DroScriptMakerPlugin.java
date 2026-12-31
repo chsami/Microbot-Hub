@@ -622,9 +622,7 @@ public class DroScriptMakerPlugin extends Plugin
 
         // 2. Layer any current plain-English Instructions in-memory for the exact Status plan preview.
         UserInstructionAnalyzer.ParsedIntent intent = UserInstructionAnalyzer.parse(config.userInstructions());
-        UserInstructionAnalyzer.applyToOptions(intent, recordingOpt);
-        SettingsBlueprintAssembler.apply(bp, recordingOpt);
-        UserInstructionAnalyzer.applyToBlueprint(intent, bp);
+        assembleWithIntent(bp, recordingOpt, intent);
 
         String summary = buildPlanSummary(inputs, bp, intent);
         setStatus(summary);
@@ -709,7 +707,7 @@ public class DroScriptMakerPlugin extends Plugin
         return compileBlueprint(targets, UserInstructionAnalyzer.parse(config.userInstructions()));
     }
 
-    private ScriptBlueprint compileBlueprint(
+    ScriptBlueprint compileBlueprint(
             List<PathWithRole> targets,
             UserInstructionAnalyzer.ParsedIntent intent) throws IOException
     {
@@ -720,8 +718,17 @@ public class DroScriptMakerPlugin extends Plugin
         SettingsBlueprintAssembler.UserOptions opt = hasLoadedSelection
                 ? captureUserOptions()
                 : mergeRecordingDefaultsWithExplicitConfig(res.blueprint);
+        return assembleWithIntent(res.blueprint, opt, intent);
+    }
+
+    static ScriptBlueprint assembleWithIntent(
+            ScriptBlueprint analyzed,
+            SettingsBlueprintAssembler.UserOptions opt,
+            UserInstructionAnalyzer.ParsedIntent intent)
+    {
         UserInstructionAnalyzer.applyToOptions(intent, opt);
-        ScriptBlueprint bp = SettingsBlueprintAssembler.apply(res.blueprint, opt);
+        UserInstructionAnalyzer.prepareBlueprintBeforeAssembly(intent, analyzed);
+        ScriptBlueprint bp = SettingsBlueprintAssembler.apply(analyzed, opt);
         UserInstructionAnalyzer.applyToBlueprint(intent, bp);
         return bp;
     }
