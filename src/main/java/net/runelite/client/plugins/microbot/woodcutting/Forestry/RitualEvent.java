@@ -10,6 +10,7 @@ import net.runelite.client.plugins.microbot.util.npc.Rs2NpcModel;
 import net.runelite.client.plugins.microbot.util.player.Rs2Player;
 import net.runelite.client.plugins.microbot.util.walker.Rs2Walker;
 import net.runelite.client.plugins.microbot.woodcutting.AutoWoodcuttingPlugin;
+import net.runelite.client.plugins.microbot.woodcutting.AutoWoodcuttingScript;
 import net.runelite.client.plugins.microbot.woodcutting.enums.ForestryEvents;
 import org.slf4j.event.Level;
 
@@ -29,21 +30,29 @@ public class RitualEvent implements BlockingEvent {
 
     @Override
     public boolean validate() {
+        return findDryad(Rs2Player.getWorldLocation()) != null;
+    }
+
+    private net.runelite.client.plugins.microbot.api.npc.models.Rs2NpcModel findDryad(WorldPoint center) {
         try{
-            if (plugin == null || !Microbot.isPluginEnabled(plugin)) return false;
-            if (Microbot.getClient() == null || !Microbot.isLoggedIn()) return false;
-            var dryad = Microbot.getRs2NpcCache().query()
+            if (plugin == null || !Microbot.isPluginEnabled(plugin)) return null;
+            if (Microbot.getClient() == null || !Microbot.isLoggedIn()) return null;
+            return Microbot.getRs2NpcCache().query()
                     .withId(NpcID.GATHERING_EVENT_ENCHANTED_RITUAL_DRYAD)
+                    .within(center, AutoWoodcuttingScript.FORESTRY_DISTANCE)
                     .nearest();
-            return dryad != null;
         } catch (Exception e) {
-            log.error("RitualEvent: Exception in validate method", e);
-            return false;
+            log.error("RitualEvent: Exception while looking for the dryad", e);
+            return null;
         }
     }
 
     @Override
     public boolean execute() {
+        var dryad = findDryad(Rs2Player.getWorldLocation());
+        if (dryad == null) return true;
+        WorldPoint eventLocation = dryad.getWorldLocation();
+
         plugin.currentForestryEvent = ForestryEvents.RITUAL_CIRCLES;
         Rs2Walker.setTarget(null); // stop walking, stop moving to bank for example
         
@@ -53,7 +62,7 @@ public class RitualEvent implements BlockingEvent {
             return true;
         }
         
-        while (this.validate()) {
+        while (findDryad(eventLocation) != null) {
             var targetCircle = this.solveCircles(plugin.ritualCircles);
             if (targetCircle == null) {
                 Microbot.log("RitualEvent: No target circle found, cannot proceed with the ritual.", Level.INFO);

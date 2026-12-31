@@ -1,13 +1,16 @@
 package net.runelite.client.plugins.microbot.woodcutting.Forestry;
 
 import lombok.extern.slf4j.Slf4j;
+import net.runelite.api.coords.WorldPoint;
 import net.runelite.api.gameval.NpcID;
 import net.runelite.client.plugins.microbot.BlockingEvent;
 import net.runelite.client.plugins.microbot.BlockingEventPriority;
 import net.runelite.client.plugins.microbot.Microbot;
+import net.runelite.client.plugins.microbot.api.npc.models.Rs2NpcModel;
 import net.runelite.client.plugins.microbot.util.player.Rs2Player;
 import net.runelite.client.plugins.microbot.util.walker.Rs2Walker;
 import net.runelite.client.plugins.microbot.woodcutting.AutoWoodcuttingPlugin;
+import net.runelite.client.plugins.microbot.woodcutting.AutoWoodcuttingScript;
 import net.runelite.client.plugins.microbot.woodcutting.enums.ForestryEvents;
 
 import static net.runelite.client.plugins.microbot.util.Global.sleepUntil;
@@ -21,21 +24,29 @@ public class FlowersEvent implements BlockingEvent {
 
     @Override
     public boolean validate() {
+        return findFlower(Rs2Player.getWorldLocation()) != null;
+    }
+
+    private Rs2NpcModel findFlower(WorldPoint center) {
         try{
-            if (plugin == null || !Microbot.isPluginEnabled(plugin)) return false;
-            if (Microbot.getClient() == null || !Microbot.isLoggedIn()) return false;
-            var flowers = Microbot.getRs2NpcCache().query()
+            if (plugin == null || !Microbot.isPluginEnabled(plugin)) return null;
+            if (Microbot.getClient() == null || !Microbot.isLoggedIn()) return null;
+            return Microbot.getRs2NpcCache().query()
                     .where(npc -> npc.getName() != null && isFloweringBush(npc.getId()))
-                    .toList();
-            return !flowers.isEmpty();
+                    .within(center, AutoWoodcuttingScript.FORESTRY_DISTANCE)
+                    .nearest();
         } catch (Exception e) {
-            log.error("FlowersEvent: Exception in validate method", e);
-            return false;   
+            log.error("FlowersEvent: Exception while looking for flowers", e);
+            return null;
         }
     }
 
     @Override
     public boolean execute() {
+        var nearestFlower = findFlower(Rs2Player.getWorldLocation());
+        if (nearestFlower == null) return true;
+        WorldPoint eventLocation = nearestFlower.getWorldLocation();
+
         plugin.currentForestryEvent = ForestryEvents.FLOWERING_TREE;
         Rs2Walker.setTarget(null); // stop walking, stop moving to bank for example
         
@@ -45,9 +56,10 @@ public class FlowersEvent implements BlockingEvent {
             return true;
         }
         log.info("FlowersEvent: Executing Flowers event");
-        while (this.validate()) {
+        while (findFlower(eventLocation) != null) {
             var flowers = Microbot.getRs2NpcCache().query()
                     .where(npc -> npc.getName() != null && isFloweringBush(npc.getId()))
+                    .within(eventLocation, AutoWoodcuttingScript.FORESTRY_DISTANCE)
                     .toList();
             
             if (flowers.isEmpty()) {

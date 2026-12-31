@@ -10,6 +10,7 @@ import net.runelite.client.plugins.microbot.api.npc.models.Rs2NpcModel;
 import net.runelite.client.plugins.microbot.util.player.Rs2Player;
 import net.runelite.client.plugins.microbot.util.walker.Rs2Walker;
 import net.runelite.client.plugins.microbot.woodcutting.AutoWoodcuttingPlugin;
+import net.runelite.client.plugins.microbot.woodcutting.AutoWoodcuttingScript;
 import net.runelite.client.plugins.microbot.woodcutting.enums.ForestryEvents;
 
 import java.util.Comparator;
@@ -28,19 +29,29 @@ public class EntlingsEvent implements BlockingEvent {
 
     @Override
     public boolean validate() {
+        return findEntling(Rs2Player.getWorldLocation()) != null;
+    }
+
+    private Rs2NpcModel findEntling(WorldPoint center) {
         try{
-            if (plugin == null || !Microbot.isPluginEnabled(plugin)) return false;
-            if (Microbot.getClient() == null || !Microbot.isLoggedIn()) return false;
-            var entlings = Microbot.getRs2NpcCache().query().where(npc -> npc.getId() == NpcID.GATHERING_EVENT_ENTLINGS_NPC_01).toList();
-            return !entlings.isEmpty();
+            if (plugin == null || !Microbot.isPluginEnabled(plugin)) return null;
+            if (Microbot.getClient() == null || !Microbot.isLoggedIn()) return null;
+            return Microbot.getRs2NpcCache().query()
+                    .where(npc -> npc.getId() == NpcID.GATHERING_EVENT_ENTLINGS_NPC_01)
+                    .within(center, AutoWoodcuttingScript.FORESTRY_DISTANCE)
+                    .nearest();
         } catch (Exception e) {
-            log.error("EntlingsEvent: Exception in validate method", e);
-            return false;
+            log.error("EntlingsEvent: Exception while looking for entlings", e);
+            return null;
         }
     }
 
     @Override
     public boolean execute() {
+        var nearestEntling = findEntling(Rs2Player.getWorldLocation());
+        if (nearestEntling == null) return true;
+        WorldPoint eventLocation = nearestEntling.getWorldLocation();
+
         Microbot.log("EntlingsEvent: Starting Entlings event execution");
         plugin.currentForestryEvent = ForestryEvents.ENTLING;
         Rs2Walker.setTarget(null); // stop walking, stop moving to bank for example
@@ -51,7 +62,7 @@ public class EntlingsEvent implements BlockingEvent {
             return true;
         }
         
-        while (this.validate()) {
+        while (findEntling(eventLocation) != null) {
             WorldPoint playerLocation = Rs2Player.getWorldLocation();
             if (playerLocation == null) {
                 sleepUntil(() -> Rs2Player.getWorldLocation() != null, 1200);
@@ -59,6 +70,7 @@ public class EntlingsEvent implements BlockingEvent {
             }
             var entlings = sortByDistance(Microbot.getRs2NpcCache().query()
                     .where(npc -> npc.getId() == NpcID.GATHERING_EVENT_ENTLINGS_NPC_01)
+                    .within(eventLocation, AutoWoodcuttingScript.FORESTRY_DISTANCE)
                     .toList(), playerLocation);
 
             for (Rs2NpcModel entling : entlings) {

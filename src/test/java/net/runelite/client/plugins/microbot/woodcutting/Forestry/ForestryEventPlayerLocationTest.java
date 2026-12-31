@@ -60,10 +60,12 @@ class ForestryEventPlayerLocationTest {
         Rs2NpcCache npcCache = mock(Rs2NpcCache.class);
         when(npcCache.query()).thenReturn(npcQuery);
         when(npcQuery.withId(anyInt())).thenReturn(npcQuery);
+        when(npcQuery.within(any(), anyInt())).thenReturn(npcQuery);
         Rs2TileObjectCache objectCache = mock(Rs2TileObjectCache.class);
         when(objectCache.query()).thenReturn(objectQuery);
         when(objectQuery.withId(anyInt())).thenReturn(objectQuery);
         when(objectQuery.where(any())).thenReturn(objectQuery);
+        when(objectQuery.within(any(), anyInt())).thenReturn(objectQuery);
         when(plugin.ensureInventorySpace(anyInt())).thenReturn(true);
 
         microbot = mockStatic(Microbot.class);
@@ -76,7 +78,7 @@ class ForestryEventPlayerLocationTest {
         microbot.when(Microbot::isLoggedIn).thenReturn(true);
         microbot.when(Microbot::getRs2NpcCache).thenReturn(npcCache);
         microbot.when(Microbot::getRs2TileObjectCache).thenReturn(objectCache);
-        player.when(Rs2Player::getWorldLocation).thenReturn(null, PLAYER);
+        player.when(Rs2Player::getWorldLocation).thenReturn(PLAYER, null, PLAYER);
         global.when(() -> Global.sleepUntil(any(BooleanSupplier.class), anyInt())).thenReturn(true);
     }
 
@@ -108,7 +110,7 @@ class ForestryEventPlayerLocationTest {
 
     @Test
     void leprechaunEventWaitsForPlayerLocationThenWalksToTheRainbow() {
-        when(npcQuery.nearest()).thenReturn(mock(Rs2NpcModel.class), mock(Rs2NpcModel.class), null);
+        when(npcQuery.nearest()).thenReturn(mock(Rs2NpcModel.class), mock(Rs2NpcModel.class), mock(Rs2NpcModel.class), null);
         Rs2TileObjectModel rainbow = mock(Rs2TileObjectModel.class);
         when(rainbow.getWorldLocation()).thenReturn(TARGET);
         when(objectQuery.nearest()).thenReturn(rainbow);
@@ -122,7 +124,7 @@ class ForestryEventPlayerLocationTest {
 
     @Test
     void ritualEventWaitsForPlayerLocationThenWalksToTheCircle() throws Exception {
-        when(npcQuery.nearest()).thenReturn(mock(Rs2NpcModel.class), mock(Rs2NpcModel.class), null);
+        when(npcQuery.nearest()).thenReturn(mock(Rs2NpcModel.class), mock(Rs2NpcModel.class), mock(Rs2NpcModel.class), null);
         net.runelite.client.plugins.microbot.util.npc.Rs2NpcModel target = circle(10);
         when(target.getWorldLocation()).thenReturn(TARGET);
         setRitualCircles(Arrays.asList(circle(0), circle(0), circle(5), circle(5), target));
@@ -137,6 +139,7 @@ class ForestryEventPlayerLocationTest {
     @Test
     void saplingValidateSkipsWhilePlayerLocationIsMissing() {
         Rs2TileObjectModel sapling = sapling();
+        player.when(Rs2Player::getWorldLocation).thenReturn(null, PLAYER);
 
         StrugglingSaplingEvent event = new StrugglingSaplingEvent(plugin);
 
