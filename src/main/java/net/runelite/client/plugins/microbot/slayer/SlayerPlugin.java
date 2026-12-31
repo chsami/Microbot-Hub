@@ -44,7 +44,7 @@ import java.awt.*;
 @Slf4j
 public class SlayerPlugin extends Plugin {
 
-    static final String version = "1.1.14";
+    static final String version = "1.1.15";
 
     @Inject
     private SlayerConfig config;
