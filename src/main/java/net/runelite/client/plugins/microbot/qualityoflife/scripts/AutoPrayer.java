@@ -189,9 +189,19 @@ public class AutoPrayer extends Script {
         return null;
     }
 
+    private static Rs2PrayerEnum bestUnlockedMeleeOffensivePrayer() {
+        if (Rs2Prayer.isPietyUnlocked()) {
+            return Rs2PrayerEnum.PIETY;
+        }
+        if (Rs2Prayer.isChivalryUnlocked()) {
+            return Rs2PrayerEnum.CHIVALRY;
+        }
+        return null;
+    }
+
     /**
-     * Piety/Chivalry: single target from level (see {@link #bestMeleeOffensivePrayerForLevel}).
-     * Below 60: Ultimate Strength + Incredible Reflexes as before.
+     * Piety/Chivalry: single target from unlocks (see {@link #bestUnlockedMeleeOffensivePrayer}).
+     * Neither unlocked: Ultimate Strength + Incredible Reflexes.
      * LMS: {@link #activateBestMeleeOffensivePrayerLms} — level can read 99 while the loadout still blocks Piety/Chivalry.
      */
     private void activateBestMeleeOffensivePrayer(int prayerLevel) {
@@ -199,7 +209,7 @@ public class AutoPrayer extends Script {
             activateBestMeleeOffensivePrayerLms(prayerLevel);
             return;
         }
-        Rs2PrayerEnum topTier = bestMeleeOffensivePrayerForLevel(prayerLevel);
+        Rs2PrayerEnum topTier = bestUnlockedMeleeOffensivePrayer();
         if (topTier != null) {
             if (!Rs2Prayer.isPrayerActive(topTier)) {
                 Rs2Prayer.toggle(topTier, true);
