@@ -11,7 +11,7 @@ import net.runelite.client.plugins.microbot.frostyrc.enums.RuneType;
         "• IF making wrath runes, Myth cape must be in inventory, <b> not </b> equipped<br />" +
         "• IF using POH, ensure you have pool and fairy ring <br />" +
         "• IF not using POH, have Ardougne cloak, house tabs and Ring of Duelings(8) in bank <br />" +
-        "• <b> Ensure your last destination is DLS on fairy ring </b> <br />" +
+        "• For blood runes, <b>equip a Dramen or Lunar staff</b> unless you have completed the Lumbridge elite diary. The script sets the fairy ring to DLS for you <br />" +
         "• Ensure you have a Colossal pouch <br />" +
         "• Ensure you have Tiara or a bound Hat of the Eye equipped <br />" +
         "• Ensure you have a RunePouch <b> with runes for NPC contact </b> for pouch repair <br />" +
