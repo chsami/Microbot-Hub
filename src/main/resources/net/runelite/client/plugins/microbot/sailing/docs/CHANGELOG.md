@@ -5,6 +5,13 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ---
 
+## [2.2.69]
+
+### Fixed
+- **Boat circles a supply crate it already collected**: On Tempor Tantrum Marlin, the boat now sails on as soon as it picks up the supply crate on the first lap approach or the last supply crate of the final lap. Before, it could keep turning around that spot and get reported as stuck.
+
+---
+
 ## [2.2.68]
 
 ### Fixed
