@@ -27,6 +27,7 @@ import net.runelite.client.plugins.microbot.util.player.Rs2Player;
 import net.runelite.client.plugins.microbot.util.tabs.Rs2Tab;
 import net.runelite.client.plugins.microbot.util.walker.Rs2Walker;
 import net.runelite.client.plugins.microbot.util.widget.Rs2Widget;
+import org.slf4j.event.Level;
 
 import javax.inject.Inject;
 import java.awt.event.KeyEvent;
@@ -39,6 +40,7 @@ public class RcScript extends Script {
     public static State state;
 
     private int lumbyElite = -1;
+    private boolean fairyRingFailureLogged;
 
     private final WorldPoint feroxPoolWp = new WorldPoint(3129, 3636, 0);
     private final WorldPoint monasteryFairyRing = new WorldPoint(2656, 3230, 0);
@@ -102,6 +104,7 @@ public class RcScript extends Script {
         Rs2Camera.setPitch(369);
         sleepGaussian(700, 200);
         state = State.BANKING;
+        fairyRingFailureLogged = false;
         Microbot.log("Script has started");
         mainScheduledFuture = scheduledExecutorService.scheduleWithFixedDelay(() -> {
             try {
@@ -249,12 +252,12 @@ public class RcScript extends Script {
         }
 
         if (config.runeType() == RuneType.BLOOD) {
-            if (!config.usePoh() && lumbyElite != 1) {
-                if (!Rs2Equipment.isWearing(lunarStaff)) {
+            if (!config.usePoh() && !canUseFairyRings()) {
+                if (Rs2Bank.hasItem(lunarStaff)) {
                     Microbot.log("Looking for and withdrawing lunar staff");
                     Rs2Bank.withdrawAndEquip(lunarStaff);
                     sleepUntil(() -> Rs2Equipment.isWearing(lunarStaff));
-                } else if (!Rs2Equipment.isWearing(lunarStaff) && !Rs2Bank.hasItem(lunarStaff)) {
+                } else {
                     Microbot.log("No lunar staff found, withdrawing dramen staff");
                     Rs2Bank.withdrawAndEquip(dramenStaff);
                     sleepUntil(() -> Rs2Equipment.isWearing(dramenStaff));
@@ -383,7 +386,23 @@ public class RcScript extends Script {
         }
     }
 
+    private boolean canUseFairyRings() {
+        return lumbyElite == 1 || Rs2Equipment.isWearing(lunarStaff) || Rs2Equipment.isWearing(dramenStaff);
+    }
+
+    private void stopForMissingStaff() {
+        String reason = "Frosty Rc stopped: fairy rings need a Dramen or Lunar staff equipped (or the Lumbridge elite diary). Equip one and start the script again.";
+        Microbot.log(reason, Level.WARN);
+        Microbot.stopPlugin(plugin);
+        Microbot.showMessage(reason);
+    }
+
     private void handleArdyCloak() {
+        if (!canUseFairyRings()) {
+            stopForMissingStaff();
+            return;
+        }
+
         Teleports ardyCloakTeleport = Teleports.ARDOUGNE_CLOAK;
 
         if (plugin.isBreakHandlerEnabled()) {
@@ -408,11 +427,12 @@ public class RcScript extends Script {
         }
 
         Rs2TileObjectModel fairyRing = Microbot.getRs2TileObjectCache().query()
+                .within(10)
                 .where(obj -> {
                     String name = obj.getName();
                     return name != null && name.toLowerCase().contains("fairy");
                 })
-                .within(10).nearest();
+                .nearestOnClientThread();
 
         if (plugin.getMyWorldPoint().distanceTo(monasteryFairyRing) <= 7) {
             if (fairyRing == null) {
@@ -531,6 +551,11 @@ public class RcScript extends Script {
     }
 
     private void handleGoingHome() {
+        if (config.runeType() == RuneType.BLOOD && !canUseFairyRings()) {
+            stopForMissingStaff();
+            return;
+        }
+
         if (plugin.isBreakHandlerEnabled()) {
             BreakHandlerScript.setLockState(true);
         }
@@ -576,6 +601,9 @@ public class RcScript extends Script {
                 if (config.runeType() == RuneType.BLOOD) {
                     sleepGaussian(700, 200);
                     handlePohFairyRing();
+                    if (state == State.WALKING_TO) {
+                        return;
+                    }
                 }
             }
         }
@@ -658,9 +686,13 @@ public class RcScript extends Script {
             travelling = configureFairyRing(ring);
         }
         if (!travelling || !sleepUntil(() -> caveFairyRing.equals(plugin.getMyWorldPoint()), 15000)) {
-            Microbot.log("Fairy ring trip to DLS failed, retrying");
+            if (!fairyRingFailureLogged) {
+                Microbot.log("Could not travel to fairy ring code DLS, trying again. If this keeps happening, check that you can use DLS on this fairy ring yourself.");
+                fairyRingFailureLogged = true;
+            }
             return false;
         }
+        fairyRingFailureLogged = false;
         return true;
     }
 

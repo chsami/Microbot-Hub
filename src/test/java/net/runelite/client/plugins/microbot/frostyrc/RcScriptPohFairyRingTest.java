@@ -17,6 +17,7 @@ import net.runelite.client.plugins.microbot.util.widget.Rs2Widget;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.mockito.InOrder;
 import org.mockito.MockedStatic;
 
 import java.lang.reflect.Field;
@@ -30,6 +31,8 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyInt;
 import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.ArgumentMatchers.contains;
+import static org.mockito.Mockito.inOrder;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.mockStatic;
 import static org.mockito.Mockito.never;
@@ -53,6 +56,8 @@ class RcScriptPohFairyRingTest {
     private boolean tripWorks = true;
     private WorldPoint location = HOUSE;
     private State previousState;
+    private int lumbridgeElite = 1;
+    private RcScript script;
 
     private MockedStatic<Microbot> microbot;
     private MockedStatic<Global> global;
@@ -85,10 +90,12 @@ class RcScriptPohFairyRingTest {
                 .thenAnswer(invocation -> ((BooleanSupplier) invocation.getArgument(0)).getAsBoolean());
         setUpFairyRingInterface();
         RcScript.state = State.GOING_HOME;
+        script = new RcScript(plugin);
     }
 
     @AfterEach
     void tearDown() {
+        script.shutdown();
         equipment.close();
         inventory.close();
         widgets.close();
@@ -181,8 +188,92 @@ class RcScriptPohFairyRingTest {
         equipment.verify(() -> Rs2Equipment.interact(anyInt(), anyString()), never());
     }
 
+    @Test
+    void monasteryRingLookupChecksDistanceBeforeNamesOnClientThread() throws Exception {
+        ringWithActions("Configure");
+        location = MONASTERY_RING;
+
+        call("handleArdyCloak");
+
+        InOrder order = inOrder(query);
+        order.verify(query).within(10);
+        order.verify(query).where(any());
+        order.verify(query).nearestOnClientThread();
+    }
+
+    @Test
+    void missingStaffStopsBeforeTeleportingHome() throws Exception {
+        lumbridgeElite = 0;
+        inventory.when(() -> Rs2Inventory.contains(anyInt())).thenReturn(true);
+
+        call("handleGoingHome");
+
+        verifyStoppedForMissingStaff();
+        inventory.verify(() -> Rs2Inventory.interact(anyInt(), anyString()), never());
+    }
+
+    @Test
+    void missingStaffStopsBeforeUsingMonasteryRing() throws Exception {
+        lumbridgeElite = 0;
+        ringWithActions("Configure");
+        location = MONASTERY_RING;
+
+        call("handleArdyCloak");
+
+        verifyStoppedForMissingStaff();
+        verify(ring, never()).click(anyString());
+    }
+
+    @Test
+    void dramenStaffIsEnoughWithoutTheDiary() throws Exception {
+        lumbridgeElite = 0;
+        equipment.when(() -> Rs2Equipment.isWearing(RcScript.dramenStaff)).thenReturn(true);
+        ringWithActions("Configure");
+
+        call("handleGoingHome");
+
+        assertEquals(State.WALKING_TO, RcScript.state);
+        microbot.verify(() -> Microbot.stopPlugin(plugin), never());
+    }
+
+    @Test
+    void failureIsLoggedOncePerSeries() throws Exception {
+        ringWithActions("Configure");
+        tripWorks = false;
+        call("handlePohFairyRing");
+        call("handlePohFairyRing");
+        microbot.verify(() -> Microbot.log(contains("Could not travel to fairy ring code DLS")), times(1));
+
+        tripWorks = true;
+        call("handlePohFairyRing");
+        location = HOUSE;
+        tripWorks = false;
+        call("handlePohFairyRing");
+        microbot.verify(() -> Microbot.log(contains("Could not travel to fairy ring code DLS")), times(2));
+    }
+
+    @Test
+    void lowHealthTripDoesNotUseAnotherHouseTeleport() throws Exception {
+        ringWithActions("Configure");
+        when(query.nearest()).thenAnswer(invocation -> location == HOUSE ? ring : null);
+        player.when(Rs2Player::getHealthPercentage).thenReturn(40.0);
+        inventory.when(() -> Rs2Inventory.contains(anyInt())).thenReturn(true);
+
+        call("handleGoingHome");
+
+        assertEquals(State.WALKING_TO, RcScript.state);
+        inventory.verify(() -> Rs2Inventory.interact(anyInt(), anyString()), never());
+    }
+
+    private void verifyStoppedForMissingStaff() {
+        assertEquals(State.GOING_HOME, RcScript.state);
+        microbot.verify(() -> Microbot.stopPlugin(plugin), times(1));
+        microbot.verify(() -> Microbot.showMessage(contains("Dramen or Lunar staff")), times(1));
+    }
+
     private void ringWithActions(String... actions) {
         when(query.nearest()).thenReturn(ring);
+        when(query.nearestOnClientThread()).thenReturn(ring);
         for (String action : actions) {
             when(ring.hasAction(action)).thenReturn(true);
             when(ring.click(action)).thenAnswer(invocation -> {
@@ -237,16 +328,16 @@ class RcScriptPohFairyRingTest {
     }
 
     private void call(String name) throws Exception {
-        RcScript script = new RcScript(plugin);
-        try {
-            Field field = RcScript.class.getDeclaredField("config");
-            field.setAccessible(true);
-            field.set(script, config);
-            Method method = RcScript.class.getDeclaredMethod(name);
-            method.setAccessible(true);
-            method.invoke(script);
-        } finally {
-            script.shutdown();
-        }
+        write("config", config);
+        write("lumbyElite", lumbridgeElite);
+        Method method = RcScript.class.getDeclaredMethod(name);
+        method.setAccessible(true);
+        method.invoke(script);
+    }
+
+    private void write(String name, Object value) throws Exception {
+        Field field = RcScript.class.getDeclaredField(name);
+        field.setAccessible(true);
+        field.set(script, value);
     }
 }
