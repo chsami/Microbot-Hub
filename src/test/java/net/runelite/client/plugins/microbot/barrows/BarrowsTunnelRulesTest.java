@@ -76,7 +76,7 @@ class BarrowsTunnelRulesTest
         List<String> aggressors = Arrays.asList("skeleton", "crypt rat");
 
         assertEquals("skeleton", BarrowsTunnelRules.pickCombatLockAggressor(
-                aggressors, "crypt rat"::equals, "crypt rat"::equals, distances::get, 8));
+                aggressors, "crypt rat"::equals, "crypt rat"::equals, a -> true, distances::get, 8));
     }
 
     @Test
@@ -116,15 +116,34 @@ class BarrowsTunnelRulesTest
         List<String> aggressors = Arrays.asList("skeleton behind door", "crypt rat", "bloodworm", "far skeleton");
 
         assertEquals("skeleton behind door", BarrowsTunnelRules.pickCombatLockAggressor(
-                aggressors, a -> false, a -> false, distances::get, 8));
+                aggressors, a -> false, a -> false, a -> true, distances::get, 8));
         assertEquals("crypt rat", BarrowsTunnelRules.pickCombatLockAggressor(
-                aggressors, a -> false, "skeleton behind door"::equals, distances::get, 8));
+                aggressors, a -> false, "skeleton behind door"::equals, a -> true, distances::get, 8));
         assertEquals("bloodworm", BarrowsTunnelRules.pickCombatLockAggressor(
-                aggressors, "bloodworm"::equals, a -> false, distances::get, 8));
+                aggressors, "bloodworm"::equals, a -> false, a -> true, distances::get, 8));
         assertNull(BarrowsTunnelRules.pickCombatLockAggressor(
-                aggressors, a -> false, a -> !a.equals("far skeleton"), distances::get, 8));
+                aggressors, a -> false, a -> !a.equals("far skeleton"), a -> true, distances::get, 8));
         assertNull(BarrowsTunnelRules.pickCombatLockAggressor(
-                null, a -> false, a -> false, distances::get, 8));
+                null, a -> false, a -> false, a -> true, distances::get, 8));
+    }
+
+    @Test
+    void aggressorBehindAClosedDoorIsIgnoredUntilItCanBeReached()
+    {
+        Map<String, Integer> distances = new HashMap<>();
+        distances.put("skeleton behind door", 1);
+        distances.put("crypt rat", 3);
+        List<String> both = Arrays.asList("skeleton behind door", "crypt rat");
+        List<String> onlyBehindDoor = Arrays.asList("skeleton behind door");
+
+        assertEquals("crypt rat", BarrowsTunnelRules.pickCombatLockAggressor(
+                both, a -> false, a -> false, "crypt rat"::equals, distances::get, 8));
+        assertNull(BarrowsTunnelRules.pickCombatLockAggressor(
+                onlyBehindDoor, a -> false, a -> false, a -> false, distances::get, 8));
+        assertEquals("skeleton behind door", BarrowsTunnelRules.pickCombatLockAggressor(
+                onlyBehindDoor, a -> false, a -> false, a -> true, distances::get, 8));
+        assertEquals("skeleton behind door", BarrowsTunnelRules.pickCombatLockAggressor(
+                onlyBehindDoor, "skeleton behind door"::equals, a -> false, a -> false, distances::get, 8));
     }
 
     @Test

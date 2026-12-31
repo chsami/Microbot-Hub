@@ -1921,7 +1921,7 @@ public class BarrowsScript extends Script {
             if(!accept){
                 continue;
             }
-            if(sceneDist < bestDist){
+            if(sceneDist < bestDist && (isInteractingWith(npc) || npc.isReachable())){
                 bestDist = sceneDist;
                 best = npc;
             }
@@ -2172,6 +2172,7 @@ public class BarrowsScript extends Script {
                 aggressors,
                 this::isInteractingWith,
                 this::isAttackRejected,
+                Rs2NpcModel::isReachable,
                 this::distancePlayerToNpc,
                 EN_ROUTE_MAX_SCENE_DISTANCE);
     }
