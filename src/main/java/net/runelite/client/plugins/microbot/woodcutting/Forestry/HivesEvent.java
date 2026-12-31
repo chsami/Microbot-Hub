@@ -2,6 +2,7 @@ package net.runelite.client.plugins.microbot.woodcutting.Forestry;
 
 import lombok.extern.slf4j.Slf4j;
 import net.runelite.api.Constants;
+import net.runelite.api.coords.WorldPoint;
 import net.runelite.client.plugins.microbot.BlockingEvent;
 import net.runelite.client.plugins.microbot.BlockingEventPriority;
 import net.runelite.client.plugins.microbot.Microbot;
@@ -12,6 +13,7 @@ import net.runelite.client.plugins.microbot.util.player.Rs2Player;
 import net.runelite.client.plugins.microbot.util.walker.Rs2Walker;
 import net.runelite.client.plugins.microbot.util.widget.Rs2Widget;
 import net.runelite.client.plugins.microbot.woodcutting.AutoWoodcuttingPlugin;
+import net.runelite.client.plugins.microbot.woodcutting.AutoWoodcuttingScript;
 import net.runelite.client.plugins.microbot.woodcutting.enums.ForestryEvents;
 import net.runelite.client.plugins.microbot.woodcutting.enums.WoodcuttingTree;
 
@@ -35,22 +37,31 @@ public class HivesEvent implements BlockingEvent {
 
     @Override
     public boolean validate() {
+        return findBeehive(Rs2Player.getWorldLocation()) != null;
+    }
+
+    private Rs2NpcModel findBeehive(WorldPoint center) {
         try{
-            if (plugin == null || !Microbot.isPluginEnabled(plugin)) return false;
-            if (Microbot.getClient() == null || !Microbot.isLoggedIn()) return false;
-            var beehives = Microbot.getRs2NpcCache().query()
-                    .where(x -> x.getId() == net.runelite.api.gameval.NpcID.GATHERING_EVENT_BEES_BEEBOX_1 || x.getId() == net.runelite.api.gameval.NpcID.GATHERING_EVENT_BEES_BEEBOX_2)
-                    .toList();
+            if (plugin == null || !Microbot.isPluginEnabled(plugin)) return null;
+            if (Microbot.getClient() == null || !Microbot.isLoggedIn()) return null;
             WoodcuttingTree tree = plugin.getSelectedTree();
-            return !beehives.isEmpty() && tree != null && Rs2Inventory.count(tree.getLogID()) > 1;
+            if (tree == null || Rs2Inventory.count(tree.getLogID()) <= 1) return null;
+            return Microbot.getRs2NpcCache().query()
+                    .where(x -> x.getId() == net.runelite.api.gameval.NpcID.GATHERING_EVENT_BEES_BEEBOX_1 || x.getId() == net.runelite.api.gameval.NpcID.GATHERING_EVENT_BEES_BEEBOX_2)
+                    .within(center, AutoWoodcuttingScript.FORESTRY_DISTANCE)
+                    .nearest();
         } catch (Exception e) {
-            log.error("HivesEvent: Exception in validate method", e);
-            return false;
+            log.error("HivesEvent: Exception while looking for beehives", e);
+            return null;
         }
-    }  
+    }
 
     @Override
     public boolean execute() {
+        var nearestBeehive = findBeehive(Rs2Player.getWorldLocation());
+        if (nearestBeehive == null) return true;
+        WorldPoint eventLocation = nearestBeehive.getWorldLocation();
+
         plugin.currentForestryEvent = ForestryEvents.BEE_HIVE;
         completedBeehives.clear();
         WoodcuttingTree tree = plugin.getSelectedTree();
@@ -58,7 +69,7 @@ public class HivesEvent implements BlockingEvent {
         
         log.info("Starting beehive event with {} logs", initialLogCount);
         Rs2Walker.setTarget(null); // stop walking, stop moving to bank for example
-        while (this.validate()) {
+        while (findBeehive(eventLocation) != null) {
             // handle log quantity dialog
             if (Rs2Widget.findWidget("How many logs would you like to add", null, false) != null) {
                 log.info("Adding logs to beehive (dialog open)");
@@ -72,6 +83,7 @@ public class HivesEvent implements BlockingEvent {
                     .where(x -> (x.getId() == net.runelite.api.gameval.NpcID.GATHERING_EVENT_BEES_BEEBOX_1 ||
                             x.getId() == net.runelite.api.gameval.NpcID.GATHERING_EVENT_BEES_BEEBOX_2) &&
                             !completedBeehives.contains(x.getIndex()))
+                    .within(eventLocation, AutoWoodcuttingScript.FORESTRY_DISTANCE)
                     .toList();
             
             if (availableBeehives.isEmpty()) {

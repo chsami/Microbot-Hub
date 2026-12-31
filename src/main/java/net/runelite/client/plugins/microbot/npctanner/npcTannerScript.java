@@ -8,6 +8,7 @@ import net.runelite.client.plugins.microbot.Script;
 import net.runelite.client.plugins.microbot.util.bank.Rs2Bank;
 import net.runelite.client.plugins.microbot.util.bank.enums.BankLocation;
 import net.runelite.client.plugins.microbot.util.inventory.Rs2Inventory;
+import net.runelite.client.plugins.microbot.util.inventory.Rs2ItemModel;
 import net.runelite.client.plugins.microbot.util.math.Rs2Random;
 import net.runelite.client.plugins.microbot.api.npc.models.Rs2NpcModel;
 import net.runelite.client.plugins.microbot.util.player.Rs2Player;
@@ -21,6 +22,7 @@ import java.util.concurrent.TimeUnit;
 
 public class npcTannerScript extends Script {
 
+    private static final int MAX_ENERGY_DOSES = 7;
     public static String whattotan = "Unset";
     private String product = "Unset";
     public static boolean test = false;
@@ -191,7 +193,7 @@ public class npcTannerScript extends Script {
         boolean usedPotion = false;
 
         // Step 1: Keep using Energy potions until energy is above 71%
-        while (Microbot.getClient().getEnergy() < 6900) {
+        for (int doses = 0; doses < MAX_ENERGY_DOSES && Microbot.getClient().getEnergy() < 6900; doses++) {
             usedPotion = usePotionIfNeeded("Energy potion", 6900);
             if (!usedPotion) {
                 break; // Exit if no Energy potion is available
@@ -211,12 +213,14 @@ public class npcTannerScript extends Script {
 
     private boolean usePotionIfNeeded(String potionName, int energyThreshold) {
         //credit to FunkyRhythm
+        if (Thread.currentThread().isInterrupted() || !Rs2Bank.isOpen()) {
+            return false;
+        }
         if (Microbot.getClient().getEnergy() < energyThreshold) {
             if (withdrawPotion(potionName)) {
-                if (drinkPotion(potionName)) {
-                    depositItems(potionName);
-                    return true; // Potion was successfully used
-                }
+                boolean drank = drinkPotion(potionName);
+                depositItems(potionName);
+                return drank;
             }
         }
         return false; // Potion was not used
@@ -224,22 +228,28 @@ public class npcTannerScript extends Script {
 
     private boolean withdrawPotion(String potionName) {
         //credit to FunkyRhythm
-        Rs2Bank.withdrawOne(potionName);
-        sleep(900);
-        return true;
+        return Rs2Bank.hasBankItem(potionName)
+                && Rs2Bank.withdrawOne(potionName)
+                && sleepUntil(() -> Rs2Inventory.hasItem(potionName), 1800);
     }
 
     private boolean drinkPotion(String potionName) {
         //credit to FunkyRhythm
-        Rs2Inventory.interact(potionName, "Drink");
-        sleep(900);
-        return true;
+        Rs2ItemModel potion = Rs2Inventory.get(potionName);
+        if (potion == null) {
+            return false;
+        }
+        int potionId = potion.getId();
+        int before = Rs2Inventory.count(potionId);
+        return Rs2Inventory.interact(potion, "Drink")
+                && sleepUntil(() -> Rs2Inventory.count(potionId) < before, 1800);
     }
 
     private void depositItems(String potionName) {
         //credit to FunkyRhythm
         if (Rs2Inventory.hasItem(potionName)) {
             Rs2Bank.depositOne(potionName);
+            sleepUntil(() -> !Rs2Inventory.hasItem(potionName), 1800);
         }
         if (Rs2Inventory.hasItem(ItemID.VIAL_EMPTY)) {
             Rs2Bank.depositOne(ItemID.VIAL_EMPTY);

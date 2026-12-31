@@ -67,6 +67,24 @@ class TrialAutomationTest {
     }
 
     @Test
+    void collectedSupplyWaypointIsSkippedFromAnyDistance() {
+        assertEquals(2, TrialsScript.skipCollectedSupplyWaypoint(ROUTE, 1, Set.of(SUPPLY)));
+        assertEquals(1, TrialsScript.skipCollectedSupplyWaypoint(ROUTE, 1, Set.of()));
+        assertEquals(0, TrialsScript.skipCollectedSupplyWaypoint(ROUTE, 0, Set.of(SUPPLY)));
+    }
+
+    @Test
+    void supplyWaypointIsCollectedOnlyByItsOwnCrate() {
+        WorldPoint firstLap = new WorldPoint(3028, 2815, 0);
+        WorldPoint finalLap = new WorldPoint(3096, 2775, 0);
+        assertEquals(Set.of(), TrialsScript.getCollectedSupplyWaypoints(varbit -> 1));
+        assertEquals(Set.of(firstLap), TrialsScript.getCollectedSupplyWaypoints(varbit -> varbit == 18480 ? 0 : 1));
+        assertEquals(Set.of(finalLap), TrialsScript.getCollectedSupplyWaypoints(varbit -> varbit == 18481 ? 0 : 1));
+        assertEquals(Set.of(), TrialsScript.getCollectedSupplyWaypoints(varbit -> varbit == 18479 ? 0 : 1));
+        assertTrue(TrialsScript.TEMPOR_MARLIN_SUPPLY_WAYPOINTS.containsAll(TrialsScript.TEMPOR_MARLIN_SUPPLY_VARBITS.keySet()));
+    }
+
+    @Test
     void temporMarlinRouteContainsEverySupplyWaypoint() {
         TrialRoute marlin = TrialRoute.AllTrialRoutes.stream()
                 .filter(route -> route.Location == TrialLocations.TemporTantrum && route.Rank == TrialRanks.Marlin)

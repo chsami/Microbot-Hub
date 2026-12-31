@@ -866,7 +866,15 @@ public class TutorialIslandScript extends Script {
     }
 
     public void fishShrimp() {
-        Microbot.getRs2NpcCache().query().withId(NpcID.FISHING_SPOT_3317).interact("Net");
+        Rs2NpcModel fishingSpot = Microbot.getRs2NpcCache().query().withId(NpcID.FISHING_SPOT_3317).nearestOnClientThread();
+        if (fishingSpot == null) {
+            Microbot.status = "Looking for a fishing spot";
+            return;
+        }
+        if (!fishingSpot.click("Net")) {
+            Microbot.status = "Retrying the fishing spot";
+            return;
+        }
         sleepUntil(() -> Rs2Inventory.contains(false, "shrimps"));
     }
 

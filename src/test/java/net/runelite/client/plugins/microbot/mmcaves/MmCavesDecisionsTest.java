@@ -1,6 +1,7 @@
 package net.runelite.client.plugins.microbot.mmcaves;
 
 import net.runelite.api.coords.WorldPoint;
+import net.runelite.client.plugins.microbot.mmcaves.enums.DungeonRoute;
 import net.runelite.client.plugins.microbot.mmcaves.enums.LightSources;
 import net.runelite.client.plugins.microbot.mmcaves.enums.Mode;
 import org.junit.jupiter.api.Test;
@@ -145,5 +146,57 @@ class MmCavesDecisionsTest {
                 () -> candidates[index.getAndIncrement()], new HashSet<>(Collections.singletonList(330)), 3);
         assertEquals(331, world);
         assertEquals(3, index.get());
+    }
+
+    @Test
+    void timeSpentPausedDoesNotCountTowardsTheRouteStall() {
+        assertEquals(1000, MmCavesDecisions.progressTimeAfterPause(1000, 10000, 10600));
+        assertEquals(61000, MmCavesDecisions.progressTimeAfterPause(1000, 10000, 70000));
+        assertEquals(70000, MmCavesDecisions.progressTimeAfterPause(10000, 9000, 70000));
+        assertEquals(1000, MmCavesDecisions.progressTimeAfterPause(1000, 0, 70000));
+    }
+
+    @Test
+    void stallAtAnObstacleTellsThePlayerWhichFarSideTileToStandOn() {
+        DungeonRoute route = DungeonRoute.HOLE_2;
+        assertEquals("MM Caves stopped: stuck on Hole 2 - middle route for 33 seconds at the Vine. Trying to log out."
+                        + " Cross the Vine by hand, stand on tile 2549, 9154 on the far side, then start MM Caves again."
+                        + " If it keeps happening, report it with this tile. [waypoint 16]",
+                MmCavesDecisions.routeStallMessage(route, 15, route.stallLimitMs(15, 15000)));
+    }
+
+    @Test
+    void stallOnAPlainTileTellsThePlayerToWalkToIt() {
+        DungeonRoute route = DungeonRoute.HOLE_2;
+        assertEquals("MM Caves stopped: stuck on Hole 2 - middle route for 15 seconds on the way to tile 2547, 9163."
+                        + " Trying to log out. Walk to tile 2547, 9163 by hand, then start MM Caves again."
+                        + " If it keeps happening, report it with this tile. [waypoint 15]",
+                MmCavesDecisions.routeStallMessage(route, 14, route.stallLimitMs(14, 15000)));
+    }
+
+    @Test
+    void everyTileNamedInAStallMessageIsOneTheRouteCanResumeFrom() {
+        DungeonRoute route = DungeonRoute.HOLE_2;
+        for (int index = 1; index < route.waypoints().size(); index++) {
+            WorldPoint tile = route.waypoints().get(index);
+            String message = MmCavesDecisions.routeStallMessage(route, index, 15000);
+            assertTrue(message.contains("tile " + tile.getX() + ", " + tile.getY() + " "), message);
+            assertTrue(route.hasLandedOn(index, tile));
+        }
+    }
+
+    @Test
+    void fallingOffAnAgilityObstacleMentionsThePit() {
+        String message = MmCavesDecisions.leftRouteMessage(DungeonRoute.HOLE_2, 15);
+        assertTrue(message.startsWith("MM Caves stopped: you fell off the Vine on Hole 2 - middle route into the pit below."));
+    }
+
+    @Test
+    void leavingTheRouteAtAPadOrHoleUsesNeutralWording() {
+        assertEquals("MM Caves stopped: you left the upper dungeon while crossing the Squeeze hole on Hole 2 - middle route."
+                        + " Trying to log out. When you log back in, go back to the Jungle Grass entrance,"
+                        + " then start MM Caves again.",
+                MmCavesDecisions.leftRouteMessage(DungeonRoute.HOLE_2, 10));
+        assertFalse(MmCavesDecisions.leftRouteMessage(DungeonRoute.HOLE_2, 8).contains("pit"));
     }
 }

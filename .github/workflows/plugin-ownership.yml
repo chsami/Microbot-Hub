@@ -1,0 +1,37 @@
+name: Plugin ownership
+
+on:
+  pull_request:
+    branches: [ development, main ]
+
+permissions:
+  contents: read
+
+jobs:
+  ownership:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout the base branch
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.base.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Check who may change owners and agentFixes
+        env:
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          AUTHOR_ID: ${{ github.event.pull_request.user.id }}
+          MAINTAINER_ID: ${{ github.event.repository.owner.id }}
+        run: |
+          if [ ! -f .github/scripts/check_plugin_ownership.py ]; then
+            echo "::notice::The base branch has no ownership check yet."
+            exit 0
+          fi
+          git fetch --quiet origin "refs/pull/${PR_NUMBER}/head"
+          python3 .github/scripts/check_plugin_ownership.py \
+            --base "$BASE_SHA" --head "$HEAD_SHA" \
+            --author-id "$AUTHOR_ID" --maintainer-id "$MAINTAINER_ID"

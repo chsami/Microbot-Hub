@@ -156,7 +156,7 @@ public interface AutoWoodcuttingConfig extends Config {
     @ConfigItem(
             keyName = "FletchingType",
             name = "Fletching type",
-            description = "Type of item to fletch (only applies if primary action is FLETCH)",
+            description = "Type of item to fletch (only applies if primary action is FLETCH). Blisterwood logs are always made into stakes",
             position = 1,
             section = inventorySection
     )
@@ -235,7 +235,7 @@ public interface AutoWoodcuttingConfig extends Config {
     @ConfigItem(
             keyName = "enableForestry",
             name = "Enable forestry",
-            description = "Enable forestry features",
+            description = "Join forestry events that start within 15 tiles of you. Events further away are ignored",
             position = 0,
             section = forestrySection
     )

@@ -11,6 +11,7 @@ import net.runelite.api.gameval.VarbitID;
 import net.runelite.api.widgets.Widget;
 import net.runelite.client.plugins.microbot.Microbot;
 import net.runelite.client.plugins.microbot.Script;
+import net.runelite.client.plugins.microbot.api.npc.models.Rs2NpcModel;
 import net.runelite.client.plugins.microbot.api.tileobject.models.Rs2TileObjectModel;
 import net.runelite.client.plugins.microbot.util.widget.Rs2Widget;
 import net.runelite.client.plugins.microbot.util.antiban.Rs2Antiban;
@@ -57,6 +58,7 @@ public class GabulhasKarambwansScript extends Script {
         this.config = config;
         failedWalksToFish = 0;
         houseTeleportLanded = false;
+        GabulhasKarambwansInfo.fishingProblem = null;
         Microbot.enableAutoRunOn = false;
         Rs2Antiban.setActivity(Activity.CATCHING_RAW_KARAMBWAN);
         mainScheduledFuture = scheduledExecutorService.scheduleWithFixedDelay(() -> {
@@ -194,8 +196,18 @@ public class GabulhasKarambwansScript extends Script {
         sleepUntil(() -> !Rs2Bank.isOpen(), 3000);
     }
 
-    private void interactWithFishingSpot() {
-        Microbot.getRs2NpcCache().query().withId(NpcID._0_45_48_KARAMBWAN).interact("Fish");
+    void interactWithFishingSpot() {
+        Rs2NpcModel fishingSpot = Microbot.getRs2NpcCache().query().withId(NpcID._0_45_48_KARAMBWAN).nearestOnClientThread();
+        FishingProblem problem = null;
+        if (fishingSpot == null) {
+            problem = FishingProblem.NO_SPOT;
+        } else if (!fishingSpot.click("Fish")) {
+            problem = FishingProblem.CLICK_FAILED;
+        }
+        if (problem != null && problem != GabulhasKarambwansInfo.fishingProblem) {
+            log.warn(problem.getMessage());
+        }
+        GabulhasKarambwansInfo.fishingProblem = problem;
     }
 
     private boolean walkToFish() {

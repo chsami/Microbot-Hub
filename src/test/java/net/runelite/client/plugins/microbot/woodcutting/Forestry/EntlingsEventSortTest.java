@@ -15,7 +15,6 @@ import org.mockito.MockedStatic;
 
 import java.util.ArrayList;
 import java.util.Arrays;
-import java.util.Collections;
 import java.util.List;
 import java.util.function.BooleanSupplier;
 
@@ -71,7 +70,9 @@ class EntlingsEventSortTest {
 
         Rs2NpcQueryable query = mock(Rs2NpcQueryable.class);
         when(query.where(any())).thenReturn(query);
-        when(query.toList()).thenReturn(present, present, present, Collections.emptyList());
+        when(query.within(any(), anyInt())).thenReturn(query);
+        when(query.nearest()).thenReturn(near, near, near, null);
+        when(query.toList()).thenReturn(present);
         Rs2NpcCache cache = mock(Rs2NpcCache.class);
         when(cache.query()).thenReturn(query);
 
@@ -86,7 +87,7 @@ class EntlingsEventSortTest {
             microbot.when(Microbot::getClient).thenReturn(mock(Client.class));
             microbot.when(Microbot::isLoggedIn).thenReturn(true);
             microbot.when(Microbot::getRs2NpcCache).thenReturn(cache);
-            player.when(Rs2Player::getWorldLocation).thenReturn(null, PLAYER);
+            player.when(Rs2Player::getWorldLocation).thenReturn(PLAYER, null, PLAYER);
             global.when(() -> Global.sleepUntil(any(BooleanSupplier.class), anyInt())).thenReturn(true);
 
             assertTrue(new EntlingsEvent(plugin).execute());

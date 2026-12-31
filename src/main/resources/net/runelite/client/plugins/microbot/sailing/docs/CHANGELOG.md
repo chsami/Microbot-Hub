@@ -5,6 +5,20 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ---
 
+## [2.2.69]
+
+### Fixed
+- **Boat circles a supply crate it already collected**: On Tempor Tantrum Marlin, the boat now sails on as soon as it picks up the supply crate on the first lap approach or the last supply crate of the final lap. Before, it could keep turning around that spot and get reported as stuck.
+
+---
+
+## [2.2.68]
+
+### Fixed
+- **Salvaging station not used when the cargo hold is full**: With Use Cargo Hold on and a salvaging station on your boat, the script now sorts the salvage it takes out of the cargo hold at the station. Before, it could put that salvage straight back in the hold and repeat this over and over.
+
+---
+
 ## [2.2.67]
 
 ### Fixed

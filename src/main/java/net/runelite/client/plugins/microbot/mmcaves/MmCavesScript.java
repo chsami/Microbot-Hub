@@ -68,7 +68,9 @@ public class MmCavesScript extends Script {
     private final MmCavesHoverTracker hoverTracker = new MmCavesHoverTracker();
     private volatile int routeWaypointIndex;
     private long lastRouteProgressTime;
+    private long lastRouteTickTime;
     private long lastRouteClickTime;
+    private int obstacleWaitLoggedIndex = -1;
 
     void onClientTick() {
         if (state != State.FIGHT) {
@@ -118,6 +120,7 @@ public class MmCavesScript extends Script {
     private static final WorldPoint JUNGLE_GRASS_TILE = new WorldPoint(2714, 2788, 0);
     private static final int JUNGLE_GRASS_ID = 28810;
     private static final int ROUTE_STALL_MS = 15000;
+    private static final int AGILITY_OBSTACLE_RANGE = 8;
     // The recorder shows clicks into the wall, with the player stopping one tile short.
     private final WorldPoint FIGHTING_TILE_A = new WorldPoint(2449, 9172, 1);
     private final WorldPoint FIGHTING_TILE_B = new WorldPoint(2448, 9173, 1);
@@ -156,7 +159,9 @@ public class MmCavesScript extends Script {
         unreadySamples = 0;
         routeWaypointIndex = 0;
         lastRouteProgressTime = System.currentTimeMillis();
+        lastRouteTickTime = 0;
         lastRouteClickTime = 0;
+        obstacleWaitLoggedIndex = -1;
         hoverTracker.stop();
         Rs2Antiban.setActivityIntensity(ActivityIntensity.MODERATE);
         mainScheduledFuture = scheduledExecutorService.scheduleWithFixedDelay(() -> {
@@ -190,7 +195,10 @@ public class MmCavesScript extends Script {
                         handleEnterDungeon();
                         break;
                     case FOLLOW_ROUTE:
+                        lastRouteProgressTime = MmCavesDecisions.progressTimeAfterPause(
+                                lastRouteProgressTime, lastRouteTickTime, System.currentTimeMillis());
                         handleFollowRoute();
+                        lastRouteTickTime = System.currentTimeMillis();
                         break;
                     case CHECK_EMPTY_CAVE:
                         handleCheckEmptyCave();
@@ -365,7 +373,8 @@ public class MmCavesScript extends Script {
             // A restart may occur partway along the route; only resume at an observed waypoint.
             int resume = -1;
             for (int i = 1; i < waypoints.size(); i++) {
-                if (current.distanceTo(waypoints.get(i)) <= 1) {
+                if (current.distanceTo(waypoints.get(i)) <= 1
+                        || (route.isObstacleWaypoint(i) && route.hasLandedOn(i, current))) {
                     resume = i;
                     break;
                 }
@@ -380,7 +389,7 @@ public class MmCavesScript extends Script {
 
         while (routeWaypointIndex < waypoints.size()
                 && (route.isObstacleWaypoint(routeWaypointIndex)
-                    ? current.equals(waypoints.get(routeWaypointIndex)) && !Rs2Player.isAnimating()
+                    ? route.hasLandedOn(routeWaypointIndex, current) && !Rs2Player.isAnimating()
                     : current.distanceTo(waypoints.get(routeWaypointIndex)) <= 1)) {
             routeWaypointIndex++;
             lastRouteProgressTime = System.currentTimeMillis();
@@ -388,21 +397,27 @@ public class MmCavesScript extends Script {
         if (routeWaypointIndex >= waypoints.size()) return;
 
         long now = System.currentTimeMillis();
-        if (now - lastRouteProgressTime > ROUTE_STALL_MS) {
-            Microbot.log("Stopped: " + route + " stalled before waypoint " + (routeWaypointIndex + 1)
-                    + " at " + waypoints.get(routeWaypointIndex));
-            Microbot.stopPlugin(plugin);
+        int stallLimitMs = route.stallLimitMs(routeWaypointIndex, ROUTE_STALL_MS);
+        if (now - lastRouteProgressTime > stallLimitMs) {
+            Microbot.log(MmCavesDecisions.routeStallMessage(route, routeWaypointIndex, stallLimitMs));
+            stopAndLog();
             return;
         }
         if (now - lastRouteClickTime >= 1800) {
             WorldPoint padTile = route.pressurePadForWaypoint(routeWaypointIndex);
             if (padTile != null) {
-                crossRouteObstacle(28758, "Pass", padTile, waypoints.get(routeWaypointIndex));
+                crossRouteObstacle(28758, "Pass", padTile, 0, 7000);
                 return;
             }
             WorldPoint holeTile = route.squeezeHoleForWaypoint(routeWaypointIndex);
             if (holeTile != null) {
-                crossRouteObstacle(28764, "Squeeze-through", holeTile, waypoints.get(routeWaypointIndex));
+                crossRouteObstacle(28764, "Squeeze-through", holeTile, 0, 7000);
+                return;
+            }
+            DungeonRoute.AgilityObstacle agility = route.agilityObstacleForWaypoint(routeWaypointIndex);
+            if (agility != null) {
+                crossRouteObstacle(agility.objectId, agility.action, waypoints.get(routeWaypointIndex),
+                        AGILITY_OBSTACLE_RANGE, agility.landingTimeoutMs);
                 return;
             }
             if (Rs2Walker.walkFastCanvas(waypoints.get(routeWaypointIndex), true)) {
@@ -411,25 +426,43 @@ public class MmCavesScript extends Script {
         }
     }
 
-    private void crossRouteObstacle(int objectId, String action, WorldPoint objectTile, WorldPoint landing) {
+    private void crossRouteObstacle(int objectId, String action, WorldPoint objectTile, int range, int timeoutMs) {
         if (Rs2Player.isAnimating()) return;
+        int index = routeWaypointIndex;
         Rs2TileObjectModel obstacle = Microbot.getRs2TileObjectCache().query()
                 .withId(objectId)
-                .where(object -> objectTile.equals(object.getWorldLocation()))
+                .where(object -> object.getWorldLocation() != null
+                        && objectTile.distanceTo(object.getWorldLocation()) <= range)
                 .nearest();
+        String name = route.obstacleNameForWaypoint(index);
         if (obstacle == null) {
-            Microbot.log("Route obstacle " + objectId + " not loaded at " + objectTile + "; waiting");
+            if (obstacleWaitLoggedIndex != index) {
+                Microbot.log("Waiting for the " + name + " to load near " + MmCavesDecisions.tileText(objectTile));
+                obstacleWaitLoggedIndex = index;
+            }
             lastRouteClickTime = System.currentTimeMillis();
             return;
         }
         lastRouteClickTime = System.currentTimeMillis();
         if (!obstacle.click(action)) return;
-        if (sleepUntil(() -> landing.equals(plugin.getMyWorldPoint()) && !Rs2Player.isAnimating(), 7000)) {
+        sleepUntil(() -> hasLandedOnWaypoint(index) || hasFallenOffRoute(), timeoutMs);
+        if (hasLandedOnWaypoint(index)) {
             routeWaypointIndex++;
             lastRouteProgressTime = System.currentTimeMillis();
+        } else if (hasFallenOffRoute()) {
+            Microbot.log(MmCavesDecisions.leftRouteMessage(route, index));
+            stopAndLog();
         } else {
-            Microbot.log(action + " crossing not confirmed at " + objectTile);
+            Microbot.log(name + " crossing did not finish yet, trying again");
         }
+    }
+
+    private boolean hasLandedOnWaypoint(int index) {
+        return route.hasLandedOn(index, plugin.getMyWorldPoint()) && !Rs2Player.isAnimating();
+    }
+
+    private boolean hasFallenOffRoute() {
+        return plugin.getMyWorldPoint() != null && !isUpperDungeon();
     }
 
     private void handleCheckEmptyCave() {
@@ -593,6 +626,10 @@ public class MmCavesScript extends Script {
         }
 
         Rs2Player.logout();
+        if (!sleepUntil(() -> !Microbot.isLoggedIn(), 5000)) {
+            Microbot.log("Could not log out: the game blocks this for 10 seconds after combat. MM Caves has stopped:"
+                    + " take over now, drink a prayer potion if you have one left and get to safety.");
+        }
         Plugin PlayerAssistPlugin = Microbot.getPlugin(MmCavesPlugin.class.getName());
         Microbot.stopPlugin(PlayerAssistPlugin);
     }

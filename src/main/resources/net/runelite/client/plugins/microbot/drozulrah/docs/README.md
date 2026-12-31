@@ -35,8 +35,8 @@ The setup should include both styles' weapons and switch pieces for hybrid mode.
 After a death, the plugin waits for respawn and supports **Lumbridge and Edgeville**.
 It uses the local bank to withdraw a charged Ring of dueling and a Zul-andra teleport
 if they are not already carried, closes the bank, and teleports to Zul-andra.
-It approaches Priestess Zul-Gwenwynig, selects **Collect**, clicks **Reclaim**, and
-waits for the returned items to be observed. The game handles returning/equipping
+It approaches Priestess Zul-Gwenwynig, selects **Collect**, pays any fee once
+with **Unlock**, clicks **Take-All**, and waits for the returned items to be observed. The game handles returning/equipping
 reclaimed gear; the script does not add a manual equip sequence at the priestess.
 It then uses the ring to return to Ferox, completes the pool/bank route, and loads
 the selected Inventory Setup before the next trip. It does not board the boat

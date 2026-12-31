@@ -14,7 +14,7 @@ import net.runelite.client.plugins.microbot.automixology.data.PasteSource;
 @ConfigGroup(AutoMixologyConfig.GROUP)
 @ConfigInformation("<p>Start in the Mastering Mixology lab (Aldarin) with your herbs or unfinished potions in the bank.</p>"
 	+ "<p>Needs 60 Herblore and Children of the Sun. More recipes unlock up to 81.</p>"
-	+ "<p>Grimy herbs are never used: clean them first.</p>")
+	+ "<p>Enable herb cleaning to use grimy herbs when the selected clean herb runs out.</p>")
 public interface AutoMixologyConfig extends Config
 {
 	String GROUP = "automixology";
@@ -34,29 +34,37 @@ public interface AutoMixologyConfig extends Config
 	// ------------------------------------------------------------------ paste
 
 	@ConfigItem(keyName = "pasteSource", name = "Refine from",
-		description = "Clean herbs, unfinished potions, or either (the first one, then the other when the bank runs out)",
+		description = "Herbs, unfinished potions, or either (the first one, then the other when the bank runs out)",
 		position = 0, section = pasteSection)
 	default PasteSource pasteSource()
 	{
 		return PasteSource.HERBS_THEN_UNF;
 	}
 
-	@ConfigItem(keyName = "moxHerb", name = "Mox herb", description = "Herb (or its unf potion) for mox paste",
+	@ConfigItem(keyName = "cleanGrimyHerbs", name = "Clean the herbs if out of clean herbs",
+		description = "When refining from herbs, withdraw and clean the selected grimy herb if its clean form is out of stock",
 		position = 1, section = pasteSection)
+	default boolean cleanGrimyHerbs()
+	{
+		return false;
+	}
+
+	@ConfigItem(keyName = "moxHerb", name = "Mox herb", description = "Herb (or its unf potion) for mox paste",
+		position = 2, section = pasteSection)
 	default MoxHerb moxHerb()
 	{
 		return MoxHerb.HARRALANDER;
 	}
 
 	@ConfigItem(keyName = "agaHerb", name = "Aga herb", description = "Herb (or its unf potion) for aga paste",
-		position = 2, section = pasteSection)
+		position = 3, section = pasteSection)
 	default AgaHerb agaHerb()
 	{
 		return AgaHerb.LANTADYME;
 	}
 
 	@ConfigItem(keyName = "lyeHerb", name = "Lye herb", description = "Herb (or its unf potion) for lye paste",
-		position = 3, section = pasteSection)
+		position = 4, section = pasteSection)
 	default LyeHerb lyeHerb()
 	{
 		return LyeHerb.AVANTOE;
@@ -64,7 +72,7 @@ public interface AutoMixologyConfig extends Config
 
 	@ConfigItem(keyName = "quickRefine", name = "Click the refiner every tick",
 		description = "Spam-clicks the refiner at 285-310 clicks a minute, same spot, to refine twice as fast",
-		position = 4, section = pasteSection)
+		position = 5, section = pasteSection)
 	default boolean quickRefine()
 	{
 		return true;

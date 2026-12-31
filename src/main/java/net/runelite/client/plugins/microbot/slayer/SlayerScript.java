@@ -4011,7 +4011,7 @@ public class SlayerScript extends Script {
      */
     private void activateBestMeleePrayer(int prayerLevel) {
         // Piety requires 70 Prayer and Knight Waves completion
-        if (prayerLevel >= 70) {
+        if (Rs2Prayer.isPietyUnlocked()) {
             if (!Rs2Prayer.isPrayerActive(Rs2PrayerEnum.PIETY)) {
                 Rs2Prayer.toggle(Rs2PrayerEnum.PIETY, true);
                 if (Rs2Prayer.isPrayerActive(Rs2PrayerEnum.PIETY)) {
@@ -4024,7 +4024,7 @@ public class SlayerScript extends Script {
         }
 
         // Chivalry requires 60 Prayer and Knight Waves completion
-        if (prayerLevel >= 60) {
+        if (Rs2Prayer.isChivalryUnlocked()) {
             if (!Rs2Prayer.isPrayerActive(Rs2PrayerEnum.CHIVALRY)) {
                 Rs2Prayer.toggle(Rs2PrayerEnum.CHIVALRY, true);
                 if (Rs2Prayer.isPrayerActive(Rs2PrayerEnum.CHIVALRY)) {

@@ -6,7 +6,10 @@ import net.runelite.api.coords.WorldPoint;
 import net.runelite.api.widgets.Widget;
 import net.runelite.client.plugins.microbot.magetrainingarena.enums.Rooms;
 import net.runelite.client.plugins.microbot.magetrainingarena.enums.TelekineticRooms;
+import net.runelite.client.plugins.microbot.util.magic.Rs2Magic;
+import net.runelite.client.plugins.skillcalculator.skills.MagicAction;
 import org.junit.jupiter.api.Test;
+import org.mockito.MockedStatic;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -16,6 +19,7 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.mockStatic;
 import static org.mockito.Mockito.when;
 
 class MageTrainingArenaScriptTest {
@@ -267,5 +271,14 @@ class MageTrainingArenaScriptTest {
     @Test
     void dragonstonesAreNotLootedIntoFullInventory() {
         assertFalse(MageTrainingArenaScript.shouldLootDragonstone(0));
+    }
+
+    @Test
+    void failedPeachesCheckIsRetriedOnTheNextCast() {
+        try (MockedStatic<Rs2Magic> magic = mockStatic(Rs2Magic.class)) {
+            magic.when(() -> Rs2Magic.canCast(MagicAction.BONES_TO_PEACHES)).thenReturn(false, true);
+            assertEquals(MagicAction.BONES_TO_BANANAS, MageTrainingArenaScript.getBonesSpell());
+            assertEquals(MagicAction.BONES_TO_PEACHES, MageTrainingArenaScript.getBonesSpell());
+        }
     }
 }

@@ -16,7 +16,7 @@ final class ZulrahDeathRecovery {
     static final class Frame {
         WorldPoint here;
         boolean arena, bankOpen, bankReady, ring, teleport, ringStock, teleportStock, inventoryFull;
-        boolean retrievalOpen, nothingToCollect, hasContinue;
+        boolean retrievalOpen, takeAllOffered, nothingToCollect, hasContinue;
         int retrievalItems, carriedSlots;
     }
     interface Actions {
@@ -35,6 +35,7 @@ final class ZulrahDeathRecovery {
     private Spawn spawn;
     private long enteredAt=-1L, nextInputAt, pausedAt=-1L;
     private int beforeClaim;
+    private boolean takeAllClicked;
     private String status="Waiting for death respawn";
     Stage stage(){return stage;}
     String status(){return status;}
@@ -91,13 +92,22 @@ final class ZulrahDeathRecovery {
                 else if(f.inventoryFull)stop(now,"inventory full; reclaim remains with priestess");
                 else {
                     beforeClaim=f.carriedSlots;
-                    if(inputReady(now) && a.reclaim())move(Stage.WAIT_RECLAIM,now,"Reclaim clicked; waiting for observed collection");
+                    takeAllClicked=f.takeAllOffered;
+                    if(inputReady(now) && a.reclaim())move(Stage.WAIT_RECLAIM,now,
+                            takeAllClicked?"Take-All clicked; waiting for items":"Unlock clicked; paying reclaim fee");
                 }
                 break;
             case WAIT_RECLAIM:
                 if((f.retrievalOpen && f.retrievalItems==0) || (!f.retrievalOpen && f.carriedSlots>beforeClaim))
                     move(Stage.CLEAR_INTERFACE,now,"Reclaim result observed");
-                else if(now-enteredAt>20000L)stop(now,"reclaim not completed; check fee or inventory space");break;
+                else if(now-enteredAt>20000L)stop(now,takeAllClicked
+                        ?"reclaim not completed; items are still with Priestess Zul-Gwenwynig. Free up inventory space, then collect them manually"
+                        :"reclaim not completed; Take-All did not appear after Unlock. Check that you have enough gp for the fee, then collect your items from Priestess Zul-Gwenwynig manually");
+                else if(f.retrievalOpen && f.takeAllOffered && !takeAllClicked && inputReady(now) && a.reclaim()) {
+                    takeAllClicked=true;
+                    move(Stage.WAIT_RECLAIM,now,"Fee paid; Take-All clicked, waiting for items");
+                }
+                break;
             case CLEAR_INTERFACE:
                 if(!f.retrievalOpen && !f.hasContinue)move(Stage.FEROX,now,"Returning to Ferox after collection");
                 else if(inputReady(now))a.clearInterface();break;
