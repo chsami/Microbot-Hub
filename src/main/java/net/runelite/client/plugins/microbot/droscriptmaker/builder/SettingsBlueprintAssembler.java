@@ -9,6 +9,7 @@ import net.runelite.client.plugins.microbot.droscriptmaker.model.ScriptArchetype
 import net.runelite.client.plugins.microbot.droscriptmaker.model.ScriptBlueprint;
 import net.runelite.client.plugins.microbot.droscriptmaker.model.ScriptStep;
 import net.runelite.client.plugins.microbot.droscriptmaker.model.StepActionType;
+import net.runelite.client.plugins.microbot.droscriptmaker.template.GeneratedDropSafety;
 import net.runelite.client.plugins.microbot.util.bank.enums.BankLocation;
 
 /**
@@ -139,7 +140,80 @@ public final class SettingsBlueprintAssembler
             }
         }
 
+        if (!o.autoBankWhenFull && !analyzed.stateMachine.hasBanking
+                && analyzed.stateMachine.archetype == ScriptArchetype.GATHER_BANK)
+        {
+            analyzed.stateMachine.stopWhenInventoryFull = true;
+        }
+
+        // Scrub protected supplies from dropItemNames whenever food/prayer/withdrawals are configured
+        scrubProtectedDrops(analyzed);
+
         return analyzed;
+    }
+
+    public static void scrubProtectedDrops(ScriptBlueprint bp)
+    {
+        if (bp == null || bp.stateMachine == null || bp.stateMachine.dropItemNames == null
+                || bp.stateMachine.dropItemNames.isEmpty())
+        {
+            return;
+        }
+        boolean buriesBones = false;
+        if (bp.steps != null)
+        {
+            for (ScriptStep s : bp.steps)
+            {
+                if (s == null || !s.enabled) continue;
+                if (s.type == StepActionType.LOOT_AREA && s.buryLootedBones)
+                {
+                    buriesBones = true;
+                    break;
+                }
+                if (s.type == StepActionType.INVENTORY_INTERACT
+                        && s.action != null && "Bury".equalsIgnoreCase(s.action.trim())
+                        && GeneratedDropSafety.isBoneItem(s.targetName))
+                {
+                    buriesBones = true;
+                    break;
+                }
+            }
+        }
+        List<String> withdrawals = new ArrayList<>(bp.stateMachine.bankWithdrawnItems);
+        collectStepWithdrawals(bp.stateMachine.bankSteps, withdrawals);
+        collectStepWithdrawals(bp.whenFullSteps, withdrawals);
+        String food = (bp.defaults != null && bp.defaults.enableAutoEat) ? bp.defaults.foodName : "";
+        String prayer = (bp.defaults != null && bp.defaults.enableAutoPrayer) ? bp.defaults.prayerPotionName : "";
+        List<String> filtered = GeneratedDropSafety.filterDropItemNames(
+                bp.stateMachine.dropItemNames,
+                food,
+                prayer,
+                bp.stateMachine.keepToolItems,
+                bp.stateMachine.requiredInputItems,
+                withdrawals,
+                buriesBones);
+        bp.stateMachine.dropItemNames.clear();
+        bp.stateMachine.dropItemNames.addAll(filtered);
+    }
+
+    private static void collectStepWithdrawals(List<ScriptStep> steps, List<String> dest)
+    {
+        if (steps == null) return;
+        for (ScriptStep s : steps)
+        {
+            if (s == null || !s.enabled) continue;
+            if (s.type == StepActionType.BANK_WITHDRAW && s.targetName != null && !s.targetName.trim().isEmpty())
+            {
+                if (!GeneratedDropSafety.matchesAnyItemName(s.targetName, dest)) dest.add(s.targetName.trim());
+            }
+            else if (s.type == StepActionType.BANK_WITHDRAW_LIST)
+            {
+                for (String n : GeneratedDropSafety.extractWithdrawRecipeItemNames(s.withdrawRecipe))
+                {
+                    if (!GeneratedDropSafety.matchesAnyItemName(n, dest)) dest.add(n);
+                }
+            }
+        }
     }
 
     /** Tools seen in the recording plus the enabled food and prayer potion, so an added bank trip never deposits them. */

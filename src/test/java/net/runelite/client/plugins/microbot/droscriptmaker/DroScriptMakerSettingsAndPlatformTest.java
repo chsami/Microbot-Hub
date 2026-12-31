@@ -1,14 +1,18 @@
 package net.runelite.client.plugins.microbot.droscriptmaker;
 
 import java.io.IOException;
+import java.lang.reflect.Field;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
 import javax.swing.JFileChooser;
 import javax.swing.JPanel;
+import net.runelite.client.config.ConfigManager;
 import net.runelite.client.eventbus.EventBus;
 import net.runelite.client.events.ConfigChanged;
 import net.runelite.client.events.ExternalPluginsChanged;
@@ -22,14 +26,17 @@ import net.runelite.client.plugins.microbot.droscriptmaker.io.ParsedRecording;
 import net.runelite.client.plugins.microbot.droscriptmaker.io.RecordedEvent;
 import net.runelite.client.plugins.microbot.droscriptmaker.model.AnalysisResult;
 import net.runelite.client.plugins.microbot.droscriptmaker.model.OverlayStyle;
+import net.runelite.client.plugins.microbot.droscriptmaker.model.RecordingRole;
 import net.runelite.client.plugins.microbot.droscriptmaker.model.ScriptArchetype;
 import net.runelite.client.plugins.microbot.droscriptmaker.model.ScriptBlueprint;
 import net.runelite.client.plugins.microbot.droscriptmaker.model.ScriptStep;
 import net.runelite.client.plugins.microbot.droscriptmaker.model.StepActionType;
 import net.runelite.client.plugins.microbot.droscriptmaker.model.WaitCondition;
 import net.runelite.client.plugins.microbot.droscriptmaker.template.GeneratedStepExecutor;
+import net.runelite.client.plugins.microbot.util.bank.enums.BankLocation;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import org.mockito.Mockito;
 
 import static org.junit.jupiter.api.Assertions.*;
 
@@ -275,6 +282,71 @@ class DroScriptMakerSettingsAndPlatformTest
 
         assertFalse(bp.stateMachine.hasBanking, "STAGE_PROGRESSION must never auto-add bank trips");
         assertTrue(bp.whenFullSteps.isEmpty());
+    }
+
+    @Test
+    void loadingRecordingPreservesPlayerEatPercentLoopLimitLootValueAndAutoBank(@TempDir Path tempDir) throws Exception
+    {
+        DroScriptMakerConfig cfg = Mockito.mock(DroScriptMakerConfig.class);
+        Mockito.when(cfg.defaultAuthor()).thenReturn("droplugins");
+        Mockito.when(cfg.useInventorySetup()).thenReturn(false);
+        Mockito.when(cfg.inventorySetup()).thenReturn(null);
+        Mockito.when(cfg.bankLocation()).thenReturn(BankLocation.GRAND_EXCHANGE);
+        Mockito.when(cfg.useEfficientWalker()).thenReturn(true);
+        Mockito.when(cfg.humanLikeBehavior()).thenReturn(true);
+        Mockito.when(cfg.eatAtHpPercent()).thenReturn(72);
+        Mockito.when(cfg.minLootGeValue()).thenReturn(7500);
+        Mockito.when(cfg.autoBankWhenFull()).thenReturn(false);
+        Mockito.when(cfg.loopLimit()).thenReturn(15);
+        Mockito.when(cfg.userInstructions()).thenReturn("");
+
+        Map<String, Object> written = new HashMap<>();
+        ConfigManager cm = Mockito.mock(ConfigManager.class);
+        Mockito.doAnswer(inv ->
+        {
+            written.put(inv.getArgument(1, String.class), inv.getArgument(2));
+            return null;
+        }).when(cm).setConfiguration(Mockito.eq(DroScriptMakerConfig.GROUP), Mockito.anyString(), Mockito.any());
+
+        DroScriptMakerPlugin plugin = new DroScriptMakerPlugin();
+        setField(plugin, "config", cfg);
+        setField(plugin, "configManager", cm);
+
+        ScriptBlueprint bp = new ScriptBlueprint();
+        bp.pluginName = "Cow Killer";
+        bp.stateMachine.archetype = ScriptArchetype.COMBAT_LOOT_BANK;
+        bp.stateMachine.hasBanking = false;
+        bp.defaults.enableAutoEat = true;
+        bp.defaults.foodName = "Lobster";
+        bp.defaults.minLootGeValue = 2000;
+        bp.defaults.lootItemNames = "Cowhide";
+        ScriptStep atk = new ScriptStep();
+        atk.type = StepActionType.INTERACT_NPC;
+        atk.action = "Attack";
+        atk.targetName = "Cow";
+        bp.steps.add(atk);
+
+        Path recDir = tempDir.resolve("20261231-120000-001");
+        plugin.populateFromBlueprint(List.of(new DroScriptMakerPlugin.PathWithRole(recDir, RecordingRole.AUTO)), bp);
+
+        // Must NOT overwrite the player's eat %, loop limit, loot value, or auto-bank settings
+        assertFalse(written.containsKey("eatAtHpPercent"), "Must not overwrite player's eatAtHpPercent");
+        assertFalse(written.containsKey("loopLimit"), "Must not overwrite player's loopLimit");
+        assertFalse(written.containsKey("minLootGeValue"), "Must not overwrite player's minLootGeValue");
+        assertFalse(written.containsKey("autoBankWhenFull"), "Must not overwrite player's autoBankWhenFull");
+
+        // Preview/compiled blueprint must preserve the player's values
+        assertEquals(72, bp.defaults.eatAtHpPercent);
+        assertEquals(15, bp.defaults.loopLimit);
+        assertEquals(7500, bp.defaults.minLootGeValue);
+        assertFalse(bp.stateMachine.hasBanking, "autoBankWhenFull=false must not auto-enable banking");
+    }
+
+    private static void setField(Object target, String name, Object value) throws Exception
+    {
+        Field f = target.getClass().getDeclaredField(name);
+        f.setAccessible(true);
+        f.set(target, value);
     }
 
     private static RecordedEvent npcAttack(int tick, String name, int id, int x, int y)

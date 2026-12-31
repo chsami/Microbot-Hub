@@ -2,9 +2,11 @@ package net.runelite.client.plugins.microbot.droscriptmaker.template;
 
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Set;
 import java.util.concurrent.ScheduledFuture;
 import java.util.concurrent.TimeUnit;
 import net.runelite.api.Skill;
@@ -15,6 +17,7 @@ import net.runelite.client.plugins.microbot.util.Global;
 import net.runelite.client.plugins.microbot.util.bank.Rs2Bank;
 import net.runelite.client.plugins.microbot.util.depositbox.Rs2DepositBox;
 import net.runelite.client.plugins.microbot.util.inventory.Rs2Inventory;
+import net.runelite.client.plugins.microbot.util.inventory.Rs2ItemModel;
 import net.runelite.client.plugins.microbot.util.player.Rs2Player;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -86,6 +89,10 @@ public class GeneratedScriptTemplate extends Script
     private volatile String activeTargetLabel = "";
 
     private final Map<Skill, Integer> startSkillXp = new LinkedHashMap<>();
+    private final Set<String> runtimeGatheredItems = new LinkedHashSet<>();
+    private Map<String, Integer> lastWorkInventoryCounts;
+    private int consecutiveEmptyPowerDrops;
+    private volatile boolean preserveTerminalStatus;
 
     public boolean run(GeneratedBlueprintModels.Blueprint bp, GeneratedConfigTemplate cfg)
     {
@@ -128,6 +135,10 @@ public class GeneratedScriptTemplate extends Script
         this.activeTargetTile = null;
         this.activeTargetLabel = "";
         this.startSkillXp.clear();
+        this.runtimeGatheredItems.clear();
+        this.lastWorkInventoryCounts = null;
+        this.consecutiveEmptyPowerDrops = 0;
+        this.preserveTerminalStatus = false;
 
         humanizer.start(bp);
         captureStartingXp(bp);
@@ -156,6 +167,164 @@ public class GeneratedScriptTemplate extends Script
         return "COMBAT_LOOT_BANK".equals(sm.archetype)
                 || "GATHER_BANK".equals(sm.archetype)
                 || "GATHER_DROP".equals(sm.archetype);
+    }
+
+    boolean isRequiredInputItem(String itemName)
+    {
+        return sm != null && GeneratedDropSafety.matchesAnyItemName(itemName, sm.requiredInputItems);
+    }
+
+    boolean shouldStopWhenInventoryFull()
+    {
+        if (sm == null || sm.hasBanking || "GATHER_DROP".equals(sm.archetype))
+        {
+            return false;
+        }
+        return sm.stopWhenInventoryFull || "GATHER_BANK".equals(sm.archetype);
+    }
+
+    boolean isBuryingBones()
+    {
+        if (workSteps == null) return false;
+        for (GeneratedBlueprintModels.Step s : workSteps)
+        {
+            if (s == null || !s.enabled) continue;
+            if ("LOOT_AREA".equals(s.type) && s.buryLootedBones)
+            {
+                return true;
+            }
+            if ("INVENTORY_INTERACT".equals(s.type)
+                    && s.action != null && "Bury".equalsIgnoreCase(s.action.trim())
+                    && GeneratedDropSafety.isBoneItem(s.targetName))
+            {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private boolean hasGatheringWorkStep()
+    {
+        if (workSteps == null) return false;
+        for (GeneratedBlueprintModels.Step s : workSteps)
+        {
+            if (s != null && s.enabled && GeneratedDropSafety.isGatheringStep(s.type, s.action, s.targetName))
+            {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private String configuredProtectedFoodName()
+    {
+        return (config != null && config.enableAutoEat() && config.foodName() != null)
+                ? config.foodName().trim() : "";
+    }
+
+    private String configuredProtectedPrayerPotName()
+    {
+        return (config != null && config.enableAutoPrayer() && config.prayerPotionName() != null)
+                ? config.prayerPotionName().trim() : "";
+    }
+
+    List<String> bankWithdrawnItemNames()
+    {
+        return GeneratedDropSafety.collectBankWithdrawnItems(
+                bankSteps,
+                blueprint == null ? null : blueprint.whenFullSteps,
+                sm == null ? null : sm.bankWithdrawnItems);
+    }
+
+    List<String> effectiveDropItemNames()
+    {
+        if (sm == null || sm.dropItemNames == null || sm.dropItemNames.isEmpty())
+        {
+            return new ArrayList<>();
+        }
+        return GeneratedDropSafety.filterDropItemNames(
+                sm.dropItemNames,
+                configuredProtectedFoodName(),
+                configuredProtectedPrayerPotName(),
+                sm.keepToolItems,
+                sm.requiredInputItems,
+                bankWithdrawnItemNames(),
+                isBuryingBones());
+    }
+
+    List<String> excludedLootItemNames()
+    {
+        List<String> excluded = new ArrayList<>(effectiveDropItemNames());
+        if (sm != null && sm.excludeLootItemNames != null)
+        {
+            for (String item : sm.excludeLootItemNames)
+            {
+                if (item != null && !item.trim().isEmpty()
+                        && !GeneratedDropSafety.matchesAnyItemName(item, excluded))
+                {
+                    excluded.add(item.trim());
+                }
+            }
+        }
+        return excluded;
+    }
+
+    boolean isProtectedInventoryItem(Rs2ItemModel item)
+    {
+        return GeneratedDropSafety.isProtectedInventoryItem(
+                item,
+                configuredProtectedFoodName(),
+                configuredProtectedPrayerPotName(),
+                sm == null ? null : sm.keepToolItems,
+                sm == null ? null : sm.requiredInputItems,
+                bankWithdrawnItemNames(),
+                isBuryingBones());
+    }
+
+    boolean isEligiblePowerDropItem(Rs2ItemModel item)
+    {
+        return GeneratedDropSafety.isEligiblePowerDropItem(
+                item,
+                effectiveDropItemNames(),
+                sm == null ? null : sm.gatheredItemNames,
+                runtimeGatheredItems,
+                workSteps,
+                configuredProtectedFoodName(),
+                configuredProtectedPrayerPotName(),
+                sm == null ? null : sm.keepToolItems,
+                sm == null ? null : sm.requiredInputItems,
+                bankWithdrawnItemNames(),
+                isBuryingBones());
+    }
+
+    /** Package-private test hook for initializing script state without starting a scheduler thread. */
+    void initStateForTest(GeneratedBlueprintModels.Blueprint bp, GeneratedConfigTemplate cfg)
+    {
+        this.blueprint = bp;
+        this.config = cfg;
+        this.sm = (bp != null && bp.stateMachine != null) ? bp.stateMachine : new GeneratedBlueprintModels.StateMachine();
+        this.onStartSteps = collectEnabledSteps(bp == null ? null : bp.onStartSteps);
+        this.travelToWorkSteps = collectEnabledSteps(sm.travelToWorkSteps);
+        this.workSteps = collectEnabledSteps(bp == null ? null : bp.steps);
+        this.returnToBankSteps = collectEnabledSteps(sm.returnToBankSteps);
+        this.bankSteps = collectEnabledSteps(sm.bankSteps);
+        if (this.bankSteps.isEmpty() && bp != null && bp.whenFullSteps != null && !bp.whenFullSteps.isEmpty())
+        {
+            this.bankSteps = collectEnabledSteps(bp.whenFullSteps);
+        }
+        this.runtimeGatheredItems.clear();
+        this.lastWorkInventoryCounts = null;
+        this.consecutiveEmptyPowerDrops = 0;
+        this.preserveTerminalStatus = false;
+    }
+
+    void recordRuntimeGatheredItem(String itemName)
+    {
+        if (itemName != null && !itemName.trim().isEmpty()
+                && !GeneratedDropSafety.matchesAnyItemName(itemName, runtimeGatheredItems))
+        {
+            runtimeGatheredItems.add(itemName.trim());
+        }
     }
 
     /** True when the work loop itself cooks or processes gathered/looted items into food. */
@@ -240,14 +409,18 @@ public class GeneratedScriptTemplate extends Script
             }
         }
 
-        // 4. Drop junk items (e.g. Burnt chicken, Bones recorded as dropped) before banking or when clutter builds up
-        if (!"GATHER_DROP".equals(archetype) && !multiStage && !Rs2Player.isInCombat()
-                && sm.dropItemNames != null && !sm.dropItemNames.isEmpty())
+        // 4. Drop junk items (e.g. Burnt chicken, Bones recorded as dropped) before banking or when clutter builds up.
+        //    Excludes food, potions, tools, required inputs, bank withdrawals, and bones when burying.
+        if (!"GATHER_DROP".equals(archetype) && !multiStage && !Rs2Player.isInCombat())
         {
-            int dropCount = executor.countDropItems(sm.dropItemNames);
-            if (dropCount >= 2 || (Rs2Inventory.isFull() && dropCount > 0))
+            List<String> effectiveDrops = effectiveDropItemNames();
+            if (!effectiveDrops.isEmpty())
             {
-                return State.DROP_INVENTORY;
+                int dropCount = executor.countDropItems(effectiveDrops);
+                if (dropCount >= 2 || (Rs2Inventory.isFull() && dropCount > 0))
+                {
+                    return State.DROP_INVENTORY;
+                }
             }
         }
 
@@ -275,7 +448,7 @@ public class GeneratedScriptTemplate extends Script
 
         // 8. Live ground looting around the player's current position when not full or locked in combat
         if (!Rs2Inventory.isFull() && !Rs2Player.isInCombat() && shouldCheckLoot()
-                && executor.hasGroundLootNearby(lootSearchCenter(), sm.lootRadius))
+                && executor.hasGroundLootNearby(lootSearchCenter(), sm.lootRadius, excludedLootItemNames()))
         {
             return State.LOOT;
         }
@@ -407,9 +580,7 @@ public class GeneratedScriptTemplate extends Script
             if (safety.outcome == GeneratedStepExecutor.Outcome.STOP_SAFETY
                     || safety.outcome == GeneratedStepExecutor.Outcome.STOP_MISSING_SUPPLIES)
             {
-                status = safety.message;
-                Microbot.log("[" + getPluginTitle() + "] Stopping: " + safety.message);
-                shutdown();
+                stopWithMessage(safety.message, safety.message);
                 return;
             }
             if (safety.outcome == GeneratedStepExecutor.Outcome.TRIGGER_WHEN_FULL && sm.hasBanking)
@@ -423,11 +594,31 @@ public class GeneratedScriptTemplate extends Script
                 activeState = resolved;
                 stateStepIndex = 0;
                 consecutiveRetries = 0;
+                if (resolved != State.WORK)
+                {
+                    lastWorkInventoryCounts = null;
+                }
+                if (resolved != State.DROP_INVENTORY)
+                {
+                    consecutiveEmptyPowerDrops = 0;
+                }
                 if (resolved == State.WORK && "SEQUENTIAL_ROUTE".equals(sm.archetype) && !sequentialAligned)
                 {
                     stateStepIndex = findNearestStepIndex(workSteps);
                     sequentialAligned = true;
                 }
+            }
+            if (resolved != State.DROP_INVENTORY && resolved != State.BANK_AND_RESUPPLY
+                    && resolved != State.RETURN_TO_BANK
+                    && Rs2Inventory.isFull() && shouldStopWhenInventoryFull())
+            {
+                stopWithMessage("Inventory full (banking disabled)",
+                        "inventory is full and banking is disabled.");
+                return;
+            }
+            if (activeState == State.WORK && hasGatheringWorkStep())
+            {
+                observeWorkGatheredItems();
             }
             status = activeState.getDisplayName();
 
@@ -579,13 +770,54 @@ public class GeneratedScriptTemplate extends Script
         }
     }
 
+    void observeWorkGatheredItems()
+    {
+        Map<String, Integer> current = new LinkedHashMap<>();
+        try
+        {
+            Rs2Inventory.items().forEach(item ->
+            {
+                if (item != null && item.getName() != null && !item.getName().trim().isEmpty()
+                        && !isProtectedInventoryItem(item))
+                {
+                    String name = item.getName().trim();
+                    current.merge(name, Math.max(1, item.getQuantity()), Integer::sum);
+                }
+            });
+        }
+        catch (Throwable ignored)
+        {
+            return;
+        }
+        if (lastWorkInventoryCounts != null)
+        {
+            for (Map.Entry<String, Integer> e : current.entrySet())
+            {
+                int prev = lastWorkInventoryCounts.getOrDefault(e.getKey(), 0);
+                if (e.getValue() > prev)
+                {
+                    recordRuntimeGatheredItem(e.getKey());
+                }
+            }
+        }
+        lastWorkInventoryCounts = current;
+    }
+
+    private void stopWithMessage(String statusText, String logDetail)
+    {
+        this.preserveTerminalStatus = true;
+        this.status = statusText;
+        Microbot.log("[" + getPluginTitle() + "] Stopping: " + logDetail);
+        shutdown();
+    }
+
     private void runLootState()
     {
         WorldPoint center = lootSearchCenter();
         currentStepLabel = "Loot Ground Drops";
         nextStepLabel = workSteps.isEmpty() ? "Work" : workSteps.get(0).displayLabel();
         activeTargetTile = center;
-        executor.executeLiveLoot(center, sm.lootRadius);
+        executor.executeLiveLoot(center, sm.lootRadius, excludedLootItemNames(), isBuryingBones());
     }
 
     private void runDropState()
@@ -594,12 +826,32 @@ public class GeneratedScriptTemplate extends Script
         nextStepLabel = workSteps.isEmpty() ? "Work" : workSteps.get(0).displayLabel();
         if ("GATHER_DROP".equals(sm.archetype))
         {
-            executor.executeDropInventory(sm.dropItemNames, sm.keepToolItems);
-            completedLoops++;
+            GeneratedStepExecutor.StepResult dropRes = executor.executePowerDropInventory();
+            if (dropRes.outcome == GeneratedStepExecutor.Outcome.STOP_SAFETY
+                    || dropRes.outcome == GeneratedStepExecutor.Outcome.STOP_MISSING_SUPPLIES)
+            {
+                stopWithMessage(dropRes.message, dropRes.message);
+                return;
+            }
+            if (Rs2Inventory.isFull())
+            {
+                consecutiveEmptyPowerDrops++;
+                if (consecutiveEmptyPowerDrops >= 2)
+                {
+                    stopWithMessage("Inventory full (nothing to drop)",
+                            "inventory is full and no gathered or configured drop items could be dropped.");
+                    return;
+                }
+            }
+            else
+            {
+                consecutiveEmptyPowerDrops = 0;
+                completedLoops++;
+            }
         }
         else
         {
-            executor.executeDropNamedItems(sm.dropItemNames);
+            executor.executeDropNamedItems(effectiveDropItemNames());
         }
     }
 
@@ -705,9 +957,7 @@ public class GeneratedScriptTemplate extends Script
 
             case STOP_MISSING_SUPPLIES:
             case STOP_SAFETY:
-                status = res.message;
-                Microbot.log("[" + getPluginTitle() + "] Stopping: " + res.message);
-                shutdown();
+                stopWithMessage(res.message, res.message);
                 break;
         }
     }
@@ -731,9 +981,7 @@ public class GeneratedScriptTemplate extends Script
                 break;
             case STOP_MISSING_SUPPLIES:
             case STOP_SAFETY:
-                status = res.message;
-                Microbot.log("[" + getPluginTitle() + "] Stopping: " + res.message);
-                shutdown();
+                stopWithMessage(res.message, res.message);
                 break;
             default:
                 break;
@@ -769,7 +1017,7 @@ public class GeneratedScriptTemplate extends Script
         bankingInProgress = false;
         if (walker != null) walker.cancelActiveRoute();
         if (humanizer != null) humanizer.shutdown();
-        if (status != null && !status.startsWith("Done") && !status.startsWith("Out of"))
+        if (!preserveTerminalStatus && status != null && !status.startsWith("Done") && !status.startsWith("Out of"))
         {
             status = "Stopped";
         }

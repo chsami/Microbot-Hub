@@ -25,6 +25,7 @@ public class StateMachineSpec
     public boolean hasBanking = false;
     public boolean hasLooting = false;
     public boolean stopOnCompletion = false;
+    public boolean stopWhenInventoryFull = false;
     public int lootRadius = 12;
 
     /** Input items consumed by WORK steps (missing any triggers BANK_AND_RESUPPLY in PROCESS_BANK). */
@@ -33,8 +34,17 @@ public class StateMachineSpec
     /** Tools/equipment/items kept during auto-deposit in worn-gear mode. */
     public List<String> keepToolItems = new ArrayList<>();
 
-    /** Gathered items dropped when inventory fills in GATHER_DROP mode. */
+    /** Items withdrawn from bank in recorded bank steps (never dropped). */
+    public List<String> bankWithdrawnItems = new ArrayList<>();
+
+    /** Gathered resource items produced by WORK steps (eligible for power-drop). */
+    public List<String> gatheredItemNames = new ArrayList<>();
+
+    /** Named junk/gathered items dropped when clutter builds up or inventory fills. */
     public List<String> dropItemNames = new ArrayList<>();
+
+    /** Items explicitly excluded from looting (e.g. "never loot bones"). */
+    public List<String> excludeLootItemNames = new ArrayList<>();
 
     /** Diagnostics: reactive survival clicks automatically moved from steps into the supervisor. */
     public int strippedReactiveEatClicks = 0;

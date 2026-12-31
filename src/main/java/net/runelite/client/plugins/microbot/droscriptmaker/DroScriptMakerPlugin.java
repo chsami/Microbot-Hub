@@ -591,10 +591,13 @@ public class DroScriptMakerPlugin extends Plugin
     private void analyzeAndPopulate(List<PathWithRole> inputs) throws IOException
     {
         AnalysisResult res = readAndAnalyze(inputs);
-        ScriptBlueprint bp = res.blueprint;
+        populateFromBlueprint(inputs, res.blueprint);
+    }
 
-        // 1. Populate the Gear/Bank/Food/Loot drawer strictly from recording-detected defaults
-        //    so editing or clearing Instructions (optional) never leaves stale overrides behind.
+    void populateFromBlueprint(List<PathWithRole> inputs, ScriptBlueprint bp)
+    {
+        // 1. Populate only genuinely recording-detected fields; leave the player's own
+        //    eat %, loop limit, loot value, and auto-bank preferences untouched.
         SettingsBlueprintAssembler.UserOptions recordingOpt = optionsFromRecordingDefaults(bp);
         setConfigValue("scriptName", bp.pluginName);
         setConfigValue("enableAutoEat", recordingOpt.enableAutoEat);
@@ -602,13 +605,9 @@ public class DroScriptMakerPlugin extends Plugin
         {
             setConfigValue("foodName", recordingOpt.foodName);
         }
-        setConfigValue("eatAtHpPercent", recordingOpt.eatAtHpPercent);
         setConfigValue("lootItemNames", recordingOpt.lootItemNames == null ? "" : recordingOpt.lootItemNames);
-        setConfigValue("minLootGeValue", recordingOpt.minLootGeValue);
         setConfigValue("enableAutoPotions", recordingOpt.enableAutoPotions);
         setConfigValue("enableAutoPrayer", recordingOpt.enableAutoPrayer);
-        setConfigValue("autoBankWhenFull", bp.stateMachine.hasBanking || recordingOpt.autoBankWhenFull);
-        setConfigValue("loopLimit", recordingOpt.loopLimit);
 
         if (!recordingOpt.useNearestBank && recordingOpt.bankLocation != null)
         {
@@ -647,13 +646,13 @@ public class DroScriptMakerPlugin extends Plugin
         opt.humanLikeBehavior = config.humanLikeBehavior();
         opt.enableAutoEat = bp.defaults.enableAutoEat;
         opt.foodName = bp.defaults.foodName;
-        opt.eatAtHpPercent = 55;
+        opt.eatAtHpPercent = config.eatAtHpPercent();
         opt.lootItemNames = bp.defaults.lootItemNames == null ? "" : bp.defaults.lootItemNames;
-        opt.minLootGeValue = bp.defaults.minLootGeValue;
-        opt.autoBankWhenFull = true;
+        opt.minLootGeValue = config.minLootGeValue();
+        opt.autoBankWhenFull = config.autoBankWhenFull();
         opt.enableAutoPotions = bp.defaults.enableAutoPotions;
         opt.enableAutoPrayer = bp.defaults.enableAutoPrayer;
-        opt.loopLimit = 0;
+        opt.loopLimit = config.loopLimit();
         return opt;
     }
 
@@ -1277,7 +1276,7 @@ public class DroScriptMakerPlugin extends Plugin
         return cur.getMessage() == null ? cur.getClass().getSimpleName() : cur.getMessage();
     }
 
-    private static final class PathWithRole
+    static final class PathWithRole
     {
         final Path path;
         final RecordingRole role;

@@ -15,6 +15,7 @@ import net.runelite.client.plugins.microbot.droscriptmaker.model.ScriptStep;
 import net.runelite.client.plugins.microbot.droscriptmaker.model.StateMachineSpec;
 import net.runelite.client.plugins.microbot.droscriptmaker.model.StepActionType;
 import net.runelite.client.plugins.microbot.droscriptmaker.model.WaitCondition;
+import net.runelite.client.plugins.microbot.droscriptmaker.template.GeneratedDropSafety;
 import net.runelite.client.plugins.microbot.droscriptmaker.template.GeneratedWalkerCoordinator;
 import net.runelite.client.plugins.microbot.util.bank.enums.BankLocation;
 
@@ -468,7 +469,8 @@ public final class StateMachineCompiler
         if (!chosenWorkSeg.isEmpty())
         {
             int firstWork = firstIndexMatching(chosenWorkSeg, StateMachineCompiler::isCoreWorkStep);
-            int lastWorkOrLoot = lastIndexMatching(chosenWorkSeg, s -> isCoreWorkStep(s) || isLootStep(s));
+            int lastWorkOrLoot = lastIndexMatching(chosenWorkSeg,
+                    s -> isCoreWorkStep(s) || isLootStep(s) || isDropStep(s));
 
             // Leading travel before work -> travelToWorkSteps
             for (int k = 0; k < firstWork; k++)
@@ -659,11 +661,7 @@ public final class StateMachineCompiler
 
     private static void inferArchetypeAndRequiredInputs(CompileOutput out)
     {
-        boolean hasCombat = out.workSteps.stream().anyMatch(StateMachineCompiler::isCombatStep);
-        boolean hasDrop = !out.spec.dropItemNames.isEmpty();
-        boolean hasBank = out.spec.hasBanking;
-
-        // Detect processing inputs consumed by WORK steps
+        // Detect processing inputs consumed by WORK steps and bank withdrawals (never drop withdrawals!)
         Set<String> requiredInputs = new LinkedHashSet<>();
         Set<String> withdrawnItems = new LinkedHashSet<>();
         for (ScriptStep b : out.spec.bankSteps)
@@ -672,11 +670,23 @@ public final class StateMachineCompiler
             {
                 withdrawnItems.add(b.targetName.trim());
             }
+            else if (b.type == StepActionType.BANK_WITHDRAW_LIST)
+            {
+                withdrawnItems.addAll(GeneratedDropSafety.extractWithdrawRecipeItemNames(b.withdrawRecipe));
+            }
         }
+        out.spec.bankWithdrawnItems.clear();
+        out.spec.bankWithdrawnItems.addAll(withdrawnItems);
 
         boolean hasProcessingAction = false;
+        boolean buriesBones = false;
+        Set<String> gatheredItems = new LinkedHashSet<>();
         for (ScriptStep w : out.workSteps)
         {
+            if (w.type == StepActionType.LOOT_AREA && w.buryLootedBones)
+            {
+                buriesBones = true;
+            }
             if (w.type == StepActionType.COMBINE_ITEMS)
             {
                 hasProcessingAction = true;
@@ -696,6 +706,10 @@ public final class StateMachineCompiler
             else if (w.type == StepActionType.INVENTORY_INTERACT)
             {
                 String act = w.action == null ? "" : w.action.toLowerCase(Locale.ROOT);
+                if (act.equals("bury") && GeneratedDropSafety.isBoneItem(w.targetName))
+                {
+                    buriesBones = true;
+                }
                 if (act.equals("clean") || act.equals("bury") || act.equals("crush") || act.equals("light") || act.equals("scatter"))
                 {
                     hasProcessingAction = true;
@@ -710,6 +724,25 @@ public final class StateMachineCompiler
                     addIfNotToolOrFood(w.conditionItemName, out, requiredInputs);
                 }
             }
+
+            if (w.type != null)
+            {
+                for (String g : GeneratedDropSafety.inferGatheredItemsForStep(
+                        w.type.name(), w.action, w.targetName, w.expectedGainedItem))
+                {
+                    if (!GeneratedDropSafety.isProtectedFromDropName(
+                            g,
+                            out.foods.isEmpty() ? "" : out.foods.iterator().next(),
+                            out.prayerPotions.isEmpty() ? "" : out.prayerPotions.iterator().next(),
+                            out.spec.keepToolItems,
+                            requiredInputs,
+                            withdrawnItems,
+                            buriesBones))
+                    {
+                        gatheredItems.add(g);
+                    }
+                }
+            }
         }
 
         // Also include non-food/non-potion/non-tool items withdrawn in bankSteps when processing
@@ -722,6 +755,38 @@ public final class StateMachineCompiler
         }
         out.spec.requiredInputItems.clear();
         out.spec.requiredInputItems.addAll(requiredInputs);
+        out.spec.gatheredItemNames.clear();
+        out.spec.gatheredItemNames.addAll(gatheredItems);
+
+        // Compile-time drop protection: never allow recorded drops of food, potions, tools,
+        // required inputs, bank withdrawals, or buried bones to turn into drop-all rules.
+        String detectedFood = out.foods.isEmpty() ? "" : out.foods.iterator().next();
+        String detectedPrayer = out.prayerPotions.isEmpty() ? "" : out.prayerPotions.iterator().next();
+        List<String> safeDrops = new ArrayList<>();
+        for (String candidate : out.spec.dropItemNames)
+        {
+            if (GeneratedDropSafety.matchesAnyItemName(candidate, out.foods)
+                    || GeneratedDropSafety.matchesAnyItemName(candidate, out.prayerPotions))
+            {
+                continue;
+            }
+            if (GeneratedDropSafety.isProtectedFromDropName(
+                    candidate, detectedFood, detectedPrayer,
+                    out.spec.keepToolItems, requiredInputs, withdrawnItems, buriesBones))
+            {
+                continue;
+            }
+            if (!GeneratedDropSafety.matchesAnyItemName(candidate, safeDrops))
+            {
+                safeDrops.add(candidate);
+            }
+        }
+        out.spec.dropItemNames.clear();
+        out.spec.dropItemNames.addAll(safeDrops);
+
+        boolean hasCombat = out.workSteps.stream().anyMatch(StateMachineCompiler::isCombatStep);
+        boolean hasDrop = !out.spec.dropItemNames.isEmpty();
+        boolean hasBank = out.spec.hasBanking;
 
         if (hasCombat)
         {

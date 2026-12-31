@@ -162,6 +162,254 @@ class UserInstructionAnalyzerTest
         assertEquals("1. 20261228-181152-080 (Travel to spot) -> 2. 20261228-183215-906", overview);
     }
 
+    @Test
+    void dropAllItemBecomesNamedDropAndNegatedDropAllDoesNotEnablePowerDrop()
+    {
+        UserInstructionAnalyzer.ParsedIntent dropAllBones = UserInstructionAnalyzer.parse("drop all bones, loot cowhides");
+        assertNull(dropAllBones.powerDrop);
+        assertNull(dropAllBones.enableBanking);
+        assertTrue(dropAllBones.dropItems.contains("Bones"));
+        assertTrue(dropAllBones.lootItems.contains("Cowhide"));
+
+        UserInstructionAnalyzer.ParsedIntent dropAllMulti = UserInstructionAnalyzer.parse("drop all bones and burnt chicken");
+        assertNull(dropAllMulti.powerDrop);
+        assertTrue(dropAllMulti.dropItems.contains("Bones"));
+        assertTrue(dropAllMulti.dropItems.contains("Burnt chicken"));
+
+        UserInstructionAnalyzer.ParsedIntent dropAllMy = UserInstructionAnalyzer.parse("drop all my bones");
+        assertNull(dropAllMy.powerDrop);
+        assertEquals(List.of("Bones"), dropAllMy.dropItems);
+
+        UserInstructionAnalyzer.ParsedIntent negatedDropAll = UserInstructionAnalyzer.parse("don't drop all");
+        assertEquals(Boolean.FALSE, negatedDropAll.powerDrop);
+        assertNull(negatedDropAll.enableBanking);
+        assertTrue(negatedDropAll.dropItems.isEmpty());
+
+        UserInstructionAnalyzer.ParsedIntent negatedPowerDrop = UserInstructionAnalyzer.parse("don't power drop, bank at lumbridge");
+        assertEquals(Boolean.FALSE, negatedPowerDrop.powerDrop);
+        assertEquals(Boolean.TRUE, negatedPowerDrop.enableBanking);
+        assertNotNull(negatedPowerDrop.bankLocation);
+
+        UserInstructionAnalyzer.ParsedIntent bareDropAll = UserInstructionAnalyzer.parse("drop all");
+        assertEquals(Boolean.TRUE, bareDropAll.powerDrop);
+        assertEquals(Boolean.FALSE, bareDropAll.enableBanking);
+    }
+
+    @Test
+    void lootSharksEatLobsterPicksLobsterOnlyFromEatClause()
+    {
+        UserInstructionAnalyzer.ParsedIntent intent = UserInstructionAnalyzer.parse("loot sharks, eat lobster");
+        assertEquals("Lobster", intent.foodName);
+        assertEquals(Boolean.TRUE, intent.enableAutoEat);
+        assertTrue(intent.lootItems.contains("Shark"));
+
+        UserInstructionAnalyzer.ParsedIntent noNamedFood = UserInstructionAnalyzer.parse("loot sharks, eat below 50%");
+        assertNull(noNamedFood.foodName, "Must not steal Shark from loot clause when eat clause has no food name");
+        assertEquals(Integer.valueOf(50), noNamedFood.eatAtHpPercent);
+        assertEquals(Boolean.TRUE, noNamedFood.enableAutoEat);
+
+        UserInstructionAnalyzer.ParsedIntent negatedShark = UserInstructionAnalyzer.parse("don't eat sharks, eat lobster below 60%");
+        assertEquals("Lobster", negatedShark.foodName);
+        assertEquals(Integer.valueOf(60), negatedShark.eatAtHpPercent);
+        assertEquals(Boolean.TRUE, negatedShark.enableAutoEat);
+    }
+
+    @Test
+    void prayerThresholdDoesNotSetEatThresholdAndPlainHpIsRejected()
+    {
+        UserInstructionAnalyzer.ParsedIntent prayerOnly = UserInstructionAnalyzer.parse("drink prayer below 20%");
+        assertNull(prayerOnly.eatAtHpPercent, "Prayer threshold must never set eatAtHpPercent");
+        assertNull(prayerOnly.enableAutoEat, "Prayer clause must never enable auto-eat");
+        assertEquals(Boolean.TRUE, prayerOnly.enableAutoPrayer);
+        assertEquals(Integer.valueOf(20), prayerOnly.drinkPrayerAtPercent);
+
+        UserInstructionAnalyzer.ParsedIntent eatAndPrayer = UserInstructionAnalyzer.parse("eat lobster, drink prayer below 20%");
+        assertEquals("Lobster", eatAndPrayer.foodName);
+        assertEquals(Boolean.TRUE, eatAndPrayer.enableAutoEat);
+        assertNull(eatAndPrayer.eatAtHpPercent);
+        assertEquals(Integer.valueOf(20), eatAndPrayer.drinkPrayerAtPercent);
+
+        UserInstructionAnalyzer.ParsedIntent plainHp = UserInstructionAnalyzer.parse("eat lobster below 25 hp");
+        assertEquals("Lobster", plainHp.foodName);
+        assertEquals(Boolean.TRUE, plainHp.enableAutoEat);
+        assertNull(plainHp.eatAtHpPercent, "Plain '25 hp' without % must not be treated as 25%");
+
+        UserInstructionAnalyzer.ParsedIntent plainHpOnly = UserInstructionAnalyzer.parse("eat below 25 hp");
+        assertNull(plainHpOnly.eatAtHpPercent);
+
+        UserInstructionAnalyzer.ParsedIntent percentHp = UserInstructionAnalyzer.parse("eat below 50% hp");
+        assertEquals(Integer.valueOf(50), percentHp.eatAtHpPercent);
+        assertEquals(Boolean.TRUE, percentHp.enableAutoEat);
+
+        ScriptBlueprint bp = new ScriptBlueprint();
+        bp.steps.add(attackStep("Cow", 3258, 3270));
+        UserInstructionAnalyzer.applyToBlueprint(prayerOnly, bp);
+        assertEquals(20, bp.defaults.drinkPrayerAtPercent);
+    }
+
+    @Test
+    void skipCowCalvesMatchesOneWayAndNeverRemovesEveryAttackStep()
+    {
+        ScriptBlueprint bp = new ScriptBlueprint();
+        bp.stateMachine.archetype = ScriptArchetype.COMBAT_LOOT_BANK;
+        bp.steps.add(attackStep("Cow", 3258, 3270));
+        bp.steps.add(attackStep("Cow calf", 3260, 3272));
+
+        UserInstructionAnalyzer.ParsedIntent skipCalves = UserInstructionAnalyzer.parse("skip cow calves");
+        UserInstructionAnalyzer.applyToBlueprint(skipCalves, bp);
+
+        assertEquals(1, bp.steps.size());
+        assertEquals("Cow", bp.steps.get(0).targetName);
+
+        // Even with non-attack steps present, filtering must never remove every Attack step
+        ScriptBlueprint bpWithBury = new ScriptBlueprint();
+        bpWithBury.stateMachine.archetype = ScriptArchetype.COMBAT_LOOT_BANK;
+        bpWithBury.steps.add(attackStep("Cow", 3258, 3270));
+        ScriptStep cookUse = new ScriptStep();
+        cookUse.type = StepActionType.USE_ITEM_ON_OBJECT;
+        cookUse.targetName = "Cooking pot";
+        cookUse.secondaryItemName = "Raw chicken";
+        bpWithBury.steps.add(cookUse);
+        ScriptStep bury = new ScriptStep();
+        bury.type = StepActionType.INVENTORY_INTERACT;
+        bury.action = "Bury";
+        bury.targetName = "Bones";
+        bpWithBury.steps.add(bury);
+
+        UserInstructionAnalyzer.ParsedIntent skipAllAttacks = UserInstructionAnalyzer.parse("skip cows, don't cook");
+        UserInstructionAnalyzer.applyToBlueprint(skipAllAttacks, bpWithBury);
+
+        assertTrue(bpWithBury.steps.stream().anyMatch(s -> "Cow".equalsIgnoreCase(s.targetName)),
+                "Must never remove every Attack step");
+        assertTrue(bpWithBury.steps.stream().noneMatch(s -> s.type == StepActionType.USE_ITEM_ON_OBJECT),
+                "Unrelated skipCooking filter should still apply");
+    }
+
+    @Test
+    void noBankOnGatherBankSetsStopWhenInventoryFull()
+    {
+        ScriptBlueprint bp = new ScriptBlueprint();
+        bp.stateMachine.archetype = ScriptArchetype.GATHER_BANK;
+        bp.stateMachine.hasBanking = true;
+        ScriptStep chop = new ScriptStep();
+        chop.type = StepActionType.INTERACT_OBJECT;
+        chop.action = "Chop down";
+        chop.targetName = "Oak tree";
+        bp.steps.add(chop);
+
+        UserInstructionAnalyzer.ParsedIntent intent = UserInstructionAnalyzer.parse("no bank");
+        SettingsBlueprintAssembler.UserOptions opt = new SettingsBlueprintAssembler.UserOptions();
+        UserInstructionAnalyzer.applyToOptions(intent, opt);
+        SettingsBlueprintAssembler.apply(bp, opt);
+        UserInstructionAnalyzer.applyToBlueprint(intent, bp);
+
+        assertFalse(bp.stateMachine.hasBanking);
+        assertTrue(bp.stateMachine.stopWhenInventoryFull,
+                "'no bank' on GATHER_BANK must stop with a message when inventory fills");
+    }
+
+    @Test
+    void respectsNegationForBuryHopSetupAndNeverLootBones()
+    {
+        UserInstructionAnalyzer.ParsedIntent negated = UserInstructionAnalyzer.parse(
+                "don't bury bones, don't hop worlds, don't use my setup, don't drink super restore, don't use efficient walker");
+        assertEquals(Boolean.FALSE, negated.buryBones);
+        assertNull(negated.enableLooting);
+        assertEquals(Boolean.FALSE, negated.hopIfCrowded);
+        assertEquals(Boolean.FALSE, negated.useInventorySetup);
+        assertNull(negated.inventorySetupName);
+        assertEquals(Boolean.FALSE, negated.enableAutoPrayer);
+        assertEquals(Boolean.FALSE, negated.useEfficientWalker);
+
+        // Verify applyToBlueprint removes existing bury and hop steps
+        ScriptBlueprint bp = new ScriptBlueprint();
+        bp.stateMachine.archetype = ScriptArchetype.COMBAT_LOOT_BANK;
+        bp.steps.add(attackStep("Cow", 3258, 3270));
+        ScriptStep hop = new ScriptStep();
+        hop.type = StepActionType.HOP_WORLD_IF_CROWDED;
+        bp.steps.add(hop);
+        ScriptStep bury = new ScriptStep();
+        bury.type = StepActionType.INVENTORY_INTERACT;
+        bury.action = "Bury";
+        bury.targetName = "Bones";
+        bp.steps.add(bury);
+        UserInstructionAnalyzer.applyToBlueprint(negated, bp);
+        assertTrue(bp.steps.stream().noneMatch(s -> s.type == StepActionType.HOP_WORLD_IF_CROWDED));
+        assertTrue(bp.steps.stream().noneMatch(s -> "Bury".equalsIgnoreCase(s.action)));
+
+        // "never loot bones" must exclude ONLY bones, keeping other loot intact
+        UserInstructionAnalyzer.ParsedIntent neverLootBones = UserInstructionAnalyzer.parse("never loot bones");
+        assertNull(neverLootBones.enableLooting, "'never loot bones' must not disable all looting");
+        assertEquals(List.of("Bones"), neverLootBones.excludeLootItems);
+
+        ScriptBlueprint lootBp = new ScriptBlueprint();
+        lootBp.stateMachine.archetype = ScriptArchetype.COMBAT_LOOT_BANK;
+        lootBp.stateMachine.hasLooting = true;
+        lootBp.defaults.lootItemNames = "Bones, Feather, Cowhide";
+        lootBp.steps.add(attackStep("Cow", 3258, 3270));
+        SettingsBlueprintAssembler.UserOptions opt = new SettingsBlueprintAssembler.UserOptions();
+        opt.lootItemNames = "Bones, Feather, Cowhide";
+        UserInstructionAnalyzer.applyToOptions(neverLootBones, opt);
+        SettingsBlueprintAssembler.apply(lootBp, opt);
+        UserInstructionAnalyzer.applyToBlueprint(neverLootBones, lootBp);
+
+        assertEquals("Feather, Cowhide", lootBp.defaults.lootItemNames);
+        assertTrue(lootBp.stateMachine.hasLooting);
+        assertTrue(lootBp.stateMachine.excludeLootItemNames.contains("Bones"));
+    }
+
+    @Test
+    void hopIfOver5PlayersDoesNotBecomeLootGpAndParsesPlayerLimit()
+    {
+        UserInstructionAnalyzer.ParsedIntent hopOnly = UserInstructionAnalyzer.parse("hop if over 5 players");
+        assertNull(hopOnly.minLootGeValue, "'hop if over 5 players' must never become loot >= 5 gp");
+        assertNull(hopOnly.enableLooting);
+        assertEquals(Boolean.TRUE, hopOnly.hopIfCrowded);
+        assertEquals(Integer.valueOf(5), hopOnly.hopPlayersThreshold);
+
+        UserInstructionAnalyzer.ParsedIntent both = UserInstructionAnalyzer.parse("hop worlds if more than 4 players, loot over 2k");
+        assertEquals(Boolean.TRUE, both.hopIfCrowded);
+        assertEquals(Integer.valueOf(4), both.hopPlayersThreshold);
+        assertEquals(Integer.valueOf(2000), both.minLootGeValue);
+
+        UserInstructionAnalyzer.ParsedIntent lootClauseBare = UserInstructionAnalyzer.parse("loot over 500");
+        assertEquals(Integer.valueOf(500), lootClauseBare.minLootGeValue);
+        assertEquals(Boolean.TRUE, lootClauseBare.enableLooting);
+    }
+
+    @Test
+    void powerDropInfersGatheredItemsAndProtectsFoodAndWithdrawals()
+    {
+        ScriptBlueprint bp = new ScriptBlueprint();
+        bp.stateMachine.archetype = ScriptArchetype.GATHER_BANK;
+        bp.stateMachine.hasBanking = true;
+        bp.defaults.enableAutoEat = true;
+        bp.defaults.foodName = "Shark";
+        ScriptStep chop = new ScriptStep();
+        chop.type = StepActionType.INTERACT_OBJECT;
+        chop.action = "Chop down";
+        chop.targetName = "Oak tree";
+        bp.steps.add(chop);
+        ScriptStep withdraw = new ScriptStep();
+        withdraw.type = StepActionType.BANK_WITHDRAW;
+        withdraw.targetName = "Oak plank";
+        bp.stateMachine.bankSteps.add(withdraw);
+
+        UserInstructionAnalyzer.ParsedIntent intent = UserInstructionAnalyzer.parse("power drop, drop shark and bones");
+        SettingsBlueprintAssembler.UserOptions opt = new SettingsBlueprintAssembler.UserOptions();
+        opt.enableAutoEat = true;
+        opt.foodName = "Shark";
+        UserInstructionAnalyzer.applyToOptions(intent, opt);
+        SettingsBlueprintAssembler.apply(bp, opt);
+        UserInstructionAnalyzer.applyToBlueprint(intent, bp);
+
+        assertEquals(ScriptArchetype.GATHER_DROP, bp.stateMachine.archetype);
+        assertTrue(bp.stateMachine.gatheredItemNames.contains("Oak logs"));
+        assertTrue(bp.stateMachine.bankWithdrawnItems.contains("Oak plank"));
+        assertTrue(bp.stateMachine.dropItemNames.contains("Bones"));
+        assertFalse(bp.stateMachine.dropItemNames.contains("Shark"), "Food must be excluded from dropItemNames");
+    }
+
     private static ScriptStep attackStep(String npcName, int x, int y)
     {
         ScriptStep s = new ScriptStep();

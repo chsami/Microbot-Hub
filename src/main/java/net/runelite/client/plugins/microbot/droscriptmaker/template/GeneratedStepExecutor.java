@@ -241,13 +241,28 @@ public final class GeneratedStepExecutor
             {
                 if (step.powerDrop)
                 {
-                    powerDropGatheredItems(step);
+                    script.observeWorkGatheredItems();
+                    StepResult dropRes = powerDropGatheredItems(step);
+                    if (dropRes.outcome == Outcome.STOP_SAFETY || dropRes.outcome == Outcome.STOP_MISSING_SUPPLIES)
+                    {
+                        return dropRes;
+                    }
                     Global.sleep(300, 600);
+                    if (Rs2Inventory.isFull())
+                    {
+                        return StepResult.safetyStop("Inventory full — no gathered or configured drop items to drop.");
+                    }
                     continue;
                 }
-                return inMainLoop && script.hasWhenFullLane()
-                        ? StepResult.triggerWhenFull("Inventory full — banking")
-                        : StepResult.ok();
+                if (inMainLoop && script.hasWhenFullLane())
+                {
+                    return StepResult.triggerWhenFull("Inventory full — banking");
+                }
+                if (script.shouldStopWhenInventoryFull())
+                {
+                    return StepResult.safetyStop("Inventory full (banking disabled)");
+                }
+                return StepResult.ok();
             }
             if (System.currentTimeMillis() > deadline)
             {
@@ -419,21 +434,35 @@ public final class GeneratedStepExecutor
                 return doInventoryInteract(step);
             case "INVENTORY_DROP":
                 closeBankIfOpen();
-                if (!step.targetName.isEmpty()) Rs2Inventory.drop(step.targetName);
-                else if (step.targetId > 0) Rs2Inventory.drop(step.targetId);
+                if (!step.targetName.isEmpty())
+                {
+                    String target = step.targetName;
+                    Rs2Inventory.drop(i -> i != null && i.getName() != null
+                            && !script.isProtectedInventoryItem(i)
+                            && GeneratedDropSafety.sameItemName(i.getName(), target));
+                }
+                else if (step.targetId > 0)
+                {
+                    int tid = step.targetId;
+                    Rs2Inventory.drop(i -> i != null && i.getId() == tid
+                            && !script.isProtectedInventoryItem(i));
+                }
                 return StepResult.ok();
             case "INVENTORY_DROP_ALL":
                 closeBankIfOpen();
                 if (!step.targetName.isEmpty())
                 {
                     String target = step.targetName;
-                    Rs2Inventory.dropAll(i -> i != null && i.getName() != null && i.getName().equalsIgnoreCase(target),
+                    Rs2Inventory.dropAll(i -> i != null && i.getName() != null
+                            && !script.isProtectedInventoryItem(i)
+                            && GeneratedDropSafety.sameItemName(i.getName(), target),
                             humanizer.sessionInteractOrder());
                 }
                 else if (step.targetId > 0)
                 {
                     int tid = step.targetId;
-                    Rs2Inventory.dropAll(i -> i != null && i.getId() == tid, humanizer.sessionInteractOrder());
+                    Rs2Inventory.dropAll(i -> i != null && i.getId() == tid
+                            && !script.isProtectedInventoryItem(i), humanizer.sessionInteractOrder());
                 }
                 return StepResult.ok();
             case "COMBINE_ITEMS":
@@ -724,6 +753,7 @@ public final class GeneratedStepExecutor
         closeBankIfOpen();
         String combinedNames = nonEmpty(config.lootItemNames(), step.lootItemNames);
         List<String> wantNames = parseCommaList(combinedNames);
+        List<String> excludedNames = script.excludedLootItemNames();
         int minGp = config.minLootGeValue() > 0 ? config.minLootGeValue() : step.minLootGeValue;
         int radius = Math.max(8, step.searchRadius);
         WorldPoint anchor = step.hasWorldAnchor()
@@ -739,11 +769,8 @@ public final class GeneratedStepExecutor
             var query = Microbot.getRs2TileItemCache().query();
             if (anchor != null) query = query.within(anchor, radius);
             Rs2TileItemModel match = query.where(item ->
-            {
-                if (item == null || item.getName() == null) return false;
-                if (matchesLootName(item.getName(), wantNames)) return true;
-                return minGp > 0 && item.getTotalGeValue() >= minGp;
-            }).nearest();
+                    item != null && shouldLootGroundItem(item.getName(), item.getTotalGeValue(), wantNames, minGp, excludedNames)
+            ).nearest();
 
             if (match == null)
             {
@@ -755,14 +782,14 @@ public final class GeneratedStepExecutor
             Global.sleep(160, 320);
         }
 
-        if (step.buryLootedBones)
+        if (step.buryLootedBones || script.isBuryingBones())
         {
-            Rs2ItemModel bone = findInventoryByPrefix("bones");
+            Rs2ItemModel bone = Rs2Inventory.get(i -> i != null && GeneratedDropSafety.isBoneItem(i.getName()));
             while (bone != null && script.isRunning())
             {
                 Rs2Inventory.interact(bone, "Bury");
                 Global.sleep(550, 800);
-                bone = findInventoryByPrefix("bones");
+                bone = Rs2Inventory.get(i -> i != null && GeneratedDropSafety.isBoneItem(i.getName()));
             }
         }
         return StepResult.ok();
@@ -1053,19 +1080,7 @@ public final class GeneratedStepExecutor
                 : (step.secondaryItemId > 0 && Rs2Inventory.contains(step.secondaryItemId));
         if (!hasItem)
         {
-            if (script.isRepeatingGatherOrCombatMode())
-            {
-                // In combat/gathering loops (e.g. cooking looted Raw chicken on a Cooking pot),
-                // skip cleanly when none of the optional drop/gathered item is in inventory yet.
-                return StepResult.ok();
-            }
-            if (script.isBankSuppliedProcessingMode() && script.hasWhenFullLane())
-            {
-                return StepResult.triggerWhenFull("Out of " + nonEmpty(itemName, "#" + step.secondaryItemId) + " — banking");
-            }
-            return config.stopOnMissingSupplies()
-                    ? StepResult.missingSupplies("Missing item: " + nonEmpty(itemName, "#" + step.secondaryItemId))
-                    : StepResult.retry("Missing item");
+            return handleMissingUseItem(itemName, step.secondaryItemId);
         }
         walkNearAnchorIfFar(step, Math.max(12, step.searchRadius));
         Rs2TileObjectModel obj = findObject(step);
@@ -1115,6 +1130,11 @@ public final class GeneratedStepExecutor
     {
         closeBankIfOpen();
         if (Rs2Inventory.isFull()) return StepResult.ok();
+        if (!step.targetName.isEmpty()
+                && GeneratedDropSafety.matchesAnyItemName(step.targetName, script.excludedLootItemNames()))
+        {
+            return StepResult.ok();
+        }
         Rs2TileItemModel item = null;
         int radius = Math.max(8, step.searchRadius);
         WorldPoint anchor = step.hasWorldAnchor() ? new WorldPoint(step.worldX, step.worldY, step.worldPlane) : null;
@@ -1177,17 +1197,9 @@ public final class GeneratedStepExecutor
         boolean hasB = !b.isEmpty() ? Rs2Inventory.contains(b) : (step.secondaryItemId > 0 && Rs2Inventory.contains(step.secondaryItemId));
         if (!hasA || !hasB)
         {
-            if (script.isRepeatingGatherOrCombatMode())
-            {
-                return StepResult.ok();
-            }
-            if (script.isBankSuppliedProcessingMode() && script.hasWhenFullLane())
-            {
-                return StepResult.triggerWhenFull("Out of " + (!hasA ? a : b) + " — banking");
-            }
-            return config.stopOnMissingSupplies()
-                    ? StepResult.missingSupplies("Missing combine materials: " + (!hasA ? a : b))
-                    : StepResult.retry("Missing combine items");
+            return handleMissingCombineItems(
+                    nonEmpty(a, "#" + step.targetId), hasA,
+                    nonEmpty(b, "#" + step.secondaryItemId), hasB);
         }
         boolean ok = (!a.isEmpty() && !b.isEmpty())
                 ? Rs2Inventory.combine(a, b)
@@ -1411,7 +1423,53 @@ public final class GeneratedStepExecutor
         return true;
     }
 
+    StepResult handleMissingUseItem(String itemName, int itemId)
+    {
+        String label = nonEmpty(itemName, "#" + itemId);
+        if (script.isRepeatingGatherOrCombatMode()
+                && !GeneratedDropSafety.isKnownToolOrSupplyName(itemName))
+        {
+            // In combat/gathering loops (e.g. cooking looted Raw chicken on a Cooking pot),
+            // skip cleanly when none of the optional drop/gathered item is in inventory yet.
+            return StepResult.ok();
+        }
+        if (script.isBankSuppliedProcessingMode() && script.hasWhenFullLane()
+                && script.isRequiredInputItem(itemName))
+        {
+            return StepResult.triggerWhenFull("Out of " + label + " — banking");
+        }
+        return config.stopOnMissingSupplies()
+                ? StepResult.missingSupplies("Missing item: " + label)
+                : StepResult.retry("Missing item");
+    }
+
+    StepResult handleMissingCombineItems(String a, boolean hasA, String b, boolean hasB)
+    {
+        String missingNonInput = (!hasA && !script.isRequiredInputItem(a)) ? a
+                : ((!hasB && !script.isRequiredInputItem(b)) ? b : null);
+        String missingLabel = missingNonInput != null ? missingNonInput : (!hasA ? a : b);
+        if (script.isRepeatingGatherOrCombatMode()
+                && ((!hasA && hasB && !GeneratedDropSafety.isKnownToolOrSupplyName(a))
+                || (!hasB && hasA && !GeneratedDropSafety.isKnownToolOrSupplyName(b))))
+        {
+            return StepResult.ok();
+        }
+        if (script.isBankSuppliedProcessingMode() && script.hasWhenFullLane()
+                && missingNonInput == null && script.isRequiredInputItem(missingLabel))
+        {
+            return StepResult.triggerWhenFull("Out of " + missingLabel + " — banking");
+        }
+        return config.stopOnMissingSupplies()
+                ? StepResult.missingSupplies("Missing combine materials: " + missingLabel)
+                : StepResult.retry("Missing combine items");
+    }
+
     public boolean hasGroundLootNearby(WorldPoint anchor, int radius)
+    {
+        return hasGroundLootNearby(anchor, radius, script.excludedLootItemNames());
+    }
+
+    public boolean hasGroundLootNearby(WorldPoint anchor, int radius, List<String> excludedNames)
     {
         List<String> wantNames = parseCommaList(config.lootItemNames());
         int minGp = config.minLootGeValue();
@@ -1421,12 +1479,35 @@ public final class GeneratedStepExecutor
         var query = Microbot.getRs2TileItemCache().query();
         if (center != null) query = query.within(center, Math.max(8, radius));
         Rs2TileItemModel match = query.where(item ->
-        {
-            if (item == null || item.getName() == null) return false;
-            if (matchesLootName(item.getName(), wantNames)) return true;
-            return minGp > 0 && item.getTotalGeValue() >= minGp;
-        }).nearest();
+                item != null && shouldLootGroundItem(item.getName(), item.getTotalGeValue(), wantNames, minGp, excludedNames)
+        ).nearest();
         return match != null;
+    }
+
+    /**
+     * Decides whether a ground item should be picked up.
+     * Skips items in the active drop list or explicit loot-exclusion list for BOTH name and GP matches.
+     */
+    public static boolean shouldLootGroundItem(
+            String itemName,
+            long totalGeValue,
+            List<String> wantNames,
+            int minGp,
+            List<String> excludedNames)
+    {
+        if (itemName == null || itemName.trim().isEmpty())
+        {
+            return false;
+        }
+        if (GeneratedDropSafety.matchesAnyItemName(itemName, excludedNames))
+        {
+            return false;
+        }
+        if (matchesLootName(itemName, wantNames))
+        {
+            return true;
+        }
+        return minGp > 0 && totalGeValue >= minGp;
     }
 
     /**
@@ -1464,28 +1545,20 @@ public final class GeneratedStepExecutor
     public int countDropItems(List<String> dropNames)
     {
         if (dropNames == null || dropNames.isEmpty()) return 0;
-        int total = 0;
-        for (String target : dropNames)
-        {
-            if (target == null || target.trim().isEmpty()) continue;
-            String clean = target.trim();
-            total += Rs2Inventory.count(i -> i != null && i.getName() != null && i.getName().equalsIgnoreCase(clean));
-        }
-        return total;
+        return Rs2Inventory.count(i -> i != null && i.getName() != null
+                && !script.isProtectedInventoryItem(i)
+                && GeneratedDropSafety.matchesAnyItemName(i.getName(), dropNames));
     }
 
     public void executeDropNamedItems(List<String> dropNames)
     {
         if (dropNames == null || dropNames.isEmpty()) return;
         closeBankIfOpen();
-        for (String target : dropNames)
-        {
-            if (target == null || target.trim().isEmpty()) continue;
-            String clean = target.trim();
-            Rs2Inventory.dropAll(i -> i != null && i.getName() != null && i.getName().equalsIgnoreCase(clean),
-                    humanizer.sessionInteractOrder());
-            Global.sleep(180, 340);
-        }
+        Rs2Inventory.dropAll(i -> i != null && i.getName() != null
+                && !script.isProtectedInventoryItem(i)
+                && GeneratedDropSafety.matchesAnyItemName(i.getName(), dropNames),
+                humanizer.sessionInteractOrder());
+        Global.sleep(180, 340);
     }
 
     public StepResult executeGearUpSetup()
@@ -1516,10 +1589,16 @@ public final class GeneratedStepExecutor
 
     public void executeLiveLoot(WorldPoint anchor, int radius)
     {
+        executeLiveLoot(anchor, radius, script.excludedLootItemNames(), script.isBuryingBones());
+    }
+
+    public void executeLiveLoot(WorldPoint anchor, int radius, List<String> excludedNames, boolean buryBones)
+    {
         GeneratedBlueprintModels.Step s = new GeneratedBlueprintModels.Step();
         s.type = "LOOT_AREA";
         s.lootItemNames = config.lootItemNames();
         s.minLootGeValue = config.minLootGeValue();
+        s.buryLootedBones = buryBones;
         s.searchRadius = Math.max(8, radius);
         if (anchor != null)
         {
@@ -1530,24 +1609,28 @@ public final class GeneratedStepExecutor
         doLootArea(s);
     }
 
-    public void executeDropInventory(List<String> dropNames, List<String> keepTools)
+    public StepResult executePowerDropInventory()
     {
         closeBankIfOpen();
-        if (dropNames != null && !dropNames.isEmpty())
+        int droppable = Rs2Inventory.count(item -> item != null && script.isEligiblePowerDropItem(item));
+        if (droppable <= 0)
         {
-            for (String target : dropNames)
-            {
-                if (target == null || target.trim().isEmpty()) continue;
-                String clean = target.trim();
-                Rs2Inventory.dropAll(i -> i != null && i.getName() != null && i.getName().equalsIgnoreCase(clean),
-                        humanizer.sessionInteractOrder());
-                Global.sleep(180, 340);
-            }
-            return;
+            return StepResult.safetyStop("Inventory full — no gathered or configured drop items to drop.");
         }
-        GeneratedBlueprintModels.Step s = new GeneratedBlueprintModels.Step();
-        if (keepTools != null) s.keepItemNames.addAll(keepTools);
-        powerDropGatheredItems(s);
+        int before = Rs2Inventory.count();
+        Rs2Inventory.dropAll(item -> item != null && script.isEligiblePowerDropItem(item),
+                humanizer.sessionInteractOrder());
+        Global.sleep(220, 420);
+        if (Rs2Inventory.isFull() && Rs2Inventory.count() >= before)
+        {
+            return StepResult.safetyStop("Inventory full — could not drop any eligible items.");
+        }
+        return StepResult.ok();
+    }
+
+    public void executeDropInventory(List<String> dropNames, List<String> keepTools)
+    {
+        executePowerDropInventory();
     }
 
     public void closeBankIfOpenPublic()
@@ -1557,28 +1640,23 @@ public final class GeneratedStepExecutor
 
     // ---- Helpers ----
 
-    private void powerDropGatheredItems(GeneratedBlueprintModels.Step step)
+    private StepResult powerDropGatheredItems(GeneratedBlueprintModels.Step step)
     {
         List<String> keep = step.keepItemNames;
-        Rs2Inventory.dropAll(item ->
+        int droppable = Rs2Inventory.count(item ->
+                item != null
+                        && script.isEligiblePowerDropItem(item)
+                        && !GeneratedDropSafety.matchesAnyItemName(item.getName(), keep));
+        if (droppable <= 0)
         {
-            if (item == null || item.getName() == null) return false;
-            String n = item.getName().toLowerCase(Locale.ROOT);
-            if (n.contains("axe") || n.contains("pickaxe") || n.contains("rod") || n.contains("net")
-                    || n.contains("harpoon") || n.contains("pot") || n.contains("cage")
-                    || n.contains("feather") || n.contains("bait") || n.contains("coins"))
-            {
-                return false;
-            }
-            if (keep != null)
-            {
-                for (String k : keep)
-                {
-                    if (k != null && !k.isEmpty() && n.contains(k.toLowerCase(Locale.ROOT))) return false;
-                }
-            }
-            return true;
-        }, humanizer.sessionInteractOrder());
+            return StepResult.safetyStop("Inventory full — no gathered or configured drop items to drop.");
+        }
+        Rs2Inventory.dropAll(item ->
+                item != null
+                        && script.isEligiblePowerDropItem(item)
+                        && !GeneratedDropSafety.matchesAnyItemName(item.getName(), keep),
+                humanizer.sessionInteractOrder());
+        return StepResult.ok();
     }
 
     private void drinkNeededBoostsIfInInventory()
