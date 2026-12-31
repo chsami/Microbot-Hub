@@ -65,6 +65,17 @@ public final class AutoHunterPlanner {
         return 1;
     }
 
+    /** Surface Wilderness only, by coordinates, so it does not depend on the server sending a varbit. */
+    static boolean isInWilderness(WorldPoint tile) {
+        return tile != null
+                && tile.getX() >= 2944 && tile.getX() <= 3391
+                && tile.getY() >= 3525 && tile.getY() <= 3967;
+    }
+
+    static int boxTrapLimit(int hunterLevel, boolean inWilderness) {
+        return normalBoxTrapLimit(hunterLevel) + (inWilderness ? 1 : 0);
+    }
+
     public static TrapState classifyActions(String[] actions) {
         if (hasAction(actions, "check")) return TrapState.CAUGHT;
         if (hasAction(actions, "reset")) return TrapState.FAILED;
@@ -91,7 +102,7 @@ public final class AutoHunterPlanner {
     }
 
     public static List<WorldPoint> fiveDotLayout(WorldPoint center, int trapLimit) {
-        List<WorldPoint> result = new ArrayList<>(Math.min(5, Math.max(0, trapLimit)));
+        List<WorldPoint> result = new ArrayList<>(Math.min(6, Math.max(0, trapLimit)));
         if (center == null || trapLimit <= 0) return result;
 
         result.add(center.dx(-1).dy(1));
@@ -101,7 +112,10 @@ public final class AutoHunterPlanner {
         result.add(center.dx(1).dy(-1));
         if (trapLimit == 3) return result;
         result.add(center.dx(-1).dy(-1));
-        if (trapLimit >= 5) result.add(center);
+        if (trapLimit == 4) return result;
+        result.add(center);
+        if (trapLimit == 5) return result;
+        result.add(center.dy(2));
         return result;
     }
 

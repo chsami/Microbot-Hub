@@ -271,7 +271,8 @@ public class AutoChinScript extends Script {
                 preparedTrapNeedsReacquire = true;
                 preparedTrapExpiresAt = System.currentTimeMillis() + 3_000;
             }
-            trapLimit = AutoHunterPlanner.normalBoxTrapLimit(Rs2Player.getRealSkillLevel(Skill.HUNTER));
+            trapLimit = AutoHunterPlanner.boxTrapLimit(Rs2Player.getRealSkillLevel(Skill.HUNTER),
+                    AutoHunterPlanner.isInWilderness(startTile));
             expireSpawnObservations();
             updateSpawnRing(config);
             activeTraps = countActiveManagedTraps();
@@ -313,7 +314,7 @@ public class AutoChinScript extends Script {
             if (layMissingManagedTrap()) return;
             if (interactWithOldestActionableTrap()) return;
             if (runIdleMouseWander(config)) return;
-            transition(State.MONITORING, "Monitoring four-trap layout");
+            transition(State.MONITORING, "Monitoring trap layout");
         } catch (Exception ex) {
             Microbot.logStackTrace(getClass().getSimpleName(), ex);
         }
@@ -1342,6 +1343,8 @@ public class AutoChinScript extends Script {
         if (tile == null || (!allowManagedTile && managedTiles.contains(tile))) return false;
         if (startTile == null || tile.getPlane() != startTile.getPlane()
                 || tile.distanceTo(startTile) > huntingRadius) return false;
+        // A Wilderness session has the extra trap, so keep every trap inside the Wilderness.
+        if (AutoHunterPlanner.isInWilderness(startTile) && !AutoHunterPlanner.isInWilderness(tile)) return false;
         if (hasAnyObjectAt(tile)) return false;
         if (Microbot.getRs2TileItemCache().query().withId(ItemID.BOX_TRAP).within(tile, 0).count() > 0) return false;
         Rs2PlayerModel localPlayer = Rs2Player.getLocalPlayer();
