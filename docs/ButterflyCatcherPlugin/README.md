@@ -1,5 +1,5 @@
 # Butterfly Catcher
-**Author:** StonksCode | **Version:** 1.0.0
+**Author:** StonksCode | **Version:** 1.0.2
 
 Automates butterfly and moth catching for Hunter XP. Runs indefinitely with no banking required.
 
@@ -40,4 +40,5 @@ Automates butterfly and moth catching for Hunter XP. Runs indefinitely with no b
 - The plugin checks your Hunter level on startup and stops with a message if you don't meet the requirement.
 - In Butterfly Net mode, the plugin also verifies your net is equipped before starting.
 - No banking — the script runs indefinitely at your chosen spawn.
+- If the game says a butterfly or moth cannot be reached, the plugin skips it for 30 seconds and tries another one. If none can be reached, it waits and then tries again; move closer to the spawn if this keeps happening.
 - Moonlight Moth supports all three location NPC variants (Hunter Guild, Neypotzli, Tonali Cavern).
