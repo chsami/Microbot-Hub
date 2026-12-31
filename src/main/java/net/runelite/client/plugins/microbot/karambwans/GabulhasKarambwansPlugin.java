@@ -25,7 +25,7 @@ import java.awt.*;
 )
 @Slf4j
 public class GabulhasKarambwansPlugin extends Plugin {
-    public static final String version = "1.2.4";
+    public static final String version = "1.2.5";
     @Inject
     private GabulhasKarambwansConfig config;
 
