@@ -194,6 +194,7 @@ public enum WeaponID {
     PHOENIX_CROSSBOW("Phoenix crossbow", "Ranged", new int[]{ItemID.PHOENIX_CROSSBOW}),
     RAIN_BOW("Rain bow", "Ranged", new int[]{}),
     RED_CHINCHOMPA("Red chinchompa", "Ranged", new int[]{}),
+    ROSEWOOD_BLOWPIPE("Rosewood blowpipe", "Ranged", new int[]{ItemID.ROSEWOOD_BLOWPIPE}),
     RUNE_CROSSBOW("Rune crossbow", "Ranged", new int[]{ItemID.XBOWS_CROSSBOW_RUNITE}),
     BR_XBOWS_CROSSBOW_RUNITE("Rune crossbow BR", "Ranged", new int[]{ItemID.BR_XBOWS_CROSSBOW_RUNITE}),
     RUNE_CROSSBOW_OR("Rune crossbow (or)", "Ranged", new int[]{ItemID.LEAGUE_3_RUNE_XBOW}),

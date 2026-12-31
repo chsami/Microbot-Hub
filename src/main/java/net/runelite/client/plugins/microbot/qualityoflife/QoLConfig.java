@@ -998,7 +998,7 @@ public interface QoLConfig extends Config {
     @ConfigItem(
         keyName = "offensivePrayers",
         name = "Offensive prayers",
-        description = "Enable the best offensive prayer you can use for your currently equipped weapon (Piety/Rigour/Augury or lower tiers).",
+        description = "Enable the best offensive prayer you have unlocked for your currently equipped weapon (Piety/Rigour/Augury or lower tiers). Piety and Chivalry need the Knight Waves training grounds completed and the required Prayer and Defence levels.",
         position = 6,
         section = autoPrayerSection
     )
