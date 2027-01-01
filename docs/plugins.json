@@ -1364,7 +1364,7 @@
             "microbot",
             "skills"
         ],
-        "version": "1.7.1",
+        "version": "1.7.2",
         "minClientVersion": "1.9.9.1",
         "authors": [
             "Mocrosoft"
@@ -1373,8 +1373,8 @@
         "cardUrl": "https://chsami.github.io/Microbot-Hub/FletchingPlugin/assets/card.png",
         "disable": false,
         "addedAt": "2025-09-03T12:48:58Z",
-        "sha256": "7d986b6999c46fd4de29a19ca3061e5584b747bb82b8f30539e6e7aab1df14d4",
-        "url": "https://github.com/chsami/Microbot-Hub/releases/download/latest-release/fletchingplugin-1.7.1.jar"
+        "sha256": "eab0c102d6385833bbaf782be80f7dbae8e20411ef5819678ed1696074897f8c",
+        "url": "https://github.com/chsami/Microbot-Hub/releases/download/latest-release/fletchingplugin-1.7.2.jar"
     },
     {
         "internalName": "GiantMolePlugin",
@@ -2107,8 +2107,8 @@
             "tanning",
             "npc tanner"
         ],
-        "version": "2.0.3",
-        "minClientVersion": "1.9.8",
+        "version": "2.0.4",
+        "minClientVersion": "2.6.16",
         "authors": [
             "Gage"
         ],
@@ -2116,8 +2116,8 @@
         "cardUrl": "https://chsami.github.io/Microbot-Hub/npcTannerPlugin/assets/card.png",
         "disable": false,
         "addedAt": "2025-09-09T16:26:30Z",
-        "sha256": "3ddb503a5d42ea6d45229b83650e72b95e47e7dae02e9e47dac90eb5f69cd5eb",
-        "url": "https://github.com/chsami/Microbot-Hub/releases/download/latest-release/npctannerplugin-2.0.3.jar"
+        "sha256": "a662bd90d35006cafeca4cf11b4668e6b445a21a871c45e48850098c65b8f942",
+        "url": "https://github.com/chsami/Microbot-Hub/releases/download/latest-release/npctannerplugin-2.0.4.jar"
     },
     {
         "internalName": "MahoganyHomesPlugin",
@@ -4257,7 +4257,7 @@
             "mm",
             "barrows"
         ],
-        "version": "2.5.32",
+        "version": "2.5.33",
         "minClientVersion": "2.6.75",
         "authors": [
             "Gage"
@@ -4266,8 +4266,8 @@
         "cardUrl": "https://chsami.github.io/Microbot-Hub/BarrowsPlugin/assets/card.png",
         "disable": false,
         "addedAt": "2025-09-09T10:13:40Z",
-        "sha256": "2dc0e250affbdeb2c6586c971ad9c70d1e7d33210b58fac2350adfb13b7a1e53",
-        "url": "https://github.com/chsami/Microbot-Hub/releases/download/latest-release/barrowsplugin-2.5.32.jar"
+        "sha256": "49417bce832ae0dca6d61af4389c0a90af402b5a75f98c8290a51ce7000f2c3a",
+        "url": "https://github.com/chsami/Microbot-Hub/releases/download/latest-release/barrowsplugin-2.5.33.jar"
     },
     {
         "internalName": "CannonballSmelterPlugin",

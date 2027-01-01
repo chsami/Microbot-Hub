@@ -9,7 +9,7 @@ The **Fletching Plugin** provides an automated way to train fletching.
 
 | Feature          | Description                           |
 |------------------|---------------------------------------|
-| **Mode**         | Choose your mode of fletching         |
+| **Mode**         | Choose your mode of fletching. Can be changed while running; it applies after the current inventory. |
 | **Material**     | Choose your material                  |
 | **Item**         | Choose your item                      |
 | **AFK randomly** | Randomy afks between 3 and 60 seconds |
