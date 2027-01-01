@@ -53,6 +53,7 @@ public final class DroFirecapePlugin extends Plugin {
     @Subscribe public void onNpcSpawned(NpcSpawned e){script.onNpcSpawned(e);}
     @Subscribe public void onNpcDespawned(NpcDespawned e){script.onNpcDespawned(e);}
     @Subscribe public void onAnimationChanged(AnimationChanged e){script.onAnimationChanged(e);}
+    @Subscribe public void onProjectileMoved(ProjectileMoved e){script.onProjectileMoved(e);}
     @Subscribe public void onActorDeath(ActorDeath e){script.onActorDeath(e);}
     @Subscribe public void onHitsplatApplied(HitsplatApplied e){script.onHitsplatApplied(e);}
     @Subscribe public void onGameStateChanged(GameStateChanged e){script.onGameStateChanged(e);}

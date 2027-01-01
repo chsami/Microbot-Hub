@@ -32,6 +32,7 @@ final class FcControllers {
     void onNpcSpawned(NpcSpawned e){if(optionalSelected)optional.onNpcSpawned(e);else regular.onNpcSpawned(e);}
     void onNpcDespawned(NpcDespawned e){if(optionalSelected)optional.onNpcDespawned(e);else regular.onNpcDespawned(e);}
     void onAnimationChanged(AnimationChanged e){if(optionalSelected)optional.onAnimationChanged(e);else regular.onAnimationChanged(e);}
+    void onProjectileMoved(ProjectileMoved e){if(optionalSelected)optional.onProjectileMoved(e);else regular.onProjectileMoved(e);}
     void onActorDeath(ActorDeath e){if(optionalSelected)optional.onActorDeath(e);else regular.onActorDeath(e);}
     void onHitsplatApplied(HitsplatApplied e){if(optionalSelected)optional.onHitsplatApplied(e);else regular.onHitsplatApplied(e);}
     void onGameStateChanged(GameStateChanged e){if(optionalSelected)optional.onGameStateChanged(e);else regular.onGameStateChanged(e);}

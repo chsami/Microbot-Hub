@@ -17,6 +17,7 @@ public final class HealerGroup {
     private final Set<Integer> living=new HashSet<>(),confirmed=new HashSet<>();
     private Phase phase=Phase.IDLE;
     private int pending=-1,pendingTick=-1,allTaggedTick=-1,changedAt=-1,lastTick=-1;
+    private boolean launched;
 
     public synchronized void reset() {
         living.clear();confirmed.clear();phase=Phase.IDLE;
@@ -24,6 +25,7 @@ public final class HealerGroup {
     }
     public synchronized Phase phase(){return phase;}
     public synchronized int pending(){return pending;}
+    public synchronized boolean pendingLaunched(){return pending>=0&&launched;}
     public synchronized int remaining(){return living.size()-confirmed.size();}
     public synchronized String progress(){return confirmed.size()+"/"+living.size();}
     public synchronized boolean confirmed(int index){return confirmed.contains(index);}
@@ -71,7 +73,10 @@ public final class HealerGroup {
     }
     public synchronized void tagRequested(int index,int tick) {
         if(phase!=Phase.TAGGING||pending>=0||!living.contains(index)||confirmed.contains(index))return;
-        pending=index;pendingTick=tick;allTaggedTick=-1;
+        pending=index;pendingTick=tick;allTaggedTick=-1;launched=false;
+    }
+    public synchronized void shotLaunched(int index,int tick) {
+        if(pending==index&&tick>pendingTick)launched=true;
     }
     public synchronized void spawned(int index,int tick) {
         invalidate(index,tick);living.add(index);phase=Phase.TAGGING;

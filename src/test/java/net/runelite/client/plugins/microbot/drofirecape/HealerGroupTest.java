@@ -103,6 +103,16 @@ public class HealerGroupTest {
         assertEquals(HealerGroup.Ack.TIMED_OUT,group.observe(scene(108),Set.of()));
         assertEquals(-1,group.pending());assertFalse(group.confirmed(1));assertEquals(4,group.remaining());
     }
+    @Test public void onlyAShotAtThePendingHealerAfterTheClickCountsAsLaunched() {
+        HealerGroup group=new HealerGroup();group.observe(scene(100),Set.of());
+        group.shotLaunched(1,100);assertFalse(group.pendingLaunched());
+        group.tagRequested(1,100);group.shotLaunched(1,100);group.shotLaunched(2,101);
+        assertFalse(group.pendingLaunched());
+        group.shotLaunched(1,101);assertTrue(group.pendingLaunched());
+        assertEquals(HealerGroup.Ack.CONFIRMED,group.observe(scene(103,1),Set.of()));
+        assertFalse(group.pendingLaunched());
+        group.tagRequested(2,104);assertFalse(group.pendingLaunched());
+    }
     @Test public void killingOneCollectedHealerDoesNotRestartThePull() {
         HealerGroup group=allTagged();group.lureComplete();group.removed(1,103);
         group.observe(without(scene(104,2,3,4),1),Set.of());

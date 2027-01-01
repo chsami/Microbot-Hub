@@ -947,7 +947,7 @@ public class DroFirecapeScript extends Script {
     }
     /** Stop subsequent shots after the tag lands while another healer still heals Jad. */
     protected boolean cancelTaggedHealerAttack(FcFrame f) {
-        if(healers.phase()!=HealerGroup.Phase.TAGGING||healers.remaining()==0
+        if(movement.pending()||healers.phase()!=HealerGroup.Phase.TAGGING||healers.remaining()==0
             ||!healers.confirmed(f.interactingIndex))return false;
         if(healerCancelIndex==f.interactingIndex&&f.tick-healerCancelTick<3)return false;
         if(!protectInCave(jadProtection(f))||observeOnly())return true;
@@ -972,20 +972,27 @@ public class DroFirecapeScript extends Script {
         if(!healers.fresh(f.tick)) {status="Waiting for a fresh healer group after spawn/despawn";return true;}
         if(phase==HealerGroup.Phase.TAGGING) {
             combatPhase="Tag all healers";
-            if(healers.pending()>=0) {
+            int landing=healers.pending();
+            if(landing>=0&&(meleeMode||!healers.pendingLaunched())) {
                 status="Maintaining Jad prayer while healer tag reaches the server";return true;
             }
-            if(healers.remaining()==0) {status="All healer tags observed; confirming the whole group before pulling";return true;}
+            if(landing<0&&healers.remaining()==0) {status="All healer tags observed; confirming the whole group before pulling";return true;}
             if(movement.pending())return false; // Continue a checked tag approach, never an old pull.
             if(f.moving){status="Finishing healer tag approach";return true;}
+            int window=jadActions.ticksUntilOpen(f.tick,jadAttackTick);
             Plan tag=lastPlanTick==f.tick&&plan!=null&&plan.reason().contains("remaining healer")?plan:
-                HealerTactics.tag(model,strictZeroExposure(),jadActions.available(Math.max(f.tick,jadAttackTick+1),jadAttackTick,true));
+                HealerTactics.tag(landing<0?model:HealerTactics.landing(model,landing),strictZeroExposure(),landing<0?window:Math.max(1,window));
             plan=tag;prayerPlanTick=lastPlanTick=f.tick;
+            if(landing>=0&&(tag==null||tag.nextStep().equals(model.player()))) {
+                status="Maintaining Jad prayer while healer tag reaches the server";return true;
+            }
             if(tag==null){status="Finding a protected approach to the remaining healers";return true;}
             Protection protection=urgent!=Protection.NONE?urgent:tag.protection();
             if(!protectInCave(protection))return true;
             if(!tag.nextStep().equals(model.player())) {
-                movePlan(f,tag);status="Approaching remaining healer; group pull waits for every tag";return true;
+                movePlan(f,tag);status=tag.reason().equals(HealerTactics.LEAVE_CONTACT)?
+                    "Moving away from tagged healers until the next safe tag":
+                    "Approaching remaining healer; group pull waits for every tag";return true;
             }
             Mob target=model.mobs().stream().filter(m->m.index()==tag.targetIndex()).findFirst().orElse(null);
             if(target!=null&&!target.attackingPlayer()&&dispatchAttack(f,target,true,"healer group tag")) {
@@ -2169,6 +2176,12 @@ public class DroFirecapeScript extends Script {
         attackTicks.put(npc.getIndex(),tick);attackStyles.put(npc.getIndex(),observed);
         if(kind==Kind.JAD){jadStyle=observed;jadAttackTick=tick;}
         events.add("attack-clock "+kind+" index="+npc.getIndex()+" style="+observed+" tick="+tick);
+    }
+    public void onProjectileMoved(ProjectileMoved e) {
+        if(!enabled||healers.pending()<0)return;
+        Actor target=e.getProjectile().getTargetActor();
+        if(target instanceof NPC&&!(e.getProjectile().getSourceActor() instanceof NPC))
+            healers.shotLaunched(((NPC)target).getIndex(),client.getTickCount());
     }
     public void onActorDeath(ActorDeath e) {
         if(!enabled)return;

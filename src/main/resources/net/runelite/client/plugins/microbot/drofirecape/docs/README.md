@@ -95,6 +95,8 @@ Jad protection takes priority over tags, attacks and supplies. The Pure-ranged r
 
 This conditional sequence is for exposed, untrapped Jad. An already terrain-trapped Jad retains existing handling. The normal controller and melee mode do not use the new Pure-ranged sequence. The exact .66 healer changes still need supervised live acceptance testing.
 
+Since 0.3.91, in normal ranged and Pure modes, the script may move between healer tags, or once a tag shot is in the air, to get away from healers already attacking you. It then tags the rest after a Jad attack. This is expected. It can still take healer hits before the shot leaves or when no better tile is reachable. This change has not been tested live yet.
+
 ## Recordings and manual control
 
 **Record run** defaults on and saves `events.jsonl` plus matching `collision-*.csv` under `~/.runelite/dro-firecape/YYYYMMDD-HHMMSS-SSS/`. These are telemetry and collision maps, not video. Retain the whole folder when reporting an issue, along with version, settings, loadout, wave and any manual intervention.
