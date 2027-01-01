@@ -7,18 +7,17 @@ Turn one or more **[Dro] Recorder** gameplay sessions into standalone, sideloada
 ## Quick Start (Zero Coding, All in Settings)
 
 1. **Record with `[Dro] Recorder` (default settings only):**
-   - Enable **`[Dro] Recorder`** on its **default settings** (no crazy settings — keep tick snapshots and inventory capture ON).
+   - Enable **`[Dro] Recorder`** on its **default settings** (keep tick snapshots and inventory capture ON).
    - Play 1–3 clean loops (for example: bank → Green Dragons → loot bones → return to bank) or record a multi-stage progression. Press **`Ctrl+F8`** right after any mistake to auto-trim it.
    - Disable **`[Dro] Recorder`** so the recording saves cleanly into `~/.runelite/dro-recorder/`.
-2. **Pick Your Recording (or Stack Multiple Recordings):**
-   - Enable **`[Dro] Script Maker`** and click its gear icon.
-   - Click **`Select Recording`** (or **`Use Latest Recording`**, or leave blank to use your newest recording).
-   - Optionally expand **`Stack & Order Recordings`** to chain up to 5 recordings in exact order (e.g. `1. Travel` → `2. Activity Loop` → `3. Return & Bank`), move slots up/down, and set each clip's role (`Auto-detect`, `Start once`, `Travel to spot`, `Activity loop`, or `Return & bank`).
-3. **Choose Gear & Walker Options:**
-   - **`Use Inventory Setup`**: Check to gear up & resupply with a saved Microbot **Inventory Setup**; leave unchecked to simply use your **currently worn gear**.
-   - **`Use Efficient Walker`**: Checked uses **`[Dro] Efficient Walker`** if installed and automatically falls back to built-in **`Rs2Walker`** for all recorded walking.
-   - **`Human-like mouse & timing`**: Automatically uses `NaturalMouse`, recording-calibrated delays, off-screen idle rests, tile variation, and `BreakHandler` combat safety.
-4. **Click `Build & Sideload JAR`:**
+2. **Pick Your Recording (works even when `[Dro] Script Maker` is OFF):**
+   - Open **`[Dro] Script Maker`** settings (click its gear icon — settings buttons work whether the plugin is toggled ON or OFF).
+   - Click **`Use Latest Recording`** or **`Select Recording`** (selecting a recording folder or either `events.jsonl(.gz)` / `session.jsonl(.gz)` file pairs both streams automatically and shows the clean recording name).
+   - Optionally open **`Combine Multiple Recordings`** to chain up to 5 clips in order (`Add Clip`, `Remove Last Clip`, live **`Clip Order`** summary, move up/down, and optional per-clip role).
+3. **Optional Plain-English Instructions:**
+   - Type what you want in **`Instructions (optional)`** — e.g. `only kill cows, don't cook, loot cowhides and drops over 5k, eat lobster below 60%, drop bones, bank at lumbridge` or `power drop, no bank, bury bones`.
+   - Click **`Preview Plan`** to inspect the exact auto-detected + prompt-adjusted plan in **`Status`** (walking, banking, looting, eating, and humanization are auto-detected; open **`Gear, Bank, Food & Loot (Auto)`** or **`Advanced`** only if you want manual overrides).
+4. **Click `Build & Sideload`:**
    - Compiles a verified, standalone **Java 11** `.jar` into `~/.runelite/dro-script-maker/builds/` (works on any JRE/JDK — zero external compiler needed) and hot-loads it straight into Microbot.
    - Turn on your new `[Dro]` plugin in Microbot's plugin list to run it!
 

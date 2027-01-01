@@ -54,7 +54,7 @@
             "jad",
             "boss"
         ],
-        "version": "0.3.90",
+        "version": "0.3.91",
         "minClientVersion": "2.6.32",
         "authors": [
             "droplugins"
@@ -63,8 +63,8 @@
         "cardUrl": "https://chsami.github.io/Microbot-Hub/DroFirecapePlugin/assets/card.png",
         "disable": false,
         "addedAt": "2026-10-12T12:45:12Z",
-        "sha256": "db576156e5f2eb4bbe23d610c32deb6ad06dff15014a356cdd8aedddb8dfc2cb",
-        "url": "https://github.com/chsami/Microbot-Hub/releases/download/latest-release/drofirecapeplugin-0.3.90.jar"
+        "sha256": "cd2959aaa2e2aeaef4855761ac3a7c4df8eeee8b615ac7e572facf63587f01ce",
+        "url": "https://github.com/chsami/Microbot-Hub/releases/download/latest-release/drofirecapeplugin-0.3.91.jar"
     },
     {
         "internalName": "TearsOfGuthixPlugin",
@@ -1000,7 +1000,7 @@
             "arena",
             "microbot"
         ],
-        "version": "1.3.6",
+        "version": "1.3.7",
         "minClientVersion": "2.1.32",
         "authors": [
             "droplugins"
@@ -1009,8 +1009,8 @@
         "cardUrl": "https://chsami.github.io/Microbot-Hub/DroRecorderPlugin/assets/card.png",
         "disable": false,
         "addedAt": "2026-11-21T21:37:40Z",
-        "sha256": "efa074561fe105792ca5b4e331a661b2c6ef7b6fde2f3d1fd41f4a1807c072a7",
-        "url": "https://github.com/chsami/Microbot-Hub/releases/download/latest-release/drorecorderplugin-1.3.6.jar"
+        "sha256": "044ae176202fb543bdcf7b3dc2cafb93ef4c5ddf29269d73f56b3e45198a85a2",
+        "url": "https://github.com/chsami/Microbot-Hub/releases/download/latest-release/drorecorderplugin-1.3.7.jar"
     },
     {
         "internalName": "AIOMagicPlugin",
@@ -3149,7 +3149,7 @@
             "frosty",
             "wrath"
         ],
-        "version": "1.1.7",
+        "version": "1.1.8",
         "minClientVersion": "2.6.43",
         "authors": [
             "Frosty"
@@ -3158,8 +3158,8 @@
         "cardUrl": "https://chsami.github.io/Microbot-Hub/RcPlugin/assets/card.jpg",
         "disable": false,
         "addedAt": "2025-09-14T00:06:02Z",
-        "sha256": "efbccf50f458a5232d359c3d21831c9aabd788d9c5714f9ae76beb0d8865b016",
-        "url": "https://github.com/chsami/Microbot-Hub/releases/download/latest-release/rcplugin-1.1.7.jar"
+        "sha256": "4c0d0ee448221acabf48ed3846e1272d598cd3d8de7da9a4a4d7e14292f4d6a4",
+        "url": "https://github.com/chsami/Microbot-Hub/releases/download/latest-release/rcplugin-1.1.8.jar"
     },
     {
         "internalName": "HerbrunPlugin",
@@ -3841,8 +3841,8 @@
             "macro",
             "automation"
         ],
-        "version": "1.1.2",
-        "minClientVersion": "2.1.32",
+        "version": "1.1.3",
+        "minClientVersion": "2.6.24",
         "authors": [
             "Red Bracket"
         ],
@@ -3850,8 +3850,8 @@
         "cardUrl": "https://chsami.github.io/Microbot-Hub/ActionReplayPlugin/assets/card.png",
         "disable": false,
         "addedAt": "2026-04-23T04:44:45Z",
-        "sha256": "52d04e7571d5e33ad6115e126dda5d3f3859698e9f1d3d4d62dae83e4cf34ef2",
-        "url": "https://github.com/chsami/Microbot-Hub/releases/download/latest-release/actionreplayplugin-1.1.2.jar"
+        "sha256": "5170eadddc13de3c50663532bf782bb23c5c8a409167ede16a7f2de3dd604c2e",
+        "url": "https://github.com/chsami/Microbot-Hub/releases/download/latest-release/actionreplayplugin-1.1.3.jar"
     },
     {
         "internalName": "OrbChargerPlugin",
@@ -3933,7 +3933,7 @@
             "minigame",
             "microbot"
         ],
-        "version": "1.1.15",
+        "version": "1.1.16",
         "minClientVersion": "2.6.43",
         "authors": [
             "Basche"
@@ -3942,8 +3942,8 @@
         "cardUrl": "https://chsami.github.io/Microbot-Hub/MageTrainingArenaPlugin/assets/card.png",
         "disable": false,
         "addedAt": "2025-08-28T03:23:18Z",
-        "sha256": "560be6652206cfb6fffc5f0cdcab57698d4d3b4daf3bb66755f77a7da79b29a7",
-        "url": "https://github.com/chsami/Microbot-Hub/releases/download/latest-release/magetrainingarenaplugin-1.1.15.jar"
+        "sha256": "c0c80608dce0bbc7f082ba56b701e53b8fd260f012984e31896d8ce072d688d3",
+        "url": "https://github.com/chsami/Microbot-Hub/releases/download/latest-release/magetrainingarenaplugin-1.1.16.jar"
     },
     {
         "internalName": "TutorialIslandPlugin",
@@ -4142,7 +4142,7 @@
             "jar",
             "microbot"
         ],
-        "version": "1.0.1",
+        "version": "1.0.2",
         "minClientVersion": "2.6.80",
         "authors": [
             "droplugins"
@@ -4151,8 +4151,8 @@
         "cardUrl": "https://chsami.github.io/Microbot-Hub/DroScriptMakerPlugin/assets/card.png",
         "disable": false,
         "addedAt": "2026-12-27T13:20:48Z",
-        "sha256": "4e1cad6f63805ecdcd9625c375eebd0b95e4befcd4eb805ab8896b06eec0139c",
-        "url": "https://github.com/chsami/Microbot-Hub/releases/download/latest-release/droscriptmakerplugin-1.0.1.jar"
+        "sha256": "6f1c3d3e7b3e5ca333916b208246e3354155f1e87033dd7f701f417443898791",
+        "url": "https://github.com/chsami/Microbot-Hub/releases/download/latest-release/droscriptmakerplugin-1.0.2.jar"
     },
     {
         "internalName": "HouseThievingPlugin",
@@ -4257,8 +4257,8 @@
             "mm",
             "barrows"
         ],
-        "version": "2.5.31",
-        "minClientVersion": "2.1.0",
+        "version": "2.5.32",
+        "minClientVersion": "2.6.75",
         "authors": [
             "Gage"
         ],
@@ -4266,8 +4266,8 @@
         "cardUrl": "https://chsami.github.io/Microbot-Hub/BarrowsPlugin/assets/card.png",
         "disable": false,
         "addedAt": "2025-09-09T10:13:40Z",
-        "sha256": "a66f0b5acb45d69456e8653f4029a2b976fb6d9c90e144f66cb8a85f0ac9a0f1",
-        "url": "https://github.com/chsami/Microbot-Hub/releases/download/latest-release/barrowsplugin-2.5.31.jar"
+        "sha256": "2dc0e250affbdeb2c6586c971ad9c70d1e7d33210b58fac2350adfb13b7a1e53",
+        "url": "https://github.com/chsami/Microbot-Hub/releases/download/latest-release/barrowsplugin-2.5.32.jar"
     },
     {
         "internalName": "CannonballSmelterPlugin",
