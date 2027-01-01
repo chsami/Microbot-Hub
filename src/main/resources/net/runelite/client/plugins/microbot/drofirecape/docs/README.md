@@ -95,7 +95,7 @@ Jad protection takes priority over tags, attacks and supplies. The Pure-ranged r
 
 This conditional sequence is for exposed, untrapped Jad. An already terrain-trapped Jad retains existing handling. The normal controller and melee mode do not use the new Pure-ranged sequence. The exact .66 healer changes still need supervised live acceptance testing.
 
-Since 0.3.91, in normal ranged and Pure modes, the script may move between healer tags, or once a tag shot is in the air, to get away from healers already attacking you. It then tags the rest after a Jad attack. This is expected. It can still take healer hits before the shot leaves or when no better tile is reachable. This change has not been tested live yet.
+Since 0.3.91, in normal ranged and Pure modes, the script may move between healer tags, or once a tag shot is in the air, to get away from healers already attacking you. If healers already attacking you block the way to the next one, it runs past them. It then tags the rest after a Jad attack. This is expected. It can still take healer hits before the shot leaves or when no better tile is reachable. This change has not been tested live yet.
 
 ## Recordings and manual control
 

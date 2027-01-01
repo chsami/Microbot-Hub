@@ -12,6 +12,7 @@ import net.runelite.client.plugins.microbot.drofirecape.core.FcModel.*;
 /** Reach an untagged healer while retaining every live NPC in the safety model. */
 public final class HealerTactics {
     public static final String LEAVE_CONTACT="Leave tagged healers before the next remaining healer tag";
+    public static final String PASS_CONTACT="Run past tagged healers to the next remaining healer tag";
     private static final int CONTACT_HORIZON=6,FORECAST=24;
     private HealerTactics(){}
 
@@ -49,10 +50,41 @@ public final class HealerTactics {
         if(here!=null&&(ticksUntilWindow==0||healerContacts(scene,stay,1)==0))return here;
         int stayContacts=here==null?Integer.MAX_VALUE:healerContacts(scene,stay,CONTACT_HORIZON);
         List<List<Mob>> forecast=forecast(scene,remaining);
+        List<Stand> stands=stands(scene,scene.mobs(),forecast,ticksUntilWindow,here!=null,stayContacts);
+        Plan indirect=null;
+        for(int i=0;i<Math.min(100,stands.size());i++) {
+            Stand stand=stands.get(i);Plan route=planner.route(scene,stand.tile);
+            if(!CombatPlanner.actionable(route,strict))continue;
+            boolean direct=direct(scene,stand.tile,route.protection(),strict);
+            if(!direct&&(here!=null||indirect!=null))continue;
+            Plan move=new Plan(route.destination(),route.nextStep(),route.protection(),stand.target,
+                route.safe(),route.blockedMobs(),route.exposedStyles(),route.risk(),
+                here==null?"Approach remaining healer tag":LEAVE_CONTACT);
+            if(direct)return move;
+            indirect=move;
+        }
+        if(here!=null)return here;
+        Plan pass=pass(scene,forecast,ticksUntilWindow,protection,strict);
+        return pass==null?indirect:pass;
+    }
+    private static Plan pass(Snapshot scene,List<List<Mob>> forecast,int ticksUntilWindow,Protection protection,boolean strict) {
+        List<Mob> blocked=new ArrayList<>();
+        for(Mob mob:scene.mobs())if(mob.kind()!=Kind.HEALER||untagged(mob))blocked.add(mob);
+        if(scene.meleeMode()||blocked.size()==scene.mobs().size())return null;
+        List<Stand> stands=stands(scene,blocked,forecast,ticksUntilWindow,false,Integer.MAX_VALUE);
+        for(int i=0;i<Math.min(100,stands.size());i++) {
+            Stand stand=stands.get(i);
+            Plan click=MinimapMovement.healerRoute(scene,stand.tile,protection,PASS_CONTACT);
+            if(CombatPlanner.actionable(click,strict)&&stand.tile.equals(click.nextStep()))return new Plan(stand.tile,stand.tile,protection,stand.target,
+                click.safe(),click.blockedMobs(),click.exposedStyles(),click.risk(),PASS_CONTACT);
+        }
+        return null;
+    }
+    private static List<Stand> stands(Snapshot scene,List<Mob> blocked,List<List<Mob>> forecast,int ticksUntilWindow,boolean optional,int stayContacts) {
         int stride=stride(scene);
         // A healer behind Jad or cover needs a checked firing approach, not the
         // ordinary planner's preferred kill on an already-tagged healer.
-        CollisionGrid.PathTree paths=scene.grid().pathsFrom(scene.player(),scene.mobs(),
+        CollisionGrid.PathTree paths=scene.grid().pathsFrom(scene.player(),blocked,
             tile->TacticalMovement.clearOfJad(scene,scene.mobs(),tile));
         ArrayList<Stand> stands=new ArrayList<>();
         for(int x=1;x<scene.grid().width-1;x++)for(int y=1;y<scene.grid().height-1;y++) {
@@ -63,24 +95,17 @@ public final class HealerTactics {
             if(path.isEmpty())continue;
             int shot=Math.max(ticksUntilWindow,(path.size()-2+stride)/stride+1);
             boolean late=ticksUntilWindow>0&&shot>=ticksUntilWindow+JadActionWindow.LENGTH;
-            if(here!=null&&late)continue;
+            if(optional&&late)continue;
             for(Mob healer:forecast.get(Math.min(shot,FORECAST)))if(tagRange(scene,stand,healer)) {
                 int count=jadReaches(scene,stand)?healerContacts(scene,path,CONTACT_HORIZON):Integer.MAX_VALUE;
-                if(here==null||count<stayContacts)stands.add(new Stand(stand,healer.index(),count,late));
+                if(!optional||count<stayContacts)stands.add(new Stand(stand,healer.index(),count,late));
                 break;
             }
         }
         stands.sort(Comparator.comparing((Stand stand)->stand.late).thenComparingInt(stand->stand.contacts)
             .thenComparingInt(stand->stand.tile.distance(scene.player()))
             .thenComparingInt(stand->stand.tile.x()).thenComparingInt(stand->stand.tile.y()));
-        for(int i=0;i<Math.min(100,stands.size());i++) {
-            Stand stand=stands.get(i);Plan route=planner.route(scene,stand.tile);
-            if(CombatPlanner.actionable(route,strict)&&(here==null||direct(scene,stand.tile,route.protection(),strict)))
-                return new Plan(route.destination(),route.nextStep(),route.protection(),stand.target,
-                    route.safe(),route.blockedMobs(),route.exposedStyles(),route.risk(),
-                    here==null?"Approach remaining healer tag":LEAVE_CONTACT);
-        }
-        return here;
+        return stands;
     }
     private static boolean direct(Snapshot scene,Tile stand,Protection protection,boolean strict) {
         Plan click=MinimapMovement.route(scene,stand,null,protection,strict,LEAVE_CONTACT);
