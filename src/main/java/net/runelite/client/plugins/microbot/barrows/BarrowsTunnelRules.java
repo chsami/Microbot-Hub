@@ -4,6 +4,7 @@ import net.runelite.api.coords.WorldPoint;
 import net.runelite.client.plugins.microbot.util.walker.WalkerState;
 
 import java.util.List;
+import java.util.function.Function;
 import java.util.function.Predicate;
 import java.util.function.ToIntFunction;
 
@@ -21,6 +22,7 @@ final class BarrowsTunnelRules {
     static final int FEROX_REFRESHMENT_POOL_ID = 39651;
     static final long ATTACK_REJECTION_WINDOW_MS = 6000;
     static final long ATTACK_REJECTION_COOLDOWN_MS = 20000;
+    static final int PROTECT_FROM_MELEE_LEVEL = 43;
 
     private BarrowsTunnelRules() {
     }
@@ -65,6 +67,38 @@ final class BarrowsTunnelRules {
 
     static boolean wantsAnotherTunnelKill(boolean needsMoreRewardPotential, int roomKills, int maxRoomKills) {
         return needsMoreRewardPotential && roomKills < maxRoomKills;
+    }
+
+    static boolean shouldProtectFromTunnelMonster(boolean brotherPresent, int prayerLevel) {
+        return !brotherPresent && prayerLevel >= PROTECT_FROM_MELEE_LEVEL;
+    }
+
+    static boolean canDrinkRestoreForTunnelMonster(String restoreName, int restoreCount, int minRestores) {
+        if (restoreName == null) {
+            return false;
+        }
+        boolean lastDose = !restoreName.contains("(") || restoreName.endsWith("(1)");
+        return !lastDose || restoreCount > minRestores;
+    }
+
+    static <T> T pickRestoreForTunnelMonster(
+            List<T> restores,
+            Function<T, String> name,
+            int restoreCount,
+            int minRestores) {
+        for (T restore : restores) {
+            if (canDrinkRestoreForTunnelMonster(name.apply(restore), restoreCount, minRestores)) {
+                return restore;
+            }
+        }
+        return null;
+    }
+
+    static boolean shouldPauseWalkForTunnelProtection(
+            boolean aggressorPresent,
+            boolean protectionOn,
+            boolean canTurnOn) {
+        return aggressorPresent ? !protectionOn && canTurnOn : protectionOn;
     }
 
     static boolean hasEatOption(String[] inventoryActions) {

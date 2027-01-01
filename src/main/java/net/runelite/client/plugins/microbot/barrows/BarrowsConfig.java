@@ -196,7 +196,7 @@ public interface BarrowsConfig extends Config {
     @ConfigItem(
             keyName = "shouldGainRP",
             name = "Aim for 86+% rewards potential",
-            description = "Kill tunnel monsters to reach 86%+ reward potential. When off, the script walks straight to the chest and does not stop to fight monsters that attack it (it still eats).",
+            description = "Kill tunnel monsters to reach 86%+ reward potential. When off, the script walks straight to the chest and does not fight monsters that attack it. On or off, it eats and uses Protect from Melee (43 Prayer) and prayer restores while a tunnel monster attacks.",
             position = 13
     )
     default boolean shouldGainRP() {
