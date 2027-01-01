@@ -49,6 +49,8 @@ public class FletchingScript extends Script {
     String secondaryItemToFletch = "";
 
     FletchingMode fletchingMode;
+    FletchingMode configuredMode;
+    boolean depositBeforeNextTrip;
 
     private boolean bowStringSpoolDisabled;
     private boolean bowStringSpoolRefillFailed;
@@ -56,7 +58,8 @@ public class FletchingScript extends Script {
     private String lastStringingItem = "";
 
     public void run(FletchingConfig config) {
-        fletchingMode = config.fletchingMode();
+        configuredMode = config.fletchingMode();
+        fletchingMode = configuredMode;
         Rs2Antiban.resetAntibanSettings();
         Rs2Antiban.antibanSetupTemplates.applyFletchingSetup();
         mainScheduledFuture = scheduledExecutorService.scheduleWithFixedDelay(() -> {
@@ -64,6 +67,8 @@ public class FletchingScript extends Script {
                 if (!Microbot.isLoggedIn())
                     return;
                 if (!super.run()) return;
+
+                applyModeChange(config);
 
                 if ((fletchingMode == FletchingMode.PROGRESSIVE || fletchingMode == FletchingMode.PROGRESSIVE_STRUNG)
                         && model.getFletchingItem() == null) {
@@ -117,11 +122,32 @@ public class FletchingScript extends Script {
         }, 0, 600, TimeUnit.MILLISECONDS);
     }
 
-    private void bankItems(FletchingConfig config) {
+    void applyModeChange(FletchingConfig config) {
+        FletchingMode selectedMode = config.fletchingMode();
+        if (selectedMode == configuredMode) {
+            return;
+        }
+        configuredMode = selectedMode;
+        fletchingMode = selectedMode;
+        model.setFletchingItem(null);
+        model.setFletchingMaterial(null);
+        depositBeforeNextTrip = true;
+        Microbot.status = "Mode changed to " + selectedMode + ". Your inventory will be deposited on the next bank trip.";
+        Microbot.log(Microbot.status);
+    }
+
+    void bankItems(FletchingConfig config) {
         if (!Rs2Bank.isOpen()) {
             if (!Rs2Bank.openBank()) {
                 return; // Bank didn't open, retry next iteration
             }
+        }
+
+        if (depositBeforeNextTrip) {
+            if (!Rs2Bank.depositAll()) {
+                return;
+            }
+            depositBeforeNextTrip = false;
         }
 
         // Refill the spool from banked bow strings when it has run dry.

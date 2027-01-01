@@ -35,7 +35,7 @@ public interface FletchingConfig extends Config {
     @ConfigItem(
             keyName = "Mode",
             name = "Mode",
-            description = "Choose your mode of fletching",
+            description = "Choose your mode of fletching. You can change this while the script is running: it finishes the current inventory first, then switches and deposits your inventory on the next bank trip.",
             position = 0,
             section = generalSection
     )
