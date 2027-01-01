@@ -42,6 +42,8 @@ public final class PluginConstants
     public static final String STKS = "<html>[<font color=orange>STKS</font>] ";
     public static final String SYD = "<html>[<font color=#A855F7>Syd</font>] ";
 
+    public static final String ANM = "[AnM] ";
+
     public static final boolean DEFAULT_ENABLED = false;
     public static final boolean IS_EXTERNAL = true; //test
 }
