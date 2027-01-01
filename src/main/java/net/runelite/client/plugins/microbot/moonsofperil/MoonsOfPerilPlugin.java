@@ -37,7 +37,7 @@ import java.time.Instant;
 )
 @Slf4j
 public class MoonsOfPerilPlugin extends Plugin {
-    static final String version = "1.0.20";
+    static final String version = "1.0.21";
     @Inject
     private MoonsOfPerilConfig config;
     @Provides

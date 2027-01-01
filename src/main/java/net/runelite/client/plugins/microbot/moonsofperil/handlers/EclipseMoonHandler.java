@@ -133,6 +133,28 @@ public class EclipseMoonHandler implements BaseHandler {
                                 new WorldPoint(1491, 9627, 0).equals(Rs2Player.getWorldLocation()),
                 5_000);
 
+        boolean previousAutoRun = Microbot.enableAutoRunOn;
+        Microbot.enableAutoRunOn = false;
+        try {
+            if (!walkShieldLap()) {
+                return;
+            }
+        } finally {
+            Microbot.enableAutoRunOn = previousAutoRun;
+        }
+
+        /*         3 ─ run to post-phase attack tile */
+        WorldPoint fin = Locations.ECLIPSE_ATTACK_6.getWorldPoint();
+        if (debugLogging) {Microbot.log("Running to the normal attack sequence tile");}
+        Rs2Walker.walkFastCanvas(fin, true);
+        if (debugLogging) {Microbot.log("Sleeping until the Sigil tile spawns");}
+        sleepUntil(() -> Microbot.getRs2NpcCache().query().withId(sigilNpcID).nearest() != null, 4_000);
+        if (debugLogging) {Microbot.log("Searing Rays phase finished");}
+
+    }
+
+    private boolean walkShieldLap()
+    {
         int knockbackEndTick = Microbot.getClient().getTickCount();
         if (debugLogging) {Microbot.log("Knockback wait over. Switching run off and waiting " + LAP_START_TICKS + " ticks before the shield lap");}
         Rs2Player.toggleRunEnergy(false);
@@ -153,20 +175,12 @@ public class EclipseMoonHandler implements BaseHandler {
             boss.eatIfNeeded();
             boss.drinkIfNeeded();
             if (!isSpecialAttack1Sequence()) {
-                return;
+                return false;
             }
             sleepUntil(() -> p.equals(Rs2Player.getWorldLocation()), boss::eatIfNeeded, 8_000, LAP_POLL_MS);
         }
         if (debugLogging) {Microbot.log("Shield lap has been completed");}
-
-        /*         3 ─ run to post-phase attack tile */
-        WorldPoint fin = Locations.ECLIPSE_ATTACK_6.getWorldPoint();
-        if (debugLogging) {Microbot.log("Running to the normal attack sequence tile");}
-        Rs2Walker.walkFastCanvas(fin, true);
-        if (debugLogging) {Microbot.log("Sleeping until the Sigil tile spawns");}
-        sleepUntil(() -> Microbot.getRs2NpcCache().query().withId(sigilNpcID).nearest() != null, 4_000);
-        if (debugLogging) {Microbot.log("Searing Rays phase finished");}
-
+        return true;
     }
 
     /**

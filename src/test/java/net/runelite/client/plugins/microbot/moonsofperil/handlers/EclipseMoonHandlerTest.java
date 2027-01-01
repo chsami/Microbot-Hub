@@ -29,6 +29,7 @@ import java.util.function.BooleanSupplier;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyBoolean;
@@ -190,6 +191,75 @@ class EclipseMoonHandlerTest {
                 walker.verify(() -> Rs2Walker.walkFastCanvas(tile, false));
             }
             walker.verify(() -> Rs2Walker.walkFastCanvas(Locations.ECLIPSE_ATTACK_6.getWorldPoint(), true));
+        }
+    }
+
+    private static List<Boolean> autoRunDuringShieldLap(boolean shieldStaysUp, RuntimeException walkFailure) {
+        MoonsOfPerilConfig config = mock(MoonsOfPerilConfig.class);
+        Rs2NpcModel shield = mock(Rs2NpcModel.class);
+        when(shield.getWorldLocation()).thenReturn(Locations.ECLIPSE_SHIELD_SPAWN_TILE.getWorldPoint());
+        AtomicInteger lastId = new AtomicInteger();
+        AtomicInteger shieldLookups = new AtomicInteger();
+        Rs2NpcQueryable queryable = mock(Rs2NpcQueryable.class);
+        when(queryable.withId(anyInt())).thenAnswer(invocation -> {
+            lastId.set(invocation.getArgument(0));
+            return queryable;
+        });
+        when(queryable.nearest()).thenAnswer(invocation -> {
+            if (lastId.get() != NpcID.PMOON_BOSS_ECLIPSE_MOON_SHIELD) {
+                return null;
+            }
+            return shieldStaysUp || shieldLookups.incrementAndGet() == 1 ? shield : null;
+        });
+        Rs2NpcCache cache = mock(Rs2NpcCache.class);
+        when(cache.query()).thenReturn(queryable);
+        List<Boolean> autoRun = new ArrayList<>();
+
+        try (MockedStatic<Microbot> microbot = mockStatic(Microbot.class);
+             MockedStatic<Global> global = mockStatic(Global.class);
+             MockedStatic<Rs2Player> player = mockStatic(Rs2Player.class);
+             MockedStatic<Rs2Prayer> prayer = mockStatic(Rs2Prayer.class);
+             MockedStatic<Rs2Walker> walker = mockStatic(Rs2Walker.class)) {
+            microbot.when(Microbot::getRs2NpcCache).thenReturn(cache);
+            microbot.when(Microbot::getClient).thenReturn(mock(Client.class));
+            player.when(() -> Rs2Player.toggleRunEnergy(false)).thenAnswer(invocation -> {
+                autoRun.add(Microbot.enableAutoRunOn);
+                return true;
+            });
+            walker.when(() -> Rs2Walker.walkFastCanvas(any(WorldPoint.class), anyBoolean())).thenAnswer(invocation -> {
+                autoRun.add(Microbot.enableAutoRunOn);
+                if (walkFailure != null) {
+                    throw walkFailure;
+                }
+                return true;
+            });
+
+            new EclipseMoonHandler(config, mock(Rs2InventorySetup.class), mock(Rs2InventorySetup.class)).specialAttack1Sequence();
+        } catch (RuntimeException e) {
+            assertSame(walkFailure, e);
+        }
+        return autoRun;
+    }
+
+    @Test
+    void shieldLapKeepsAutoRunOffAndRestoresItOnEveryExit() {
+        boolean original = Microbot.enableAutoRunOn;
+        try {
+            Microbot.enableAutoRunOn = true;
+            assertEquals(List.of(false, false, false, false, false, true), autoRunDuringShieldLap(true, null));
+            assertTrue(Microbot.enableAutoRunOn);
+
+            assertEquals(List.of(false, false), autoRunDuringShieldLap(false, null));
+            assertTrue(Microbot.enableAutoRunOn);
+
+            assertEquals(List.of(false, false), autoRunDuringShieldLap(true, new IllegalStateException("walk failed")));
+            assertTrue(Microbot.enableAutoRunOn);
+
+            Microbot.enableAutoRunOn = false;
+            autoRunDuringShieldLap(true, null);
+            assertFalse(Microbot.enableAutoRunOn);
+        } finally {
+            Microbot.enableAutoRunOn = original;
         }
     }
 }
