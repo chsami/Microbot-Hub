@@ -1734,6 +1734,7 @@ public class BarrowsScript extends Script {
         int rpTarget = getRpTargetForEightySix();
         String label = monster.getName() != null ? monster.getName() : "monster";
         boolean killed = false;
+        boolean protectionTurnedOn = false;
 
         if(!isInteractingWith(monster)){
             // Single-way combat: a door-spawn aggressor blocks Attack on hallway targets.
@@ -1781,7 +1782,7 @@ public class BarrowsScript extends Script {
             }
         }
 
-        if(Rs2Player.isInCombat() || isInteractingWith(monster) || findTunnelTrashAggressor() != null){
+        try {
             while(Rs2Player.isInCombat() || isInteractingWith(monster) || findTunnelTrashAggressor() != null){
                 Microbot.log("Fighting " + label + ".");
                 if (!super.isRunning()) break;
@@ -1807,6 +1808,9 @@ public class BarrowsScript extends Script {
                     }
                     label = monster.getName() != null ? monster.getName() : "monster";
                     continue;
+                }
+                if(aggressor != null){
+                    protectionTurnedOn |= protectFromTunnelMonster(config);
                 }
 
                 if(isAttackRejected(monster)){
@@ -1844,6 +1848,10 @@ public class BarrowsScript extends Script {
                     Microbot.log("RP target reached (" + rpTarget + ") — stopping monster fights.");
                     break;
                 }
+            }
+        } finally {
+            if(protectionTurnedOn){
+                Rs2Prayer.toggle(Rs2PrayerEnum.PROTECT_MELEE, false);
             }
         }
 
@@ -2233,38 +2241,46 @@ public class BarrowsScript extends Script {
 
         long deadline = System.currentTimeMillis() + Rs2Random.between(45000, 75000);
         boolean killedRpTrash = false;
-        while(trash != null && !trash.isDead() && System.currentTimeMillis() < deadline){
-            if(!super.isRunning()){
-                return false;
-            }
-            final Rs2NpcModel target = trash;
-            if(!isInteractingWith(target)){
-                if(!tryAttackNpc(target)){
-                    Microbot.log("Aggressor gone or Attack unavailable — continuing.");
+        boolean protectionTurnedOn = false;
+        try {
+            while(trash != null && !trash.isDead() && System.currentTimeMillis() < deadline){
+                if(!super.isRunning()){
+                    return false;
+                }
+                protectionTurnedOn |= protectFromTunnelMonster(config);
+                final Rs2NpcModel target = trash;
+                if(!isInteractingWith(target)){
+                    if(!tryAttackNpc(target)){
+                        Microbot.log("Aggressor gone or Attack unavailable — continuing.");
+                        break;
+                    }
+                    sleepUntil(() -> isInteractingWith(target) || target.isDead()
+                                    || !npcHasAttackOption(target) || isAttackRejected(target),
+                            Rs2Random.between(2000, 4000));
+                }
+                if(isAttackRejected(target)){
+                    logAttackRejected(target);
+                }
+                if(target.isDead()){
+                    REJECTED_ATTACK_TARGETS.clear();
+                }
+                if(target.isDead() || !npcHasAttackOption(target)){
+                    killedRpTrash = target.isDead()
+                            && BarrowsTunnelRules.isTunnelRpMonsterName(target.getName());
                     break;
                 }
-                sleepUntil(() -> isInteractingWith(target) || target.isDead()
-                                || !npcHasAttackOption(target) || isAttackRejected(target),
-                        Rs2Random.between(2000, 4000));
+                sleep(500, 1000);
+                eatFood();
+                outOfSupplies(config);
+                if(shouldBank){
+                    return false;
+                }
+                trash = findTunnelTrashAggressor();
             }
-            if(isAttackRejected(target)){
-                logAttackRejected(target);
+        } finally {
+            if(protectionTurnedOn){
+                Rs2Prayer.toggle(Rs2PrayerEnum.PROTECT_MELEE, false);
             }
-            if(target.isDead()){
-                REJECTED_ATTACK_TARGETS.clear();
-            }
-            if(target.isDead() || !npcHasAttackOption(target)){
-                killedRpTrash = target.isDead()
-                        && BarrowsTunnelRules.isTunnelRpMonsterName(target.getName());
-                break;
-            }
-            sleep(500, 1000);
-            eatFood();
-            outOfSupplies(config);
-            if(shouldBank){
-                return false;
-            }
-            trash = findTunnelTrashAggressor();
         }
         if(killedRpTrash && monstersKilledThisRoom < MAX_MONSTERS_PER_ROOM){
             monstersKilledThisRoom++;
@@ -2272,6 +2288,25 @@ public class BarrowsScript extends Script {
                     + " (combat-lock aggressor).");
         }
         return findTunnelTrashAggressor() == null;
+    }
+
+    private boolean protectFromTunnelMonster(BarrowsConfig config){
+        int prayerLevel = Rs2Player.getRealSkillLevel(Skill.PRAYER);
+        if(!BarrowsTunnelRules.shouldProtectFromTunnelMonster(findTunnelBrother() != null, prayerLevel)){
+            return false;
+        }
+        Rs2ItemModel restore = findPrayerRestore();
+        if(restore != null && BarrowsTunnelRules.canDrinkRestoreForTunnelMonster(
+                restore.getName(), countPrayerRestores(config), config.minPrayerPots())){
+            drinkPrayerPot();
+        }
+        if(Rs2Prayer.isOutOfPrayer() || Rs2Prayer.isPrayerActive(Rs2PrayerEnum.PROTECT_MELEE)){
+            return false;
+        }
+        Microbot.log("Turning on Protect from Melee against the tunnel monster.");
+        Rs2Prayer.toggle(Rs2PrayerEnum.PROTECT_MELEE);
+        sleepUntil(() -> Rs2Prayer.isPrayerActive(Rs2PrayerEnum.PROTECT_MELEE), Rs2Random.between(1200, 1800));
+        return true;
     }
 
     /** Pause chest pathing for open puzzle, brother, trash, or a same-room RP kill under the cap. */
@@ -2589,17 +2624,23 @@ public class BarrowsScript extends Script {
             return;
         }
 
-        String name = config.prayerRestoreType().getPrayerRestoreTypeName();
-        if(name.contains("(")) name = config.prayerRestoreType().getPrayerRestoreTypeName().split("\\(")[0];
-        String splitName = name;
-        int prayerCount = Rs2Inventory.count(it->it!=null&&it.getName().toLowerCase().contains(splitName.toLowerCase()));
+        int prayerCount = countPrayerRestores(config);
         if (prayerCount < config.minPrayerPots()) {
-            Microbot.log("We have " + prayerCount + " " + splitName + " (min " + config.minPrayerPots() + ").");
+            Microbot.log("We have " + prayerCount + " " + prayerRestoreBaseName(config) + " (min " + config.minPrayerPots() + ").");
             shouldBank = true;
             return;
         }
 
         shouldBank = false;
+    }
+
+    private String prayerRestoreBaseName(BarrowsConfig config){
+        return config.prayerRestoreType().getPrayerRestoreTypeName().split("\\(")[0];
+    }
+
+    private int countPrayerRestores(BarrowsConfig config){
+        String baseName = prayerRestoreBaseName(config).toLowerCase();
+        return Rs2Inventory.count(it->it!=null&&it.getName().toLowerCase().contains(baseName));
     }
 
     public void stuckInTunsCheck(){
@@ -3111,6 +3152,11 @@ public class BarrowsScript extends Script {
             if(Rs2Player.getBoostedSkillLevel(Skill.PRAYER) >= rejat && Rs2Player.getRunEnergy() >= runener) break;
         }
     }
+    private Rs2ItemModel findPrayerRestore(){
+        return Rs2Inventory.get(it -> it != null && it.getName() != null
+                && (it.getName().contains("Prayer potion") || it.getName().contains("Moonlight moth")));
+    }
+
     public void drinkPrayerPot(){
         boolean skipThePot = false;
         if(hintNpcModel() != null && !hintNpcModel().getName().contains("Dharok") && hintNpcModel().getHealthPercentage() < Rs2Random.between(40,50)) skipThePot = true;
@@ -3118,8 +3164,7 @@ public class BarrowsScript extends Script {
         if(!skipThePot) {
             int prayerBefore = Rs2Player.getBoostedSkillLevel(Skill.PRAYER);
             if (prayerBefore <= Rs2Random.between(8, 15)) {
-                Rs2ItemModel prayerpotion = Rs2Inventory.get(it -> it != null && it.getName() != null
-                        && (it.getName().contains("Prayer potion") || it.getName().contains("Moonlight moth")));
+                Rs2ItemModel prayerpotion = findPrayerRestore();
                 if (prayerpotion != null) {
                     String action = "Drink";
                     if (prayerpotion.getName().equals("Moonlight moth")) action = "Release";

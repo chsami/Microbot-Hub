@@ -159,6 +159,27 @@ class BarrowsTunnelRulesTest
     }
 
     @Test
+    void tunnelMonsterProtectionNeverReplacesTheBrotherPrayer()
+    {
+        assertTrue(BarrowsTunnelRules.shouldProtectFromTunnelMonster(false, 43));
+        assertFalse(BarrowsTunnelRules.shouldProtectFromTunnelMonster(true, 99));
+        assertFalse(BarrowsTunnelRules.shouldProtectFromTunnelMonster(false, 42));
+    }
+
+    @Test
+    void tunnelMonsterFightsNeverDrinkBelowTheMinimumRestores()
+    {
+        assertTrue(BarrowsTunnelRules.canDrinkRestoreForTunnelMonster("Prayer potion(4)", 4, 4));
+        assertTrue(BarrowsTunnelRules.canDrinkRestoreForTunnelMonster("Moonlight moth mix (2)", 4, 4));
+        assertTrue(BarrowsTunnelRules.canDrinkRestoreForTunnelMonster("Prayer potion(1)", 5, 4));
+        assertFalse(BarrowsTunnelRules.canDrinkRestoreForTunnelMonster("Prayer potion(1)", 4, 4));
+        assertFalse(BarrowsTunnelRules.canDrinkRestoreForTunnelMonster("Moonlight moth mix (1)", 4, 4));
+        assertTrue(BarrowsTunnelRules.canDrinkRestoreForTunnelMonster("Moonlight moth", 5, 4));
+        assertFalse(BarrowsTunnelRules.canDrinkRestoreForTunnelMonster("Moonlight moth", 4, 4));
+        assertFalse(BarrowsTunnelRules.canDrinkRestoreForTunnelMonster(null, 0, 1));
+    }
+
+    @Test
     void tunnelMonstersCountAsCombatLockAggressors()
     {
         assertTrue(BarrowsTunnelRules.isCombatLockAggressorName("Skeleton"));
