@@ -159,6 +159,51 @@ class BarrowsTunnelRulesTest
     }
 
     @Test
+    void tunnelMonsterProtectionNeverReplacesTheBrotherPrayer()
+    {
+        assertTrue(BarrowsTunnelRules.shouldProtectFromTunnelMonster(false, 43));
+        assertFalse(BarrowsTunnelRules.shouldProtectFromTunnelMonster(true, 99));
+        assertFalse(BarrowsTunnelRules.shouldProtectFromTunnelMonster(false, 42));
+    }
+
+    @Test
+    void tunnelMonsterFightsNeverDrinkBelowTheMinimumRestores()
+    {
+        assertTrue(BarrowsTunnelRules.canDrinkRestoreForTunnelMonster("Prayer potion(4)", 4, 4));
+        assertTrue(BarrowsTunnelRules.canDrinkRestoreForTunnelMonster("Moonlight moth mix (2)", 4, 4));
+        assertTrue(BarrowsTunnelRules.canDrinkRestoreForTunnelMonster("Prayer potion(1)", 5, 4));
+        assertFalse(BarrowsTunnelRules.canDrinkRestoreForTunnelMonster("Prayer potion(1)", 4, 4));
+        assertFalse(BarrowsTunnelRules.canDrinkRestoreForTunnelMonster("Moonlight moth mix (1)", 4, 4));
+        assertTrue(BarrowsTunnelRules.canDrinkRestoreForTunnelMonster("Moonlight moth", 5, 4));
+        assertFalse(BarrowsTunnelRules.canDrinkRestoreForTunnelMonster("Moonlight moth", 4, 4));
+        assertFalse(BarrowsTunnelRules.canDrinkRestoreForTunnelMonster(null, 0, 1));
+    }
+
+    @Test
+    void tunnelMonsterFightsSkipAHeldBackLastDoseForAFullerPotion()
+    {
+        List<String> mixed = Arrays.asList(
+                "Prayer potion(1)", "Prayer potion(4)", "Prayer potion(4)", "Prayer potion(4)");
+        List<String> lastDoses = Arrays.asList("Prayer potion(1)", "Prayer potion(1)");
+
+        assertEquals("Prayer potion(4)", BarrowsTunnelRules.pickRestoreForTunnelMonster(
+                mixed, name -> name, 4, 4));
+        assertEquals("Prayer potion(1)", BarrowsTunnelRules.pickRestoreForTunnelMonster(
+                mixed, name -> name, 4, 3));
+        assertNull(BarrowsTunnelRules.pickRestoreForTunnelMonster(lastDoses, name -> name, 2, 2));
+    }
+
+    @Test
+    void chestWalkPausesOnlyWhenTheProtectionCanBeCorrected()
+    {
+        assertTrue(BarrowsTunnelRules.shouldPauseWalkForTunnelProtection(true, false, true));
+        assertFalse(BarrowsTunnelRules.shouldPauseWalkForTunnelProtection(true, false, false));
+        assertFalse(BarrowsTunnelRules.shouldPauseWalkForTunnelProtection(true, true, false));
+        assertTrue(BarrowsTunnelRules.shouldPauseWalkForTunnelProtection(false, true, false));
+        assertFalse(BarrowsTunnelRules.shouldPauseWalkForTunnelProtection(false, false, false));
+    }
+
+    @Test
     void tunnelMonstersCountAsCombatLockAggressors()
     {
         assertTrue(BarrowsTunnelRules.isCombatLockAggressorName("Skeleton"));
