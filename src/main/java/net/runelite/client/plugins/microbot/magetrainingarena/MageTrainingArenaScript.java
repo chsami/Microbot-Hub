@@ -829,7 +829,7 @@ public class MageTrainingArenaScript extends Script {
     }
 
     /**
-     * Attempts to equip the best available {@code staff} from inventory that reduces rune cost for the specified {@link Rs2Spells} spell.
+     * Attempts to equip the best available {@code staff} from inventory that reduces the rune cost of a spell.
      * This method also accounts for any equipped or equippable {@code tome} in the shield slot which may provide passive rune substitution.
      *
      * <p>The method evaluates all available staff+tome combinations, selects the one with the highest effective rune savings,
@@ -843,18 +843,16 @@ public class MageTrainingArenaScript extends Script {
      *     <li>Equips the best staff (if not already equipped) and confirms the spell is ready for casting</li>
      * </ul>
      *
-     * <p>This method <strong>does not</strong> return {@code true} unless a valid staff was equipped (or already equipped)
-     * and the spell is verifiably castable after staff+tome rune substitution.
+     * <p>A staff is optional: without one, this method returns {@code true} when the inventory and pouch runes,
+     * plus any runes provided by an equipped tome, cover the spell.
      *
-     * @param spell The {@link Rs2Spells} spell to evaluate for castability.
+     * @param requiredRunes The runes one cast of the spell uses.
      * @param hasRunePouch {@code true} if the player's rune pouch is available and should be included in rune calculations.
-     * @return {@code true} if the spell is castable after equipping the best available staff (and considering any tome); {@code false} otherwise.
+     * @return {@code true} if the spell is castable with the best available staff, or without a staff (considering any tome); {@code false} otherwise.
      *
      * <p><strong>Side effects:</strong> May trigger staff equipping from inventory. No tome swapping is performed — only passively recognized if equipped.</p>
      */
-    public static boolean tryEquipBestStaffAndCast(Rs2Spells spell, boolean hasRunePouch) {
-        Map<Runes, Integer> requiredRunes = spell.getRequiredRunes();
-
+    public static boolean tryEquipBestStaffAndCast(Map<Runes, Integer> requiredRunes, boolean hasRunePouch) {
         List<Rs2ItemModel> candidates = new ArrayList<>();
         Rs2ItemModel equipped = Rs2Equipment.get(EquipmentInventorySlot.WEAPON);
         if (equipped != null) candidates.add(equipped);
@@ -925,14 +923,20 @@ public class MageTrainingArenaScript extends Script {
                 if (newTome != Rs2Tome.NONE) activeRunes.addAll(newTome.getRunes());
             }
 
-            for (Map.Entry<Runes, Integer> entry : requiredRunes.entrySet()) {
-                if (activeRunes.contains(entry.getKey())) continue;
-                if (inventoryRunes.getOrDefault(entry.getKey(), 0) < entry.getValue()) return false;
-            }
-            return true;
+            return coversRequiredRunes(requiredRunes, activeRunes, inventoryRunes);
         }
 
-        return false;
+        return coversRequiredRunes(requiredRunes, equippedTome.getRunes(), inventoryRunes);
+    }
+
+    public static boolean tryEquipBestStaffAndCast(Rs2Spells spell, boolean hasRunePouch) {
+        return tryEquipBestStaffAndCast(spell.getRequiredRunes(), hasRunePouch);
+    }
+
+    private static boolean coversRequiredRunes(Map<Runes, Integer> requiredRunes, Collection<Runes> providedRunes, Map<Runes, Integer> availableRunes) {
+        return requiredRunes.entrySet().stream()
+                .allMatch(entry -> providedRunes.contains(entry.getKey())
+                        || availableRunes.getOrDefault(entry.getKey(), 0) >= entry.getValue());
     }
 
 
