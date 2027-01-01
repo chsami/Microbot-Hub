@@ -36,7 +36,7 @@ import java.time.Instant;
         isExternal = PluginConstants.IS_EXTERNAL
 )
 public class RcPlugin extends Plugin {
-    public static final String version = "1.1.7";
+    public static final String version = "1.1.8";
     @Inject
     private RcConfig config;
     @Inject
@@ -74,7 +74,7 @@ public class RcPlugin extends Plugin {
             if (portalComposition.getImpostorIds() != null) {
                 portalComposition = portalComposition.getImpostor();
             }
-            String name = portalComposition.getName().toLowerCase();
+            String name = portalComposition == null ? "" : portalComposition.getName().toLowerCase();
             if (name.contains("portal") && new Rs2TileObjectModel(pohPortal).isReachable()) {
                 this.pohPortal = pohPortal;
             }
@@ -87,7 +87,7 @@ public class RcPlugin extends Plugin {
             if(poolComposition.getImpostorIds() != null) {
                 poolComposition = poolComposition.getImpostor();
             }
-            String name = poolComposition.getName().toLowerCase();
+            String name = poolComposition == null ? "" : poolComposition.getName().toLowerCase();
             if (name.contains("pool") && new Rs2TileObjectModel(pool).isReachable()) {
                 this.pool = pool;
             }

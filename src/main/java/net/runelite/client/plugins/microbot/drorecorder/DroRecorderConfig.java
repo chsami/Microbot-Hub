@@ -15,8 +15,8 @@ import java.awt.event.KeyEvent;
         "<b>Ctrl+F8 Mistake</b> - press immediately after a mistake/bad position so it is marked as something not to learn.<br>" +
         "<b>Ctrl+F9 Important</b> - press immediately after an important tactical decision/action.<br>" +
         "<b>Ctrl+F10 Pause/Resume</b> - temporarily stops/continues recording without disabling the plugin.<br><br>" +
-        "<b>Output folder:</b> ~/.runelite/dro-recorder/<br>" +
-        "If Open Output Folder does not work: Finder -> Go -> Go to Folder (Cmd+Shift+G), then paste that path.")
+        "<b>Output folder:</b> ~/.runelite/dro-recorder/ (Windows: %USERPROFILE%\\.runelite\\dro-recorder\\)<br>" +
+        "Works even when [Dro] Recorder is disabled.")
 public interface DroRecorderConfig extends Config
 {
     String GROUP = "drorecorder";

@@ -6,7 +6,8 @@ import urllib.error
 import urllib.request
 from pathlib import Path
 
-MAX_RELEASE_ASSETS = 1000
+# GitHub allows 1000. One slot stays free for the temporary asset in upload_release_assets.py.
+MAX_RELEASE_ASSETS = 999
 API_URL = "https://api.github.com"
 ASSET_PATTERN = re.compile(r"^(?P<plugin>.+)-(?P<version>\d[^/]*)\.jar$", re.IGNORECASE)
 

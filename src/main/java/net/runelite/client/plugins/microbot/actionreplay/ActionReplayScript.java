@@ -13,6 +13,7 @@ import net.runelite.client.plugins.microbot.api.npc.models.Rs2NpcModel;
 import net.runelite.client.plugins.microbot.api.tileobject.models.Rs2TileObjectModel;
 import net.runelite.client.plugins.microbot.globval.enums.InterfaceTab;
 import net.runelite.client.plugins.microbot.util.grounditem.Rs2GroundItem;
+import net.runelite.client.plugins.microbot.util.input.InputArbiter;
 import net.runelite.client.plugins.microbot.util.inventory.Rs2Inventory;
 import net.runelite.client.plugins.microbot.util.inventory.Rs2ItemModel;
 import net.runelite.client.plugins.microbot.util.menu.NewMenuEntry;
@@ -25,11 +26,13 @@ import net.runelite.client.plugins.microbot.util.widget.Rs2Widget;
 import java.awt.Rectangle;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.function.BooleanSupplier;
 
 @Slf4j
 public class ActionReplayScript extends Script
 {
 	private static final int TARGET_LOOKUP_RADIUS = 20;
+	private static final long HOLD_POLL_MS = 200;
 
 	private final AtomicBoolean abortFlag = new AtomicBoolean(false);
 	private Recording recording;
@@ -63,7 +66,7 @@ public class ActionReplayScript extends Script
 	{
 		try
 		{
-			while (!abortFlag.get())
+			while (!abortFlag.get() && !Thread.currentThread().isInterrupted())
 			{
 				runOnce();
 			}
@@ -102,14 +105,17 @@ public class ActionReplayScript extends Script
 			RecordedAction action = recording.getActions().get(i);
 
 			Integer ticks = action.getDelayTicksBefore();
+			long delayDeadline = System.nanoTime();
 			if (ticks != null && ticks > 0)
 			{
+				delayDeadline += TimeUnit.MILLISECONDS.toNanos(ticks * 600L);
 				sleep(ticks * 600);
 			}
 
-			if (!Microbot.isLoggedIn())
+			if (!holdStep(abortFlag::get,
+				() -> InputArbiter.isHuman() || Microbot.pauseAllScripts.get(),
+				Microbot::isLoggedIn, delayDeadline))
 			{
-				log.warn("ActionReplay: not logged in, aborting playback");
 				return;
 			}
 
@@ -126,6 +132,40 @@ public class ActionReplayScript extends Script
 				clearSelectedWidget();
 			}
 		}
+	}
+
+	static boolean holdStep(BooleanSupplier aborted, BooleanSupplier paused, BooleanSupplier loggedIn, long delayDeadline)
+	{
+		boolean loginWaitLogged = false;
+		while (!aborted.getAsBoolean() && !Thread.currentThread().isInterrupted())
+		{
+			long remainingNanos = delayDeadline - System.nanoTime();
+			if (!paused.getAsBoolean() && remainingNanos <= 0)
+			{
+				if (loggedIn.getAsBoolean())
+				{
+					return true;
+				}
+				if (!loginWaitLogged)
+				{
+					log.info("ActionReplay: not logged in, playback is waiting for login");
+					loginWaitLogged = true;
+				}
+			}
+			long waitMs = remainingNanos > 0
+				? Math.min(HOLD_POLL_MS, TimeUnit.NANOSECONDS.toMillis(remainingNanos) + 1)
+				: HOLD_POLL_MS;
+			try
+			{
+				Thread.sleep(waitMs);
+			}
+			catch (InterruptedException e)
+			{
+				Thread.currentThread().interrupt();
+				return false;
+			}
+		}
+		return false;
 	}
 
 	private boolean executeStep(RecordedAction a)
@@ -218,6 +258,11 @@ Rs2TileObjectModel match = Microbot.getRs2TileObjectCache().query()
 
 		int param1 = a.getParam1();
 
+		if (ma == MenuAction.WIDGET_TARGET_ON_GAME_OBJECT || ma == MenuAction.WIDGET_TARGET_ON_NPC)
+		{
+			return replayTargetOnEntity(a, ma);
+		}
+
 		if (isTargetOnInventoryItem(a, ma))
 		{
 			return replayTargetOnInventoryItem(a, ma);
@@ -252,6 +297,58 @@ Rs2TileObjectModel match = Microbot.getRs2TileObjectCache().query()
 		}
 
 		return invoke(a, buildMenuEntry(a, ma, a.getParam0()));
+	}
+
+	private boolean replayTargetOnEntity(RecordedAction a, MenuAction ma)
+	{
+		String name = targetAfterArrow(a.getTargetName());
+		if (name == null)
+		{
+			log.warn("ActionReplay: no target name after '->', skipping '{}'", a.describe());
+			return false;
+		}
+		if (!sleepUntil(() -> Microbot.getClient().isWidgetSelected(), 1800))
+		{
+			log.warn("ActionReplay: the spell or item for '{}' was not selected, skipping", a.describe());
+			return false;
+		}
+		if (ma == MenuAction.WIDGET_TARGET_ON_NPC)
+		{
+			Rs2NpcModel npc = Microbot.getRs2NpcCache().query()
+				.withName(name)
+				.nearestOnClientThread(TARGET_LOOKUP_RADIUS);
+			if (npc != null)
+			{
+				return Rs2Npc.interact(npc.getId(), a.getMenuOption());
+			}
+		}
+		else
+		{
+			Rs2TileObjectModel object = Microbot.getRs2TileObjectCache().query()
+				.withName(name)
+				.nearestOnClientThread(TARGET_LOOKUP_RADIUS);
+			if (object != null)
+			{
+				return object.click(a.getMenuOption());
+			}
+		}
+		log.warn("ActionReplay: no '{}' within {} tiles, skipping '{}'", name, TARGET_LOOKUP_RADIUS, a.describe());
+		return false;
+	}
+
+	static String targetAfterArrow(String targetName)
+	{
+		if (targetName == null)
+		{
+			return null;
+		}
+		int arrow = targetName.lastIndexOf("->");
+		if (arrow < 0)
+		{
+			return null;
+		}
+		String name = targetName.substring(arrow + 2).trim();
+		return name.isEmpty() ? null : name;
 	}
 
 	private boolean replayTargetOnInventoryItem(RecordedAction a, MenuAction ma)

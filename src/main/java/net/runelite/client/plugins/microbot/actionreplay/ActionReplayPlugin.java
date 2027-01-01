@@ -42,7 +42,7 @@ import java.util.stream.Stream;
 	tags = {"microbot", "aio", "record", "replay", "macro", "automation"},
 	authors = { "Red Bracket" },
 	version = ActionReplayPlugin.version,
-	minClientVersion = "2.1.32",
+	minClientVersion = "2.6.24",
 	iconUrl = "https://chsami.github.io/Microbot-Hub/ActionReplayPlugin/assets/icon.png",
 	cardUrl = "https://chsami.github.io/Microbot-Hub/ActionReplayPlugin/assets/card.png",
 	enabledByDefault = PluginConstants.DEFAULT_ENABLED,
@@ -50,7 +50,7 @@ import java.util.stream.Stream;
 )
 public class ActionReplayPlugin extends Plugin
 {
-	public static final String version = "1.1.2";
+	public static final String version = "1.1.3";
 
 	static final Path RECORDINGS_DIR = RuneLite.RUNELITE_DIR.toPath().resolve("microbot-recordings");
 	private static final Gson GSON = new GsonBuilder().setPrettyPrinting().create();

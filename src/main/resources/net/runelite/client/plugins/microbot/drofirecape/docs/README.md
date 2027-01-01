@@ -5,7 +5,7 @@
 
 ![Dro Firecape](assets/card.png)
 
-Automated Fight Caves for Microbot: all **63 waves and 15 rotations**, TzHaar travel, banking, equipment, positioning, protection prayers, potions and supported thralls. Version **0.3.90**, requiring **Microbot 2.6.32 or newer**.
+Automated Fight Caves for Microbot: all **63 waves and 15 rotations**, TzHaar travel, banking, equipment, positioning, protection prayers, potions and supported thralls. Version **0.3.91**, requiring **Microbot 2.6.32 or newer**.
 
 **There is no guarantee of a Fire cape. Better gear and adequate supplies improve the chances. Test under supervision.** Normal ranged mode has completed capes; Pure has substantial live testing but no confirmed completed cape in the retained evidence. Melee remains untested.
 
@@ -94,6 +94,8 @@ Supported blowpipe healing specials and castable thralls are automatic. They req
 Jad protection takes priority over tags, attacks and supplies. The Pure-ranged repair confirms tags across the living healer group, checks a north collection route, observes following, then checks south-side terrain separation and firing access before resuming Jad attacks. Temporary body-blocking alone is not a verified trap. Lost tags, new healers, unsuitable geometry, interrupted ownership or renewed Jad healing can cancel the sequence.
 
 This conditional sequence is for exposed, untrapped Jad. An already terrain-trapped Jad retains existing handling. The normal controller and melee mode do not use the new Pure-ranged sequence. The exact .66 healer changes still need supervised live acceptance testing.
+
+Since 0.3.91, in normal ranged and Pure modes, the script may move between healer tags, or once a tag shot is in the air, to get away from healers already attacking you. If healers already attacking you block the way to the next one, it runs past them. It then tags the rest after a Jad attack. This is expected. It can still take healer hits before the shot leaves or when no better tile is reachable. This change has not been tested live yet.
 
 ## Recordings and manual control
 

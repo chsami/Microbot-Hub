@@ -90,6 +90,7 @@ public class DroFirecapeScript extends Script {
     protected final FcRangePrepot rangePrepot=new FcRangePrepot();
     protected int sweetCancelTick=-1,sweetProgressTick=-1,sweetHp,sweetCount,sweetRetryTick=-1;
     protected final JadActionWindow jadActions=new JadActionWindow();
+    private String healerStep;
     protected int lastFailedMoveTick=-1;
     protected final BowPrayerClock bowPrayer=new BowPrayerClock();
     protected final HealerGroup healers=new HealerGroup();
@@ -696,7 +697,7 @@ public class DroFirecapeScript extends Script {
             trace.event("move-observed","tick="+f.tick+" player="+f.model.player()+" result="+moveResult);
         }
         if(moveResult==MovementAck.Result.FAILED||moveResult==MovementAck.Result.DEVIATED) {
-            lastFailedMoveTick=f.tick;lures.movementFailed();planner.widenSearch();lastPlanTick=-1;forceReengage=true;
+            lastFailedMoveTick=f.tick;healerStep=null;lures.movementFailed();planner.widenSearch();lastPlanTick=-1;forceReengage=true;
             trace.event("move-recovery","tick="+f.tick+" result="+moveResult+" player="+f.model.player());
         }
         if(exitTile==null)exitTile=actions.exitTile(f);
@@ -777,13 +778,15 @@ public class DroFirecapeScript extends Script {
         if(movement.pending()) {
             Snapshot live=withTaggedHealer(f.model);
             Protection overhead=desiredCaveProtection(urgent);
-            Plan pending=MinimapMovement.checked(live,movement.destination(),movement.destination(),overhead,
-                "Continue minimap destination");
+            Plan pending=HealerTactics.PASS_CONTACT.equals(healerStep)?
+                MinimapMovement.healerChecked(live,movement.destination(),movement.destination(),overhead,healerStep):
+                MinimapMovement.checked(live,movement.destination(),movement.destination(),overhead,
+                    healerStep==null?"Continue minimap destination":healerStep);
             if(!CombatPlanner.actionable(pending,strictZeroExposure())) {
                 // The old long click still exists in the client until cancelled.
                 // Stop once on the minimap before replacing an unsafe command.
                 if(protectInCave(overhead)&&actions.move(f,live.player())) {
-                    movement.reset();lastMoveTick=f.tick;lastPlanTick=-1;forceReengage=true;
+                    movement.reset();healerStep=null;lastMoveTick=f.tick;lastPlanTick=-1;forceReengage=true;
                     trace.event("minimap-route-cancelled",pending.reason());
                 }
                 return;
@@ -793,7 +796,8 @@ public class DroFirecapeScript extends Script {
                 if(supplies(f,urgent))return;
                 if(moveResult==MovementAck.Result.RETRY_MINIMAP)movePlan(f,pending);
             }
-            status="Running to minimap destination "+movement.destination()+" (attempt "+movement.attempts()+")";
+            status=healerStep!=null?healerStepStatus(healerStep):
+                "Running to minimap destination "+movement.destination()+" (attempt "+movement.attempts()+")";
             return;
         }
         if(waves.wave()<1&&f.model.mobs().isEmpty()) {
@@ -947,7 +951,7 @@ public class DroFirecapeScript extends Script {
     }
     /** Stop subsequent shots after the tag lands while another healer still heals Jad. */
     protected boolean cancelTaggedHealerAttack(FcFrame f) {
-        if(healers.phase()!=HealerGroup.Phase.TAGGING||healers.remaining()==0
+        if(movement.pending()||healers.phase()!=HealerGroup.Phase.TAGGING||healers.remaining()==0
             ||!healers.confirmed(f.interactingIndex))return false;
         if(healerCancelIndex==f.interactingIndex&&f.tick-healerCancelTick<3)return false;
         if(!protectInCave(jadProtection(f))||observeOnly())return true;
@@ -972,20 +976,27 @@ public class DroFirecapeScript extends Script {
         if(!healers.fresh(f.tick)) {status="Waiting for a fresh healer group after spawn/despawn";return true;}
         if(phase==HealerGroup.Phase.TAGGING) {
             combatPhase="Tag all healers";
-            if(healers.pending()>=0) {
+            int landing=healers.pending();
+            if(landing>=0&&(meleeMode||!healers.pendingLaunched())) {
                 status="Maintaining Jad prayer while healer tag reaches the server";return true;
             }
-            if(healers.remaining()==0) {status="All healer tags observed; confirming the whole group before pulling";return true;}
+            if(landing<0&&healers.remaining()==0) {status="All healer tags observed; confirming the whole group before pulling";return true;}
             if(movement.pending())return false; // Continue a checked tag approach, never an old pull.
-            if(f.moving){status="Finishing healer tag approach";return true;}
+            if(f.moving){status=healerStepStatus(healerStep);return true;}
+            healerStep=null;
+            int window=jadActions.ticksUntilOpen(f.tick,jadAttackTick);
             Plan tag=lastPlanTick==f.tick&&plan!=null&&plan.reason().contains("remaining healer")?plan:
-                HealerTactics.tag(model,strictZeroExposure());
+                HealerTactics.tag(landing<0?model:HealerTactics.landing(model,landing),strictZeroExposure(),landing<0?window:Math.max(1,window));
             plan=tag;prayerPlanTick=lastPlanTick=f.tick;
+            if(landing>=0&&(tag==null||tag.nextStep().equals(model.player()))) {
+                status="Maintaining Jad prayer while healer tag reaches the server";return true;
+            }
             if(tag==null){status="Finding a protected approach to the remaining healers";return true;}
             Protection protection=urgent!=Protection.NONE?urgent:tag.protection();
             if(!protectInCave(protection))return true;
             if(!tag.nextStep().equals(model.player())) {
-                movePlan(f,tag);status="Approaching remaining healer; group pull waits for every tag";return true;
+                movePlan(f,tag);status=healerStep(tag.reason())?healerStepStatus(tag.reason()):
+                    "Approaching remaining healer; group pull waits for every tag";return true;
             }
             Mob target=model.mobs().stream().filter(m->m.index()==tag.targetIndex()).findFirst().orElse(null);
             if(target!=null&&!target.attackingPlayer()&&dispatchAttack(f,target,true,"healer group tag")) {
@@ -1015,6 +1026,14 @@ public class DroFirecapeScript extends Script {
         if(CombatPlanner.actionable(retreat,strictZeroExposure())
             &&protectInCave(urgent!=Protection.NONE?urgent:retreat.protection()))movePlan(f,retreat);
         status="All healers tagged; pulling the group behind cover";return true;
+    }
+    private static boolean healerStep(String reason) {
+        return HealerTactics.LEAVE_CONTACT.equals(reason)||HealerTactics.PASS_CONTACT.equals(reason);
+    }
+    static String healerStepStatus(String reason) {
+        return HealerTactics.LEAVE_CONTACT.equals(reason)?"Moving away from tagged healers until the next safe tag":
+            HealerTactics.PASS_CONTACT.equals(reason)?"Running past tagged healers to reach the next healer":
+            "Finishing healer tag approach";
     }
     protected void acknowledgeAttack(FcFrame f) {
         if(pendingAttackIndex<0)return;
@@ -1427,14 +1446,14 @@ public class DroFirecapeScript extends Script {
         Snapshot live=withTaggedHealer(current.model);
         Protection protection=earlyConservationGap(current)?Protection.NONE:desiredCaveProtection(p.protection());
         boolean strict=!exitRequested&&strictZeroExposure();
-        MoveOwner owner=moveOwner(current,p);
+        MoveOwner owner=HealerTactics.PASS_CONTACT.equals(p.reason())?MoveOwner.PASS_HEALERS:moveOwner(current,p);
         Plan checked=owner.healerPull?
             MinimapMovement.healerChecked(live,p.destination(),retry?movement.destination():p.nextStep(),protection,p.reason()):
             retry?MinimapMovement.checked(live,p.destination(),movement.destination(),protection,p.reason()):
             owner.checkedRoute?MinimapMovement.checked(live,p.destination(),p.nextStep(),protection,p.reason()):
             MinimapMovement.route(live,p.destination(),p.nextStep(),protection,strict,p.reason());
         if(!CombatPlanner.actionable(checked,strict)) {
-            movement.reset();lures.movementFailed();planner.widenSearch();lastPlanTick=-1;
+            movement.reset();healerStep=null;lures.movementFailed();planner.widenSearch();lastPlanTick=-1;
             moveRejected(current,live,p,owner);
             trace.event("minimap-route-rejected",checked.reason());return;
         }
@@ -1491,6 +1510,7 @@ public class DroFirecapeScript extends Script {
         }
         if(sent) {
             movement.sent(current.model.player(),destination,current.tick,MinimapMovement.path(live,destination));
+            healerStep=healerStep(p.reason())?p.reason():null;
             if(driver!=null&&driver.ownsInput())driver.movementSent();
             lastMoveTick=current.tick;forceReengage=true;bowPrayer.interrupt();status=p.reason();
             trace.event("move-request","tick="+current.tick+" from="+current.model.player()+" minimap="+destination
@@ -2054,6 +2074,7 @@ public class DroFirecapeScript extends Script {
     }
     protected static final class MoveOwner {
         static final MoveOwner DEFAULT=new MoveOwner(false,false,false);
+        static final MoveOwner PASS_HEALERS=new MoveOwner(false,false,true);
         final boolean spacing,recovering,healerPull,checkedRoute;
         MoveOwner(boolean spacing,boolean recovering,boolean healerPull) {
             this.spacing=spacing;this.recovering=recovering;this.healerPull=healerPull;checkedRoute=recovering||spacing;
@@ -2064,7 +2085,7 @@ public class DroFirecapeScript extends Script {
         }
     }
     protected void resetPlanning(){resetPlanning(true);}
-    protected void resetPlanning(boolean resetLure){resetVariantPlanning(resetLure);combatProgress.reset();movement.reset();if(resetLure){lures.reset();lureResetAfterReturn=false;}bowPrayer.interrupt();planner.reset();camps.clear();plan=null;lastPlanTick=-1;lastMoveTick=-1;prepositioned=false;healerRetreat=null;}
+    protected void resetPlanning(boolean resetLure){resetVariantPlanning(resetLure);combatProgress.reset();movement.reset();healerStep=null;if(resetLure){lures.reset();lureResetAfterReturn=false;}bowPrayer.interrupt();planner.reset();camps.clear();plan=null;lastPlanTick=-1;lastMoveTick=-1;prepositioned=false;healerRetreat=null;}
 
     // GameTick captures server evidence. The separate ClientTick prayer path
     // uses short widget operations only; neither event handler ever sleeps.
@@ -2169,6 +2190,12 @@ public class DroFirecapeScript extends Script {
         attackTicks.put(npc.getIndex(),tick);attackStyles.put(npc.getIndex(),observed);
         if(kind==Kind.JAD){jadStyle=observed;jadAttackTick=tick;}
         events.add("attack-clock "+kind+" index="+npc.getIndex()+" style="+observed+" tick="+tick);
+    }
+    public void onProjectileMoved(ProjectileMoved e) {
+        if(!enabled||healers.pending()<0)return;
+        Actor target=e.getProjectile().getTargetActor();
+        if(target instanceof NPC&&!(e.getProjectile().getSourceActor() instanceof NPC))
+            healers.shotLaunched(((NPC)target).getIndex(),client.getTickCount());
     }
     public void onActorDeath(ActorDeath e) {
         if(!enabled)return;
