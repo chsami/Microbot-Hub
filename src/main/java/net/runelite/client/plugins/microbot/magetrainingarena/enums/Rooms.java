@@ -8,8 +8,10 @@ import net.runelite.api.coords.WorldPoint;
 import net.runelite.client.plugins.microbot.Microbot;
 import net.runelite.client.plugins.microbot.util.inventory.Rs2Inventory;
 import net.runelite.client.plugins.microbot.util.magic.Rs2Spells;
+import net.runelite.client.plugins.microbot.util.magic.Runes;
 import org.slf4j.event.Level;
 
+import java.util.Map;
 import java.util.function.BooleanSupplier;
 
 import static net.runelite.client.plugins.microbot.magetrainingarena.MageTrainingArenaScript.tryEquipBestStaffAndCast;
@@ -29,10 +31,12 @@ public enum Rooms {
             new WorldPoint(3364, 9623, 2),
             Points.ALCHEMIST,
             () -> {
-                boolean high = tryEquipBestStaffAndCast(Rs2Spells.HIGH_LEVEL_ALCHEMY, Rs2Inventory.hasRunePouch());
-                boolean low = tryEquipBestStaffAndCast(Rs2Spells.LOW_LEVEL_ALCHEMY, Rs2Inventory.hasRunePouch());
-                Microbot.log("ALCHEMIST req met: HIGH=" + high + " LOW=" + low, Level.DEBUG);
-                return high || low;
+                Rs2Spells alchemy = Microbot.getClient().getRealSkillLevel(Skill.MAGIC) >= 55
+                        ? Rs2Spells.HIGH_LEVEL_ALCHEMY
+                        : Rs2Spells.LOW_LEVEL_ALCHEMY;
+                boolean result = tryEquipBestStaffAndCast(alchemy, Rs2Inventory.hasRunePouch());
+                Microbot.log("ALCHEMIST req met (" + alchemy + "): " + result, Level.DEBUG);
+                return result;
             }),
 
     ENCHANTMENT("Enchantment", 23674,
@@ -44,9 +48,9 @@ public enum Rooms {
                 boolean result;
 
                 if (level >= 87) {
-                    result = tryEquipBestStaffAndCast(Rs2Spells.ENCHANT_ONYX_JEWELLERY, Rs2Inventory.hasRunePouch());
+                    result = tryEquipBestStaffAndCast(Map.of(Runes.COSMIC, 1, Runes.FIRE, 20, Runes.EARTH, 20), Rs2Inventory.hasRunePouch());
                 } else if (level >= 68) {
-                    result = tryEquipBestStaffAndCast(Rs2Spells.ENCHANT_DRAGONSTONE_JEWELLERY, Rs2Inventory.hasRunePouch());
+                    result = tryEquipBestStaffAndCast(Map.of(Runes.COSMIC, 1, Runes.WATER, 15, Runes.EARTH, 15), Rs2Inventory.hasRunePouch());
                 } else if (level >= 57) {
                     result = tryEquipBestStaffAndCast(Rs2Spells.ENCHANT_DIAMOND_JEWELLERY, Rs2Inventory.hasRunePouch());
                 } else if (level >= 49) {

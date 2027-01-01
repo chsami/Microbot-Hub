@@ -1,25 +1,39 @@
 package net.runelite.client.plugins.microbot.magetrainingarena;
 
+import net.runelite.api.Client;
+import net.runelite.api.EquipmentInventorySlot;
+import net.runelite.api.Skill;
 import net.runelite.api.WorldView;
 import net.runelite.api.coords.LocalPoint;
 import net.runelite.api.coords.WorldPoint;
+import net.runelite.api.gameval.ItemID;
 import net.runelite.api.widgets.Widget;
+import net.runelite.client.plugins.microbot.Microbot;
 import net.runelite.client.plugins.microbot.magetrainingarena.enums.Rooms;
 import net.runelite.client.plugins.microbot.magetrainingarena.enums.TelekineticRooms;
+import net.runelite.client.plugins.microbot.util.equipment.Rs2Equipment;
+import net.runelite.client.plugins.microbot.util.inventory.Rs2Inventory;
+import net.runelite.client.plugins.microbot.util.inventory.Rs2ItemModel;
+import net.runelite.client.plugins.microbot.util.inventory.Rs2RunePouch;
 import net.runelite.client.plugins.microbot.util.magic.Rs2Magic;
+import net.runelite.client.plugins.microbot.util.magic.Runes;
 import net.runelite.client.plugins.skillcalculator.skills.MagicAction;
 import org.junit.jupiter.api.Test;
 import org.mockito.MockedStatic;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
+import java.util.stream.Stream;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.mockito.ArgumentMatchers.anyInt;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.mockStatic;
+import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.when;
 
 class MageTrainingArenaScriptTest {
@@ -271,6 +285,79 @@ class MageTrainingArenaScriptTest {
     @Test
     void dragonstonesAreNotLootedIntoFullInventory() {
         assertFalse(MageTrainingArenaScript.shouldLootDragonstone(0));
+    }
+
+    private static Rs2ItemModel carried(int itemId, int quantity) {
+        Rs2ItemModel item = mock(Rs2ItemModel.class);
+        when(item.getId()).thenReturn(itemId);
+        when(item.getQuantity()).thenReturn(quantity);
+        return item;
+    }
+
+    private static void assertRoomCastable(boolean expected, Integer expectedStaff, Rooms room, int magicLevel, Map<Runes, Integer> pouchRunes, Rs2ItemModel shield, Rs2ItemModel... items) {
+        Client client = mock(Client.class);
+        when(client.getRealSkillLevel(Skill.MAGIC)).thenReturn(magicLevel);
+        when(client.getBoostedSkillLevel(Skill.MAGIC)).thenReturn(magicLevel);
+        try (MockedStatic<Microbot> microbot = mockStatic(Microbot.class);
+             MockedStatic<Rs2Equipment> equipment = mockStatic(Rs2Equipment.class);
+             MockedStatic<Rs2Inventory> inventory = mockStatic(Rs2Inventory.class);
+             MockedStatic<Rs2RunePouch> pouch = mockStatic(Rs2RunePouch.class)) {
+            microbot.when(Microbot::getClient).thenReturn(client);
+            equipment.when(() -> Rs2Equipment.get(EquipmentInventorySlot.SHIELD)).thenReturn(shield);
+            inventory.when(() -> Rs2Inventory.items()).thenAnswer(invocation -> Stream.of(items));
+            inventory.when(Rs2Inventory::hasRunePouch).thenReturn(!pouchRunes.isEmpty());
+            pouch.when(Rs2RunePouch::getRunes).thenReturn(pouchRunes);
+            assertEquals(expected, room.getRequirements().getAsBoolean());
+            if (expectedStaff == null)
+                inventory.verify(() -> Rs2Inventory.wear(anyInt()), never());
+            else
+                inventory.verify(() -> Rs2Inventory.wear(expectedStaff.intValue()));
+        }
+    }
+
+    @Test
+    void everyRoomIsCastableWithRunesAndNoStaff() {
+        for (Rooms room : Rooms.values())
+            assertRoomCastable(true, null, room, 83, Map.of(), null,
+                    carried(ItemID.AIRRUNE, 100), carried(ItemID.WATERRUNE, 100), carried(ItemID.EARTHRUNE, 100), carried(ItemID.FIRERUNE, 100),
+                    carried(ItemID.LAWRUNE, 100), carried(ItemID.COSMICRUNE, 100), carried(ItemID.NATURERUNE, 100));
+    }
+
+    @Test
+    void missingRunesWithoutStaffAreNotCastable() {
+        assertRoomCastable(false, null, Rooms.TELEKINETIC, 83, Map.of(), null, carried(ItemID.LAWRUNE, 100));
+    }
+
+    @Test
+    void pouchRunesCountWithoutStaff() {
+        assertRoomCastable(true, null, Rooms.TELEKINETIC, 83, Map.of(Runes.LAW, 1), null, carried(ItemID.AIRRUNE, 1));
+    }
+
+    @Test
+    void equippedTomeCoversRunesWithoutStaff() {
+        assertRoomCastable(true, null, Rooms.ALCHEMIST, 83, Map.of(), carried(ItemID.TOME_OF_FIRE, 1), carried(ItemID.NATURERUNE, 1));
+    }
+
+    @Test
+    void staffThatSavesRunesIsStillEquipped() {
+        assertRoomCastable(true, ItemID.STAFF_OF_AIR, Rooms.TELEKINETIC, 83, Map.of(), null,
+                carried(ItemID.AIRRUNE, 100), carried(ItemID.LAWRUNE, 1), carried(ItemID.STAFF_OF_FIRE, 1), carried(ItemID.STAFF_OF_AIR, 1));
+    }
+
+    @Test
+    void alchemistRoomChecksTheAlchemySpellForTheLevel() {
+        assertRoomCastable(false, null, Rooms.ALCHEMIST, 55, Map.of(), null, carried(ItemID.FIRERUNE, 4), carried(ItemID.NATURERUNE, 1));
+        assertRoomCastable(true, null, Rooms.ALCHEMIST, 54, Map.of(), null, carried(ItemID.FIRERUNE, 3), carried(ItemID.NATURERUNE, 1));
+    }
+
+    @Test
+    void highLevelEnchantsNeedEarthRunes() {
+        assertRoomCastable(false, null, Rooms.ENCHANTMENT, 68, Map.of(), null,
+                carried(ItemID.COSMICRUNE, 1), carried(ItemID.WATERRUNE, 15), carried(ItemID.EARTHRUNE, 14));
+        assertRoomCastable(false, null, Rooms.ENCHANTMENT, 87, Map.of(), null,
+                carried(ItemID.COSMICRUNE, 1), carried(ItemID.FIRERUNE, 20), carried(ItemID.EARTHRUNE, 19));
+        assertRoomCastable(true, null, Rooms.ENCHANTMENT, 87, Map.of(), null,
+                carried(ItemID.COSMICRUNE, 1), carried(ItemID.FIRERUNE, 20), carried(ItemID.EARTHRUNE, 20));
     }
 
     @Test

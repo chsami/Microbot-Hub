@@ -6,11 +6,11 @@ import net.runelite.client.plugins.microbot.magetrainingarena.enums.*;
 @ConfigGroup("mta")
 @ConfigInformation("- Enable the official RuneLite plugin 'Mage Training Arena'<br />" +
         "  <br />" +
-        "- Configure staves and tomes, make sure you can equip them.<br />" +
-        "- Staves, Tomes, Laws, Cosmic and Nature runes in inventory only, No rune pouch! <br />" +
+        "- Staves and tomes are optional and save runes. Without them, carry all the runes for the spells.<br />" +
+        "- Keep staves equipped or in your inventory, and wear your tome before you start. Runes can be in your inventory or rune pouch. <br />" +
         "  <br />" +
-        "- T6 enchant requires Lava staff OR Tome of Fire and any Earth staff. <br />" +
-        "- T5 enchant requires Tome of Water and any Earth staff, OR either water/earth runes. <br />"+
+        "- T6 enchant requires Lava staff OR Tome of Fire and any Earth staff, OR fire/earth runes. <br />" +
+        "- T5 enchant requires Tome of Water and any Earth staff, OR water/earth runes. <br />"+
         "  <br />" +
         "- When set to buy rewards, the rooms are cycled until the points are met, the reward will be stored in your bank. <br />" +
         "- If not set to buy rewards, the rooms are cycled as if it would buy the rewards then continues cycling the rooms afterwards. <br />" +

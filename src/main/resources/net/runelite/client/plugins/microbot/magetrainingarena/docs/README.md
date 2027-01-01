@@ -25,20 +25,15 @@ The **Mage Training Arena Plugin** provides automation for the Mage Training Are
 
 ## How It Works
 1. Change the settings to your liking.
-2. Configure staves and tomes, make sure you can equip them.
-3. Staves, Tomes, Laws, Cosmic and Nature runes in inventory only, currently no rune pouch support!
-4. T6 enchant requires Lava staff OR Tome of Fire and any Earth staff.
-5. T5 enchant requires Tome of Water and any Earth staff, OR either water/earth runes.
+2. Staves and tomes are optional and save runes. Without them, carry all the runes for the spells.
+3. Keep staves equipped or in your inventory, and wear your tome before you start. Runes can be in your inventory or rune pouch.
+4. T6 enchant requires Lava staff OR Tome of Fire and any Earth staff, OR fire/earth runes.
+5. T5 enchant requires Tome of Water and any Earth staff, OR water/earth runes.
 6. When set to buy rewards, the rooms are cycled until the points are met, the reward will be stored in your bank.
 7. If not set to buy rewards, the rooms are cycled as if it would buy the rewards then continues cycling the rooms afterwards.
 8. The 'All items' reward option will get enough points for you to finish the Collection Log.
 9. For repeat rooms functionality to work the requirements must be met and you must be in the room you wish to repeat.
 10. Enjoy! :)
-
----
-
-## Limitations
-- No rune pouch support
 
 ---
 
