@@ -4,6 +4,7 @@ import net.runelite.api.coords.WorldPoint;
 import net.runelite.client.plugins.microbot.util.walker.WalkerState;
 
 import java.util.List;
+import java.util.function.Function;
 import java.util.function.Predicate;
 import java.util.function.ToIntFunction;
 
@@ -78,6 +79,26 @@ final class BarrowsTunnelRules {
         }
         boolean lastDose = !restoreName.contains("(") || restoreName.endsWith("(1)");
         return !lastDose || restoreCount > minRestores;
+    }
+
+    static <T> T pickRestoreForTunnelMonster(
+            List<T> restores,
+            Function<T, String> name,
+            int restoreCount,
+            int minRestores) {
+        for (T restore : restores) {
+            if (canDrinkRestoreForTunnelMonster(name.apply(restore), restoreCount, minRestores)) {
+                return restore;
+            }
+        }
+        return null;
+    }
+
+    static boolean shouldPauseWalkForTunnelProtection(
+            boolean aggressorPresent,
+            boolean protectionOn,
+            boolean canTurnOn) {
+        return aggressorPresent ? !protectionOn && canTurnOn : protectionOn;
     }
 
     static boolean hasEatOption(String[] inventoryActions) {

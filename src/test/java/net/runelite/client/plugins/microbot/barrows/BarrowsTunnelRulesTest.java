@@ -180,6 +180,30 @@ class BarrowsTunnelRulesTest
     }
 
     @Test
+    void tunnelMonsterFightsSkipAHeldBackLastDoseForAFullerPotion()
+    {
+        List<String> mixed = Arrays.asList(
+                "Prayer potion(1)", "Prayer potion(4)", "Prayer potion(4)", "Prayer potion(4)");
+        List<String> lastDoses = Arrays.asList("Prayer potion(1)", "Prayer potion(1)");
+
+        assertEquals("Prayer potion(4)", BarrowsTunnelRules.pickRestoreForTunnelMonster(
+                mixed, name -> name, 4, 4));
+        assertEquals("Prayer potion(1)", BarrowsTunnelRules.pickRestoreForTunnelMonster(
+                mixed, name -> name, 4, 3));
+        assertNull(BarrowsTunnelRules.pickRestoreForTunnelMonster(lastDoses, name -> name, 2, 2));
+    }
+
+    @Test
+    void chestWalkPausesOnlyWhenTheProtectionCanBeCorrected()
+    {
+        assertTrue(BarrowsTunnelRules.shouldPauseWalkForTunnelProtection(true, false, true));
+        assertFalse(BarrowsTunnelRules.shouldPauseWalkForTunnelProtection(true, false, false));
+        assertFalse(BarrowsTunnelRules.shouldPauseWalkForTunnelProtection(true, true, false));
+        assertTrue(BarrowsTunnelRules.shouldPauseWalkForTunnelProtection(false, true, false));
+        assertFalse(BarrowsTunnelRules.shouldPauseWalkForTunnelProtection(false, false, false));
+    }
+
+    @Test
     void tunnelMonstersCountAsCombatLockAggressors()
     {
         assertTrue(BarrowsTunnelRules.isCombatLockAggressorName("Skeleton"));

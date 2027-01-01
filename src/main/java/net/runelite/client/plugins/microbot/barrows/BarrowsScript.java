@@ -104,6 +104,10 @@ public class BarrowsScript extends Script {
     private boolean waitingOnPuzzle = false;
     /** Monsters killed since the last puzzle door (max 2 on the way to chest). */
     private int monstersKilledThisRoom = 0;
+    private boolean protectingFromTunnelMonster = false;
+    private boolean loggedHeldBackRestores = false;
+    private long nextTunnelProtectionPauseMs = 0;
+    private static final long TUNNEL_PROTECTION_RETRY_MS = 5000;
     private static final int MAX_MONSTERS_PER_ROOM = 2;
     /**
      * Pathfinder slack for "on the way": via(player→npc→chest) may be this many tiles
@@ -208,6 +212,7 @@ public class BarrowsScript extends Script {
                     }
                     // Never keep a stale inTunnels=true while standing in a crypt mound / overworld.
                     inTunnels = false;
+                    stopProtectingFromTunnelMonster();
                 }
 
                 //powered staffs
@@ -610,7 +615,12 @@ public class BarrowsScript extends Script {
                         checkForAndFightBrother(config);
                         return;
                     }
-                    disableProtectPrayers();
+                    if(findTunnelTrashAggressor() != null){
+                        protectFromTunnelMonster(config);
+                    } else {
+                        loggedHeldBackRestores = false;
+                        disableProtectPrayers();
+                    }
 
                     eatFood();
                     outOfSupplies(config);
@@ -718,7 +728,7 @@ public class BarrowsScript extends Script {
                     }
 
                     // Primary: keep walking to the chest (aborts mid-path for fights/puzzle).
-                    ensureChestWalk();
+                    ensureChestWalk(config);
                     Thread.interrupted();
                     updateTunnelRoomTracking();
                     if(isDoorPuzzleOpenRaw()){
@@ -1734,7 +1744,6 @@ public class BarrowsScript extends Script {
         int rpTarget = getRpTargetForEightySix();
         String label = monster.getName() != null ? monster.getName() : "monster";
         boolean killed = false;
-        boolean protectionTurnedOn = false;
 
         if(!isInteractingWith(monster)){
             // Single-way combat: a door-spawn aggressor blocks Attack on hallway targets.
@@ -1810,7 +1819,7 @@ public class BarrowsScript extends Script {
                     continue;
                 }
                 if(aggressor != null){
-                    protectionTurnedOn |= protectFromTunnelMonster(config);
+                    protectFromTunnelMonster(config);
                 }
 
                 if(isAttackRejected(monster)){
@@ -1850,9 +1859,7 @@ public class BarrowsScript extends Script {
                 }
             }
         } finally {
-            if(protectionTurnedOn){
-                Rs2Prayer.toggle(Rs2PrayerEnum.PROTECT_MELEE, false);
-            }
+            stopProtectingFromTunnelMonster();
         }
 
         if(killed || (monster != null && monster.isDead())){
@@ -2241,13 +2248,12 @@ public class BarrowsScript extends Script {
 
         long deadline = System.currentTimeMillis() + Rs2Random.between(45000, 75000);
         boolean killedRpTrash = false;
-        boolean protectionTurnedOn = false;
         try {
             while(trash != null && !trash.isDead() && System.currentTimeMillis() < deadline){
                 if(!super.isRunning()){
                     return false;
                 }
-                protectionTurnedOn |= protectFromTunnelMonster(config);
+                protectFromTunnelMonster(config);
                 final Rs2NpcModel target = trash;
                 if(!isInteractingWith(target)){
                     if(!tryAttackNpc(target)){
@@ -2278,9 +2284,7 @@ public class BarrowsScript extends Script {
                 trash = findTunnelTrashAggressor();
             }
         } finally {
-            if(protectionTurnedOn){
-                Rs2Prayer.toggle(Rs2PrayerEnum.PROTECT_MELEE, false);
-            }
+            stopProtectingFromTunnelMonster();
         }
         if(killedRpTrash && monstersKilledThisRoom < MAX_MONSTERS_PER_ROOM){
             monstersKilledThisRoom++;
@@ -2290,31 +2294,81 @@ public class BarrowsScript extends Script {
         return findTunnelTrashAggressor() == null;
     }
 
-    private boolean protectFromTunnelMonster(BarrowsConfig config){
-        int prayerLevel = Rs2Player.getRealSkillLevel(Skill.PRAYER);
-        if(!BarrowsTunnelRules.shouldProtectFromTunnelMonster(findTunnelBrother() != null, prayerLevel)){
-            return false;
+    private void protectFromTunnelMonster(BarrowsConfig config){
+        if(!canProtectFromTunnelMonster()){
+            return;
         }
-        Rs2ItemModel restore = findPrayerRestore();
-        if(restore != null && BarrowsTunnelRules.canDrinkRestoreForTunnelMonster(
-                restore.getName(), countPrayerRestores(config), config.minPrayerPots())){
-            drinkPrayerPot();
+        Rs2ItemModel restore = findTunnelMonsterRestore(config);
+        if(restore != null){
+            drinkPrayerPot(restore);
         }
-        if(Rs2Prayer.isOutOfPrayer() || Rs2Prayer.isPrayerActive(Rs2PrayerEnum.PROTECT_MELEE)){
-            return false;
+        if(Rs2Prayer.isPrayerActive(Rs2PrayerEnum.PROTECT_MELEE)){
+            protectingFromTunnelMonster = true;
+            return;
+        }
+        nextTunnelProtectionPauseMs = System.currentTimeMillis() + TUNNEL_PROTECTION_RETRY_MS;
+        if(Rs2Prayer.isOutOfPrayer()){
+            if(restore == null && findPrayerRestore() != null){
+                logHeldBackRestores(config);
+            }
+            return;
         }
         Microbot.log("Turning on Protect from Melee against the tunnel monster.");
+        protectingFromTunnelMonster = true;
         Rs2Prayer.toggle(Rs2PrayerEnum.PROTECT_MELEE);
-        sleepUntil(() -> Rs2Prayer.isPrayerActive(Rs2PrayerEnum.PROTECT_MELEE), Rs2Random.between(1200, 1800));
-        return true;
+        if(sleepUntil(() -> Rs2Prayer.isPrayerActive(Rs2PrayerEnum.PROTECT_MELEE), Rs2Random.between(1200, 1800))){
+            nextTunnelProtectionPauseMs = 0;
+        }
+    }
+
+    private void stopProtectingFromTunnelMonster(){
+        if(!protectingFromTunnelMonster){
+            return;
+        }
+        protectingFromTunnelMonster = false;
+        Rs2Prayer.toggle(Rs2PrayerEnum.PROTECT_MELEE, false);
+    }
+
+    private boolean canProtectFromTunnelMonster(){
+        return BarrowsTunnelRules.shouldProtectFromTunnelMonster(
+                findTunnelBrother() != null, Rs2Player.getRealSkillLevel(Skill.PRAYER));
+    }
+
+    private Rs2ItemModel findTunnelMonsterRestore(BarrowsConfig config){
+        return BarrowsTunnelRules.pickRestoreForTunnelMonster(
+                Rs2Inventory.all(BarrowsScript::isPrayerRestore),
+                Rs2ItemModel::getName,
+                countPrayerRestores(config),
+                config.minPrayerPots());
+    }
+
+    private void logHeldBackRestores(BarrowsConfig config){
+        if(loggedHeldBackRestores){
+            return;
+        }
+        loggedHeldBackRestores = true;
+        Microbot.log("Out of prayer. Keeping the last " + countPrayerRestores(config) + " x "
+                + prayerRestoreBaseName(config).trim() + " for the brothers (Min Prayer Restore is "
+                + config.minPrayerPots() + "). Lower Min Prayer Restore or raise Max Prayer Restore"
+                + " to use more against tunnel monsters.");
+    }
+
+    private boolean shouldPauseWalkForTunnelProtection(BarrowsConfig config){
+        boolean protectionOn = Rs2Prayer.isPrayerActive(Rs2PrayerEnum.PROTECT_MELEE);
+        boolean aggressorPresent = findTunnelTrashAggressor() != null;
+        boolean canTurnOn = aggressorPresent && !protectionOn
+                && System.currentTimeMillis() >= nextTunnelProtectionPauseMs
+                && canProtectFromTunnelMonster()
+                && (!Rs2Prayer.isOutOfPrayer() || findTunnelMonsterRestore(config) != null);
+        return BarrowsTunnelRules.shouldPauseWalkForTunnelProtection(aggressorPresent, protectionOn, canTurnOn);
     }
 
     /** Pause chest pathing for open puzzle, brother, trash, or a same-room RP kill under the cap. */
-    private boolean shouldDeferChestWalk(){
+    private boolean shouldDeferChestWalk(BarrowsConfig config){
         Thread.interrupted();
         return isDoorPuzzleOpenRaw() || findTunnelBrother() != null
                 || shouldClearTunnelAggressor() || shouldFightMonsterOnWayToChest()
-                || shouldEatNow();
+                || shouldEatNow() || shouldPauseWalkForTunnelProtection(config);
     }
 
     // Same widgets RuneLite's Barrows plugin uses (InterfaceID.BarrowsPuzzle).
@@ -2844,6 +2898,7 @@ public class BarrowsScript extends Script {
             }
             sleepUntil(() -> Rs2Player.isAnimating(), Rs2Random.between(2000, 4000));
             sleepUntil(() -> !Rs2Player.isAnimating(), Rs2Random.between(6000, 10000));
+            stopProtectingFromTunnelMonster();
         }
     }
 
@@ -3152,19 +3207,26 @@ public class BarrowsScript extends Script {
             if(Rs2Player.getBoostedSkillLevel(Skill.PRAYER) >= rejat && Rs2Player.getRunEnergy() >= runener) break;
         }
     }
+    private static boolean isPrayerRestore(Rs2ItemModel item){
+        return item != null && item.getName() != null
+                && (item.getName().contains("Prayer potion") || item.getName().contains("Moonlight moth"));
+    }
+
     private Rs2ItemModel findPrayerRestore(){
-        return Rs2Inventory.get(it -> it != null && it.getName() != null
-                && (it.getName().contains("Prayer potion") || it.getName().contains("Moonlight moth")));
+        return Rs2Inventory.get(BarrowsScript::isPrayerRestore);
     }
 
     public void drinkPrayerPot(){
+        drinkPrayerPot(findPrayerRestore());
+    }
+
+    private void drinkPrayerPot(Rs2ItemModel prayerpotion){
         boolean skipThePot = false;
         if(hintNpcModel() != null && !hintNpcModel().getName().contains("Dharok") && hintNpcModel().getHealthPercentage() < Rs2Random.between(40,50)) skipThePot = true;
 
         if(!skipThePot) {
             int prayerBefore = Rs2Player.getBoostedSkillLevel(Skill.PRAYER);
             if (prayerBefore <= Rs2Random.between(8, 15)) {
-                Rs2ItemModel prayerpotion = findPrayerRestore();
                 if (prayerpotion != null) {
                     String action = "Drink";
                     if (prayerpotion.getName().equals("Moonlight moth")) action = "Release";
@@ -3262,6 +3324,7 @@ public class BarrowsScript extends Script {
 
         shouldAttackSkeleton = false;
         stopFutureWalker();
+        stopProtectingFromTunnelMonster();
 
         Rs2PrayerEnum neededprayer = prayerForBrother(currentBrother);
         if(config.shouldPrayAgainstWeakerBrothers()){
@@ -3361,12 +3424,12 @@ public class BarrowsScript extends Script {
      * Drive chest pathing each tunnels tick via walkWithStateUntil so we abort mid-path
      * for puzzle / brother / same-room monsters instead of walking past them.
      */
-    private void ensureChestWalk(){
+    private void ensureChestWalk(BarrowsConfig config){
         Thread.interrupted();
         if(!inTunnels || !isInTunnelCoords()){
             return;
         }
-        if(shouldDeferChestWalk()){
+        if(shouldDeferChestWalk(config)){
             stopFutureWalker();
             return;
         }
@@ -3379,12 +3442,16 @@ public class BarrowsScript extends Script {
         WalkerState walkResult = WalkerState.EXIT;
         try {
             Thread.interrupted();
-            walkResult = Rs2Walker.walkWithStateUntil(Chest, 2, this::shouldDeferChestWalk);
+            walkResult = Rs2Walker.walkWithStateUntil(Chest, 2, () -> shouldDeferChestWalk(config));
         } catch (Exception e) {
             Microbot.log("walkToChest failed: " + e.getClass().getSimpleName());
         } finally {
             // walkWithState / sleepUntil almost always leave this set.
             Thread.interrupted();
+        }
+        if(!super.isRunning()){
+            stopProtectingFromTunnelMonster();
+            return;
         }
         if(BarrowsTunnelRules.shouldReplanChestWalk(walkResult)){
             Microbot.log("Chest walk ended with " + walkResult + " — re-planning next tick.");
@@ -3395,17 +3462,17 @@ public class BarrowsScript extends Script {
             stopFutureWalker();
             return;
         }
-        if(shouldDeferChestWalk()){
+        if(shouldDeferChestWalk(config)){
             stopFutureWalker();
         }
     }
 
-    private void walkToChest(){
-        ensureChestWalk();
+    private void walkToChest(BarrowsConfig config){
+        ensureChestWalk(config);
     }
 
-    private void startWalkingToTheChest() {
-        ensureChestWalk();
+    private void startWalkingToTheChest(BarrowsConfig config) {
+        ensureChestWalk(config);
     }
 
     public void drinkforgottonbrew() {
