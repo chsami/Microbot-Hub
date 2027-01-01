@@ -979,7 +979,7 @@ public class DroFirecapeScript extends Script {
             if(movement.pending())return false; // Continue a checked tag approach, never an old pull.
             if(f.moving){status="Finishing healer tag approach";return true;}
             Plan tag=lastPlanTick==f.tick&&plan!=null&&plan.reason().contains("remaining healer")?plan:
-                HealerTactics.tag(model,strictZeroExposure());
+                HealerTactics.tag(model,strictZeroExposure(),jadActions.available(Math.max(f.tick,jadAttackTick+1),jadAttackTick,true));
             plan=tag;prayerPlanTick=lastPlanTick=f.tick;
             if(tag==null){status="Finding a protected approach to the remaining healers";return true;}
             Protection protection=urgent!=Protection.NONE?urgent:tag.protection();
