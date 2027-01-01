@@ -58,11 +58,15 @@ public final class GeneratedBlueprintModels
         public boolean hasBanking = false;
         public boolean hasLooting = false;
         public boolean stopOnCompletion = false;
+        public boolean stopWhenInventoryFull = false;
         public int lootRadius = 12;
 
         public List<String> requiredInputItems = new ArrayList<>();
         public List<String> keepToolItems = new ArrayList<>();
+        public List<String> bankWithdrawnItems = new ArrayList<>();
+        public List<String> gatheredItemNames = new ArrayList<>();
         public List<String> dropItemNames = new ArrayList<>();
+        public List<String> excludeLootItemNames = new ArrayList<>();
 
         public int strippedReactiveEatClicks = 0;
         public int strippedReactivePotionClicks = 0;

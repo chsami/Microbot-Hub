@@ -12,19 +12,18 @@ import net.runelite.client.plugins.microbot.inventorysetups.InventorySetup;
 import net.runelite.client.plugins.microbot.util.bank.enums.BankLocation;
 
 /**
- * Pure native Microbot settings panel for [Dro] Script Maker — no pop-out windows,
- * matching the standard [Dro] Hub plugin workflow. Supports single recordings AND
- * stacking/ordering multiple recordings inside the collapsible Stack Recordings section.
+ * Native Microbot settings panel for [Dro] Script Maker.
+ * Keeps the main workflow minimal (Recording + optional plain-English Instructions + Build),
+ * auto-detects gear/bank/food/loot/walking/humanization from the recording, and tucks
+ * multi-recording stacking and manual overrides into clean collapsible drawers.
  */
 @ConfigGroup(DroScriptMakerConfig.GROUP)
 @ConfigInformation(
-    "<b>[Dro] Script Maker</b> compiles one or more <b>[Dro] Recorder</b> sessions into a standalone, condition-driven State Machine plugin JAR.<br><br>"
-    + "<b>How to use (keep settings simple!):</b><br>"
-    + "1. Enable <b>[Dro] Recorder</b> on its <b>default settings</b> (no crazy settings).<br>"
-    + "2. Play <b>1–3 clean loops</b> (e.g. bank → spot → loot → bank) or record separate clips to stack. Press <b>Ctrl+F8</b> right after any misclick.<br>"
-    + "3. Disable <b>[Dro] Recorder</b> so it saves cleanly to <code>~/.runelite/dro-recorder/</code>.<br>"
-    + "4. Turn ON <b>[Dro] Script Maker</b>, pick your recording below (or leave blank for your latest), and click <b>Build &amp; Sideload JAR</b>.<br><br>"
-    + "<b>Automatic:</b> Builds a live State Machine (travel, work, loot, return &amp; bank), uses built-in <code>Rs2Walker</code> (or <code>[Dro] Efficient Walker</code> if installed), and applies <code>NaturalMouse</code> &amp; <code>Rs2Antiban</code>."
+    "<b>[Dro] Script Maker</b> builds standalone Microbot plugins from <b>[Dro] Recorder</b>.<br><br>"
+    + "1. Record 1–3 loops with <b>[Dro] Recorder</b>, then turn Recorder <b>OFF</b>.<br>"
+    + "2. Click <b>Use Latest Recording</b> or <b>Select Recording</b>.<br>"
+    + "3. Optionally type what you want in <b>Instructions</b>, then click <b>Build &amp; Sideload</b>.<br>"
+    + "<i>Walking, banking, looting, eating, and humanization are auto-detected.</i>"
 )
 public interface DroScriptMakerConfig extends Config
 {
@@ -32,48 +31,40 @@ public interface DroScriptMakerConfig extends Config
 
     @ConfigSection(
         name = "Recording",
-        description = "Pick a [Dro] Recorder session or leave blank to use your latest recording.",
+        description = "Pick a [Dro] Recorder session (blank = latest recording).",
         position = 0,
         closedByDefault = false
     )
     String recordingSection = "recording";
 
     @ConfigSection(
-        name = "Stack & Order Recordings",
-        description = "Optional: chain multiple recordings in order (e.g. Travel -> Loop -> Bank).",
+        name = "Build Script",
+        description = "Optional plain-English instructions, name, and one-click build.",
         position = 1,
-        closedByDefault = true
-    )
-    String stackSection = "stack";
-
-    @ConfigSection(
-        name = "Output Script",
-        description = "Name, gear/Inventory Setup, bank, walker, and humanization for the generated plugin JAR.",
-        position = 2,
-        closedByDefault = false
-    )
-    String outputSection = "output";
-
-    @ConfigSection(
-        name = "Food & Loot",
-        description = "Optional auto-eat and ground loot settings (auto-filled when detected in your recording).",
-        position = 3,
-        closedByDefault = false
-    )
-    String foodLootSection = "foodLoot";
-
-    @ConfigSection(
-        name = "Build",
-        description = "Generate a standalone sideloadable Microbot plugin JAR.",
-        position = 4,
         closedByDefault = false
     )
     String buildSection = "build";
 
     @ConfigSection(
+        name = "Combine Multiple Recordings",
+        description = "Optional: chain up to 5 clips in order (e.g. Travel -> Loop -> Bank).",
+        position = 2,
+        closedByDefault = true
+    )
+    String stackSection = "stack";
+
+    @ConfigSection(
+        name = "Gear, Bank, Food & Loot (Auto)",
+        description = "Auto-filled from your recording and Instructions. Open only to override.",
+        position = 3,
+        closedByDefault = true
+    )
+    String outputSection = "output";
+
+    @ConfigSection(
         name = "Advanced",
-        description = "Optional loop extraction, folder override, and Java source export.",
-        position = 5,
+        description = "Export options, walker/humanization toggles, loop limits, and folder override.",
+        position = 4,
         closedByDefault = true
     )
     String advancedSection = "advanced";
@@ -83,22 +74,10 @@ public interface DroScriptMakerConfig extends Config
     // =====================
 
     @ConfigItem(
-        keyName = "selectRecording",
-        name = "Select Recording",
-        description = "Browse ~/.runelite/dro-recorder/ to pick a recording and auto-fill script settings.",
-        position = 0,
-        section = recordingSection
-    )
-    default ConfigButton selectRecording()
-    {
-        return new ConfigButton();
-    }
-
-    @ConfigItem(
         keyName = "useLatestRecording",
         name = "Use Latest Recording",
-        description = "Automatically load your newest [Dro] Recorder session and auto-fill settings below.",
-        position = 1,
+        description = "Load your newest [Dro] Recorder session automatically.",
+        position = 0,
         section = recordingSection
     )
     default ConfigButton useLatestRecording()
@@ -107,9 +86,21 @@ public interface DroScriptMakerConfig extends Config
     }
 
     @ConfigItem(
+        keyName = "selectRecording",
+        name = "Select Recording",
+        description = "Browse for a recording folder (or either .jsonl.gz file inside it).",
+        position = 1,
+        section = recordingSection
+    )
+    default ConfigButton selectRecording()
+    {
+        return new ConfigButton();
+    }
+
+    @ConfigItem(
         keyName = "selectedRecording",
-        name = "Selected recording",
-        description = "Leave blank to automatically use the newest recording in ~/.runelite/dro-recorder/.",
+        name = "Recording",
+        description = "Selected recording name (blank = auto-use newest recording).",
         position = 2,
         section = recordingSection
     )
@@ -121,7 +112,7 @@ public interface DroScriptMakerConfig extends Config
     @ConfigItem(
         keyName = "openRecordingsFolder",
         name = "Open Recordings Folder",
-        description = "Open ~/.runelite/dro-recorder/ in Finder / File Explorer.",
+        description = "Open the [Dro] Recorder folder in Finder / File Explorer.",
         position = 3,
         section = recordingSection
     )
@@ -131,26 +122,78 @@ public interface DroScriptMakerConfig extends Config
     }
 
     // =====================
-    // 2. Stack & Order Recordings (Optional)
+    // 2. Build Script
     // =====================
 
     @ConfigItem(
-        keyName = "useStackedRecordings",
-        name = "Use stacked recordings",
-        description = "Checked = compile Recordings #1-#5 below in order instead of the single recording above.",
+        keyName = "userInstructions",
+        name = "Instructions (optional)",
+        description = "Tell Script Maker what you want in plain English — e.g. \"only kill cows, loot cowhides and drops over 5k, eat lobster below 60%, drop bones, bank at lumbridge\" or \"power drop, no bank\". Click Preview Plan or Build & Sideload.",
         position = 0,
-        section = stackSection
+        section = buildSection
     )
-    default boolean useStackedRecordings()
+    default String userInstructions()
     {
-        return false;
+        return "";
     }
 
     @ConfigItem(
-        keyName = "addStackedRecording",
-        name = "Add Recording to Stack",
-        description = "Pick another [Dro] Recorder session and append it to the next empty slot below.",
+        keyName = "scriptName",
+        name = "Script name",
+        description = "Plugin name (prefixed with [Dro]). Leave blank to auto-name.",
         position = 1,
+        section = buildSection
+    )
+    default String scriptName()
+    {
+        return "";
+    }
+
+    @ConfigItem(
+        keyName = "previewPlan",
+        name = "Preview Plan",
+        description = "Analyze your recording + Instructions and show the exact plan in Status.",
+        position = 2,
+        section = buildSection
+    )
+    default ConfigButton previewPlan()
+    {
+        return new ConfigButton();
+    }
+
+    @ConfigItem(
+        keyName = "buildAndSideload",
+        name = "Build & Sideload",
+        description = "Compile your script into a standalone plugin JAR and hot-load it into Microbot.",
+        position = 3,
+        section = buildSection
+    )
+    default ConfigButton buildAndSideload()
+    {
+        return new ConfigButton();
+    }
+
+    @ConfigItem(
+        keyName = "buildStatus",
+        name = "Status",
+        description = "Loaded recording, understood instructions, and build status.",
+        position = 4,
+        section = buildSection
+    )
+    default String buildStatus()
+    {
+        return "Ready — click Use Latest Recording or Build & Sideload";
+    }
+
+    // =====================
+    // 3. Combine Multiple Recordings (Optional)
+    // =====================
+
+    @ConfigItem(
+        keyName = "addStackedRecording",
+        name = "Add Clip",
+        description = "Pick another recording and append it to the order below.",
+        position = 0,
         section = stackSection
     )
     default ConfigButton addStackedRecording()
@@ -158,12 +201,60 @@ public interface DroScriptMakerConfig extends Config
         return new ConfigButton();
     }
 
+    @ConfigItem(
+        keyName = "removeLastStackedRecording",
+        name = "Remove Last Clip",
+        description = "Remove the last recording from the clip list.",
+        position = 1,
+        section = stackSection
+    )
+    default ConfigButton removeLastStackedRecording()
+    {
+        return new ConfigButton();
+    }
+
+    @ConfigItem(
+        keyName = "clearRecordingStack",
+        name = "Clear All Clips",
+        description = "Clear all multi-recording slots and return to single-recording mode.",
+        position = 2,
+        section = stackSection
+    )
+    default ConfigButton clearRecordingStack()
+    {
+        return new ConfigButton();
+    }
+
+    @ConfigItem(
+        keyName = "stackOverview",
+        name = "Clip Order",
+        description = "Summary of clips in the order they will be combined.",
+        position = 3,
+        section = stackSection
+    )
+    default String stackOverview()
+    {
+        return "No stacked clips — click Add Clip to combine recordings";
+    }
+
+    @ConfigItem(
+        keyName = "useStackedRecordings",
+        name = "Combine clips below",
+        description = "Auto-enabled when you add clips. Uncheck to build from the single Recording above instead.",
+        position = 4,
+        section = stackSection
+    )
+    default boolean useStackedRecordings()
+    {
+        return false;
+    }
+
     @Range(min = 1, max = 5)
     @ConfigItem(
         keyName = "reorderSlot",
-        name = "Slot # to move",
-        description = "Choose which stacked slot (1-5) to move up or down.",
-        position = 2,
+        name = "Clip # to move",
+        description = "Choose which clip (1–5) to move up or down.",
+        position = 5,
         section = stackSection
     )
     default int reorderSlot()
@@ -173,9 +264,9 @@ public interface DroScriptMakerConfig extends Config
 
     @ConfigItem(
         keyName = "moveStackSlotUp",
-        name = "Move Slot Up",
-        description = "Swap the chosen slot with the slot above it.",
-        position = 3,
+        name = "Move Up",
+        description = "Swap the chosen clip with the clip above it.",
+        position = 6,
         section = stackSection
     )
     default ConfigButton moveStackSlotUp()
@@ -185,9 +276,9 @@ public interface DroScriptMakerConfig extends Config
 
     @ConfigItem(
         keyName = "moveStackSlotDown",
-        name = "Move Slot Down",
-        description = "Swap the chosen slot with the slot below it.",
-        position = 4,
+        name = "Move Down",
+        description = "Swap the chosen clip with the clip below it.",
+        position = 7,
         section = stackSection
     )
     default ConfigButton moveStackSlotDown()
@@ -195,69 +286,45 @@ public interface DroScriptMakerConfig extends Config
         return new ConfigButton();
     }
 
-    @ConfigItem(
-        keyName = "clearRecordingStack",
-        name = "Clear Stack",
-        description = "Clear all 5 stacked recording slots.",
-        position = 5,
-        section = stackSection
-    )
-    default ConfigButton clearRecordingStack()
-    {
-        return new ConfigButton();
-    }
-
-    @ConfigItem(keyName = "stackRecording1", name = "1. Recording", description = "First recording in order.", position = 10, section = stackSection)
+    @ConfigItem(keyName = "stackRecording1", name = "Clip 1", description = "First clip in order.", position = 10, section = stackSection)
     default String stackRecording1() { return ""; }
 
-    @ConfigItem(keyName = "stackRole1", name = "1. Role", description = "Auto-detect or force this recording's state role.", position = 11, section = stackSection)
+    @ConfigItem(keyName = "stackRole1", name = "Role 1", description = "Auto-detect or force Clip 1's role.", position = 11, section = stackSection)
     default RecordingRole stackRole1() { return RecordingRole.AUTO; }
 
-    @ConfigItem(keyName = "stackRecording2", name = "2. Recording", description = "Second recording in order.", position = 12, section = stackSection)
+    @ConfigItem(keyName = "stackRecording2", name = "Clip 2", description = "Second clip in order.", position = 12, section = stackSection)
     default String stackRecording2() { return ""; }
 
-    @ConfigItem(keyName = "stackRole2", name = "2. Role", description = "Auto-detect or force this recording's state role.", position = 13, section = stackSection)
+    @ConfigItem(keyName = "stackRole2", name = "Role 2", description = "Auto-detect or force Clip 2's role.", position = 13, section = stackSection)
     default RecordingRole stackRole2() { return RecordingRole.AUTO; }
 
-    @ConfigItem(keyName = "stackRecording3", name = "3. Recording", description = "Third recording in order.", position = 14, section = stackSection)
+    @ConfigItem(keyName = "stackRecording3", name = "Clip 3", description = "Third clip in order.", position = 14, section = stackSection)
     default String stackRecording3() { return ""; }
 
-    @ConfigItem(keyName = "stackRole3", name = "3. Role", description = "Auto-detect or force this recording's state role.", position = 15, section = stackSection)
+    @ConfigItem(keyName = "stackRole3", name = "Role 3", description = "Auto-detect or force Clip 3's role.", position = 15, section = stackSection)
     default RecordingRole stackRole3() { return RecordingRole.AUTO; }
 
-    @ConfigItem(keyName = "stackRecording4", name = "4. Recording", description = "Fourth recording in order.", position = 16, section = stackSection)
+    @ConfigItem(keyName = "stackRecording4", name = "Clip 4", description = "Fourth clip in order.", position = 16, section = stackSection)
     default String stackRecording4() { return ""; }
 
-    @ConfigItem(keyName = "stackRole4", name = "4. Role", description = "Auto-detect or force this recording's state role.", position = 17, section = stackSection)
+    @ConfigItem(keyName = "stackRole4", name = "Role 4", description = "Auto-detect or force Clip 4's role.", position = 17, section = stackSection)
     default RecordingRole stackRole4() { return RecordingRole.AUTO; }
 
-    @ConfigItem(keyName = "stackRecording5", name = "5. Recording", description = "Fifth recording in order.", position = 18, section = stackSection)
+    @ConfigItem(keyName = "stackRecording5", name = "Clip 5", description = "Fifth clip in order.", position = 18, section = stackSection)
     default String stackRecording5() { return ""; }
 
-    @ConfigItem(keyName = "stackRole5", name = "5. Role", description = "Auto-detect or force this recording's state role.", position = 19, section = stackSection)
+    @ConfigItem(keyName = "stackRole5", name = "Role 5", description = "Auto-detect or force Clip 5's role.", position = 19, section = stackSection)
     default RecordingRole stackRole5() { return RecordingRole.AUTO; }
 
     // =====================
-    // 3. Output Script
+    // 4. Gear, Bank, Food & Loot (Auto-filled)
     // =====================
-
-    @ConfigItem(
-        keyName = "scriptName",
-        name = "Script name",
-        description = "Name of the generated plugin (prefixed with [Dro]). Leave blank to auto-name from the recording.",
-        position = 0,
-        section = outputSection
-    )
-    default String scriptName()
-    {
-        return "";
-    }
 
     @ConfigItem(
         keyName = "useInventorySetup",
         name = "Use Inventory Setup",
-        description = "Checked = gear up & resupply using the Inventory Setup below. Unchecked = use your currently worn gear.",
-        position = 1,
+        description = "Checked = gear up & resupply with the Inventory Setup below. Unchecked = keep worn gear.",
+        position = 0,
         section = outputSection
     )
     default boolean useInventorySetup()
@@ -268,8 +335,8 @@ public interface DroScriptMakerConfig extends Config
     @ConfigItem(
         keyName = "inventorySetup",
         name = "Inventory Setup",
-        description = "Saved Microbot Inventory Setup (used only when 'Use Inventory Setup' is checked).",
-        position = 2,
+        description = "Saved Microbot Inventory Setup (used when 'Use Inventory Setup' is checked).",
+        position = 1,
         section = outputSection
     )
     default InventorySetup inventorySetup()
@@ -280,8 +347,8 @@ public interface DroScriptMakerConfig extends Config
     @ConfigItem(
         keyName = "useNearestBank",
         name = "Use nearest bank",
-        description = "Automatically use the closest bank. Uncheck to force the specific Bank below.",
-        position = 3,
+        description = "Use the closest bank. Uncheck to force the specific Bank below.",
+        position = 2,
         section = outputSection
     )
     default boolean useNearestBank()
@@ -292,8 +359,8 @@ public interface DroScriptMakerConfig extends Config
     @ConfigItem(
         keyName = "bankLocation",
         name = "Bank",
-        description = "Specific bank to use when 'Use nearest bank' is unchecked.",
-        position = 4,
+        description = "Specific bank used when 'Use nearest bank' is unchecked.",
+        position = 3,
         section = outputSection
     )
     default BankLocation bankLocation()
@@ -302,39 +369,11 @@ public interface DroScriptMakerConfig extends Config
     }
 
     @ConfigItem(
-        keyName = "useEfficientWalker",
-        name = "Use Efficient Walker",
-        description = "Uses [Dro] Efficient Walker if installed; otherwise automatically uses built-in Rs2Walker for all walking.",
-        position = 5,
-        section = outputSection
-    )
-    default boolean useEfficientWalker()
-    {
-        return true;
-    }
-
-    @ConfigItem(
-        keyName = "humanLikeBehavior",
-        name = "Human-like mouse & timing",
-        description = "Automatically uses NaturalMouse, recording-calibrated delays, off-screen idle rests, tile variation, and BreakHandler safety.",
-        position = 6,
-        section = outputSection
-    )
-    default boolean humanLikeBehavior()
-    {
-        return true;
-    }
-
-    // =====================
-    // 4. Food & Loot
-    // =====================
-
-    @ConfigItem(
         keyName = "enableAutoEat",
         name = "Eat food",
-        description = "Automatically eat food below the HP percentage.",
-        position = 0,
-        section = foodLootSection
+        description = "Auto-detected if you ate in the recording. Eat food below HP %.",
+        position = 4,
+        section = outputSection
     )
     default boolean enableAutoEat()
     {
@@ -345,8 +384,8 @@ public interface DroScriptMakerConfig extends Config
         keyName = "foodName",
         name = "Food name",
         description = "Food to eat (blank = any food in inventory).",
-        position = 1,
-        section = foodLootSection
+        position = 5,
+        section = outputSection
     )
     default String foodName()
     {
@@ -358,8 +397,8 @@ public interface DroScriptMakerConfig extends Config
         keyName = "eatAtHpPercent",
         name = "Eat below HP %",
         description = "Eat when HP drops below this percentage.",
-        position = 2,
-        section = foodLootSection
+        position = 6,
+        section = outputSection
     )
     default int eatAtHpPercent()
     {
@@ -369,9 +408,9 @@ public interface DroScriptMakerConfig extends Config
     @ConfigItem(
         keyName = "lootItemNames",
         name = "Loot items",
-        description = "Comma-separated drops to pick up (e.g. Dragon bones, Green dragonhide). Leave blank if not looting.",
-        position = 3,
-        section = foodLootSection
+        description = "Auto-filled from drops you picked up. Comma-separated names (blank = no named loot).",
+        position = 7,
+        section = outputSection
     )
     default String lootItemNames()
     {
@@ -383,8 +422,8 @@ public interface DroScriptMakerConfig extends Config
         keyName = "minLootGeValue",
         name = "Loot worth (gp)",
         description = "Also pick up any drop worth at least this much (0 = named items only).",
-        position = 4,
-        section = foodLootSection
+        position = 8,
+        section = outputSection
     )
     default int minLootGeValue()
     {
@@ -392,27 +431,15 @@ public interface DroScriptMakerConfig extends Config
     }
 
     // =====================
-    // 5. Build
+    // 5. Advanced
     // =====================
-
-    @ConfigItem(
-        keyName = "buildAndSideload",
-        name = "Build & Sideload JAR",
-        description = "Compile the State Machine into a standalone Java 11 plugin JAR and hot-load it into Microbot.",
-        position = 0,
-        section = buildSection
-    )
-    default ConfigButton buildAndSideload()
-    {
-        return new ConfigButton();
-    }
 
     @ConfigItem(
         keyName = "buildJarOnly",
         name = "Build JAR Only",
-        description = "Build the standalone plugin JAR into ~/.runelite/dro-script-maker/builds/ without sideloading.",
-        position = 1,
-        section = buildSection
+        description = "Save the plugin JAR to ~/.runelite/dro-script-maker/builds/ without sideloading.",
+        position = 0,
+        section = advancedSection
     )
     default ConfigButton buildJarOnly()
     {
@@ -423,8 +450,8 @@ public interface DroScriptMakerConfig extends Config
         keyName = "openBuildsFolder",
         name = "Open Built JARs Folder",
         description = "Open ~/.runelite/dro-script-maker/builds/ in Finder / File Explorer.",
-        position = 2,
-        section = buildSection
+        position = 1,
+        section = advancedSection
     )
     default ConfigButton openBuildsFolder()
     {
@@ -432,46 +459,63 @@ public interface DroScriptMakerConfig extends Config
     }
 
     @ConfigItem(
-        keyName = "buildStatus",
-        name = "Status",
-        description = "Latest import and build status.",
-        position = 3,
-        section = buildSection
+        keyName = "exportJavaSource",
+        name = "Export Java Source",
+        description = "Export readable Java source files into ~/.runelite/dro-script-maker/sources/.",
+        position = 2,
+        section = advancedSection
     )
-    default String buildStatus()
+    default ConfigButton exportJavaSource()
     {
-        return "Ready — click Use Latest Recording or Build & Sideload JAR";
+        return new ConfigButton();
     }
 
-    // =====================
-    // 6. Advanced
-    // =====================
+    @ConfigItem(
+        keyName = "useEfficientWalker",
+        name = "Use Efficient Walker",
+        description = "Uses [Dro] Efficient Walker if installed; otherwise built-in Rs2Walker.",
+        position = 3,
+        section = advancedSection
+    )
+    default boolean useEfficientWalker()
+    {
+        return true;
+    }
 
-    @ConfigItem(keyName = "defaultAuthor", name = "Author", description = "Author name stamped into generated plugin JARs.", position = 0, section = advancedSection)
-    default String defaultAuthor() { return "droplugins"; }
+    @ConfigItem(
+        keyName = "humanLikeBehavior",
+        name = "Human-like mouse & timing",
+        description = "Applies NaturalMouse, recording-calibrated delays, idle rests, and BreakHandler safety.",
+        position = 4,
+        section = advancedSection
+    )
+    default boolean humanLikeBehavior()
+    {
+        return true;
+    }
 
-    @ConfigItem(keyName = "autoDetectLoops", name = "Auto-extract single loop", description = "Automatically separate non-loop startup/travel from repeating loops.", position = 1, section = advancedSection)
-    default boolean autoDetectLoops() { return true; }
-
-    @ConfigItem(keyName = "filterMistakeMarkers", name = "Trim Ctrl+F8 mistakes", description = "Drop clicks immediately before a [Dro] Recorder Mistake marker (Ctrl+F8).", position = 2, section = advancedSection)
-    default boolean filterMistakeMarkers() { return true; }
-
-    @ConfigItem(keyName = "autoBankWhenFull", name = "Auto-bank when full", description = "Add automatic banking when inventory fills if the recording didn't already bank.", position = 3, section = advancedSection)
+    @ConfigItem(keyName = "autoBankWhenFull", name = "Auto-bank when full", description = "Automatically bank when inventory fills if the recording didn't already bank.", position = 5, section = advancedSection)
     default boolean autoBankWhenFull() { return true; }
 
-    @ConfigItem(keyName = "enableAutoPotions", name = "Drink potions", description = "Automatically drink antifire, combat, or stamina potions when needed.", position = 4, section = advancedSection)
+    @ConfigItem(keyName = "enableAutoPotions", name = "Drink potions", description = "Automatically drink antifire, combat, or stamina potions when needed.", position = 6, section = advancedSection)
     default boolean enableAutoPotions() { return false; }
 
-    @ConfigItem(keyName = "enableAutoPrayer", name = "Drink prayer potions", description = "Automatically drink prayer or super restore potions when prayer gets low.", position = 5, section = advancedSection)
+    @ConfigItem(keyName = "enableAutoPrayer", name = "Drink prayer potions", description = "Automatically drink prayer or super restore potions when prayer gets low.", position = 7, section = advancedSection)
     default boolean enableAutoPrayer() { return false; }
 
     @Range(min = 0, max = 100000)
-    @ConfigItem(keyName = "loopLimit", name = "Stop after loops (0 = forever)", description = "Default loop limit baked into the generated plugin (0 = run until stopped).", position = 6, section = advancedSection)
+    @ConfigItem(keyName = "loopLimit", name = "Stop after loops (0 = forever)", description = "Default loop limit baked into the generated plugin (0 = run until stopped).", position = 8, section = advancedSection)
     default int loopLimit() { return 0; }
 
-    @ConfigItem(keyName = "customRecordingsFolder", name = "Recordings folder (optional)", description = "Leave blank to read [Dro] Recorder's default folder (~/.runelite/dro-recorder/).", position = 7, section = advancedSection)
-    default String customRecordingsFolder() { return ""; }
+    @ConfigItem(keyName = "autoDetectLoops", name = "Auto-extract single loop", description = "Automatically separate non-loop startup/travel from repeating loops.", position = 9, section = advancedSection)
+    default boolean autoDetectLoops() { return true; }
 
-    @ConfigItem(keyName = "exportJavaSource", name = "Export Java Source", description = "Export readable State Machine Java source files into ~/.runelite/dro-script-maker/sources/.", position = 8, section = advancedSection)
-    default ConfigButton exportJavaSource() { return new ConfigButton(); }
+    @ConfigItem(keyName = "filterMistakeMarkers", name = "Trim Ctrl+F8 mistakes", description = "Drop clicks right before a [Dro] Recorder Mistake marker (Ctrl+F8).", position = 10, section = advancedSection)
+    default boolean filterMistakeMarkers() { return true; }
+
+    @ConfigItem(keyName = "defaultAuthor", name = "Author", description = "Author name stamped into generated plugin JARs.", position = 11, section = advancedSection)
+    default String defaultAuthor() { return "droplugins"; }
+
+    @ConfigItem(keyName = "customRecordingsFolder", name = "Recordings folder (optional)", description = "Leave blank to use [Dro] Recorder's default folder (~/.runelite/dro-recorder/).", position = 12, section = advancedSection)
+    default String customRecordingsFolder() { return ""; }
 }

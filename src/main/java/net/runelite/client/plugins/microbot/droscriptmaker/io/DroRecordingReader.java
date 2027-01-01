@@ -460,7 +460,11 @@ public final class DroRecordingReader
                 }
                 if (event.itemId > 0 && !event.cleanTarget.isEmpty())
                 {
-                    parsed.itemNameCatalog.putIfAbsent(event.itemId, extractPrimaryItemName(event.cleanTarget));
+                    String catalogName = extractMenuClickItemName(event.action, event.cleanTarget);
+                    if (!catalogName.isEmpty())
+                    {
+                        parsed.itemNameCatalog.putIfAbsent(event.itemId, catalogName);
+                    }
                 }
                 if (event.resolvedId > 0 && !event.resolvedName.isEmpty())
                 {
@@ -570,12 +574,17 @@ public final class DroRecordingReader
         parsed.events.add(event);
     }
 
-    private static String extractPrimaryItemName(String cleanTarget)
+    private static String extractMenuClickItemName(String action, String cleanTarget)
     {
         int arrow = cleanTarget.indexOf("->");
-        if (arrow > 0)
+        if (arrow >= 0)
         {
-            return cleanTarget.substring(0, arrow).trim();
+            // On WIDGET_TARGET_ON_WIDGET ("Knife -> Oak logs"), itemId is the clicked destination item (right side).
+            if ("WIDGET_TARGET_ON_WIDGET".equals(action))
+            {
+                return cleanTarget.substring(arrow + 2).trim();
+            }
+            return "";
         }
         return cleanTarget.trim();
     }
@@ -602,7 +611,7 @@ public final class DroRecordingReader
                 if (!name.isEmpty())
                 {
                     names.put(id, name);
-                    globalCatalog.putIfAbsent(id, name);
+                    globalCatalog.put(id, name);
                 }
             }
         }

@@ -9,36 +9,44 @@ import net.runelite.api.events.*;
 import net.runelite.client.RuneLite;
 import net.runelite.client.callback.ClientThread;
 import net.runelite.client.config.ConfigManager;
+import net.runelite.client.eventbus.EventBus;
 import net.runelite.client.eventbus.Subscribe;
 import net.runelite.client.events.ConfigChanged;
+import net.runelite.client.events.ExternalPluginsChanged;
 import net.runelite.client.input.KeyManager;
 import net.runelite.client.input.MouseManager;
 import net.runelite.client.plugins.Plugin;
 import net.runelite.client.plugins.PluginDescriptor;
+import net.runelite.client.plugins.PluginManager;
 import net.runelite.client.ui.overlay.OverlayManager;
 import net.runelite.client.util.HotkeyListener;
 
 import javax.inject.Inject;
 import javax.inject.Singleton;
 import java.awt.*;
+import java.awt.datatransfer.StringSelection;
 import java.awt.event.FocusAdapter;
 import java.awt.event.FocusEvent;
 import java.awt.event.WindowAdapter;
 import java.awt.event.WindowEvent;
+import javax.swing.JOptionPane;
 import javax.swing.SwingUtilities;
 import net.runelite.client.ui.ClientUI;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Duration;
+import java.util.Arrays;
+import java.util.List;
 import java.util.Locale;
 import java.util.concurrent.TimeUnit;
+import java.util.function.BooleanSupplier;
 
 @PluginDescriptor(
     name = PluginConstants.DRO + "Recorder",
     description = "Passive gameplay and arena recording for AI analysis",
     authors = {"droplugins"},
-    version = "1.3.6",
+    version = "1.3.7",
     minClientVersion = "2.1.32",
     tags = {"dro", "recorder", "telemetry", "analytics", "arena", "microbot"},
     iconUrl = "https://chsami.github.io/Microbot-Hub/DroRecorderPlugin/assets/icon.png",
@@ -324,20 +332,86 @@ public class DroRecorderPlugin extends Plugin
         if (closing != null) event.waitFor(closing.getCompletion());
     }
 
+    @Inject
+    void registerSettingsActions(EventBus bus, PluginManager pluginManager)
+    {
+        if (bus == null)
+        {
+            return;
+        }
+        bus.register(new SettingsActions(
+            bus,
+            () -> pluginManager == null || pluginManager.getPlugins().contains(this),
+            SwingUtilities::isEventDispatchThread,
+            DroRecorderPlugin::openOutputFolder));
+    }
+
+    static final class SettingsActions
+    {
+        private final EventBus eventBus;
+        private final BooleanSupplier installed;
+        private final BooleanSupplier onUserThread;
+        private final Runnable openAction;
+
+        SettingsActions(EventBus eventBus, BooleanSupplier installed, BooleanSupplier onUserThread, Runnable openAction)
+        {
+            this.eventBus = eventBus;
+            this.installed = installed;
+            this.onUserThread = onUserThread;
+            this.openAction = openAction;
+        }
+
+        @Subscribe
+        public void onExternalPluginsChanged(ExternalPluginsChanged event)
+        {
+            if (!installed.getAsBoolean())
+            {
+                eventBus.unregister(this);
+            }
+        }
+
+        @Subscribe
+        public void onConfigChanged(ConfigChanged event)
+        {
+            if (!DroRecorderConfig.GROUP.equals(event.getGroup()) || !"openOutputFolder".equals(event.getKey()))
+            {
+                return;
+            }
+            if (!installed.getAsBoolean())
+            {
+                eventBus.unregister(this);
+                return;
+            }
+            if (!isButtonClick(event, onUserThread))
+            {
+                return;
+            }
+            openAction.run();
+        }
+    }
+
+    static boolean isButtonClick(ConfigChanged event, BooleanSupplier onUserThread)
+    {
+        if (event == null || event.getProfile() != null)
+        {
+            return false;
+        }
+        if (event.getOldValue() == null || event.getNewValue() == null)
+        {
+            return false;
+        }
+        if (event.getNewValue().equals(event.getOldValue()))
+        {
+            return false;
+        }
+        return onUserThread.getAsBoolean();
+    }
+
     @Subscribe
     public void onConfigChanged(ConfigChanged event)
     {
         if (!DroRecorderConfig.GROUP.equals(event.getGroup()))
         {
-            return;
-        }
-
-        if ("openOutputFolder".equals(event.getKey()))
-        {
-            if (event.getNewValue() != null && !event.getNewValue().equals(event.getOldValue()))
-            {
-                openOutputFolder();
-            }
             return;
         }
 
@@ -354,85 +428,152 @@ public class DroRecorderPlugin extends Plugin
         }
     }
 
+    @FunctionalInterface
+    interface DesktopOpener
+    {
+        void open(Path folder) throws IOException;
+    }
+
+    @FunctionalInterface
+    interface CommandRunner
+    {
+        boolean run(List<String> command, boolean allowDetachedWindowsLaunch);
+    }
+
     public static void openOutputFolder()
     {
         Thread opener = new Thread(() ->
         {
-            try
+            String os = System.getProperty("os.name", "");
+            boolean opened = openFolder(
+                OUTPUT_ROOT,
+                os,
+                DroRecorderPlugin::openWithDesktop,
+                DroRecorderPlugin::runOpenCommand);
+            if (!opened)
             {
-                Files.createDirectories(OUTPUT_ROOT);
-                String absolutePath = OUTPUT_ROOT.toAbsolutePath().toString();
-                String os = System.getProperty("os.name", "").toLowerCase(Locale.ROOT);
-                log.info("[Dro] Recorder opening output folder: {}", absolutePath);
-
-                if (os.contains("mac"))
-                {
-                    if (runOpenCommand(new ProcessBuilder("/usr/bin/open", "-R", absolutePath)))
-                    {
-                        return;
-                    }
-                    if (runOpenCommand(new ProcessBuilder("/usr/bin/open", absolutePath)))
-                    {
-                        return;
-                    }
-
-                    String escaped = absolutePath.replace("\\", "\\\\").replace("\"", "\\\"");
-                    runOpenCommand(new ProcessBuilder(
-                        "/usr/bin/osascript",
-                        "-e", "tell application \"Finder\" to reveal POSIX file \"" + escaped + "\"",
-                        "-e", "tell application \"Finder\" to activate"));
-                    return;
-                }
-
-                if (Desktop.isDesktopSupported() && Desktop.getDesktop().isSupported(Desktop.Action.OPEN))
-                {
-                    Desktop.getDesktop().open(OUTPUT_ROOT.toFile());
-                    return;
-                }
-
-                if (os.contains("win"))
-                {
-                    runOpenCommand(new ProcessBuilder("explorer.exe", absolutePath));
-                }
-                else
-                {
-                    runOpenCommand(new ProcessBuilder("xdg-open", absolutePath));
-                }
-            }
-            catch (IOException | SecurityException e)
-            {
-                log.warn("Failed to open [Dro] Recorder output folder {}. Manual path: ~/.runelite/dro-recorder/", OUTPUT_ROOT, e);
+                String abs = OUTPUT_ROOT.toAbsolutePath().normalize().toString();
+                log.warn("Failed to open [Dro] Recorder output folder {}. Manual path: {}", OUTPUT_ROOT, abs);
+                showCopyPathFallback(abs);
             }
         }, "DroRecorder-OpenFolder");
         opener.setDaemon(true);
         opener.start();
     }
 
-    private static boolean runOpenCommand(ProcessBuilder processBuilder)
+    static boolean openFolder(Path folder, String osName, DesktopOpener desktopOpener, CommandRunner commandRunner)
+    {
+        Path normalized;
+        try
+        {
+            Files.createDirectories(folder);
+            normalized = folder.toAbsolutePath().normalize();
+        }
+        catch (IOException | SecurityException e)
+        {
+            log.warn("Failed to create [Dro] Recorder output folder {}: {}", folder, e.getMessage());
+            return false;
+        }
+
+        String absolutePath = normalized.toString();
+        String os = osName == null ? "" : osName.toLowerCase(Locale.ROOT);
+        log.info("[Dro] Recorder opening output folder: {}", absolutePath);
+
+        if (os.contains("mac"))
+        {
+            if (commandRunner.run(Arrays.asList("/usr/bin/open", absolutePath), false))
+            {
+                return true;
+            }
+            if (tryDesktopOpen(normalized, desktopOpener))
+            {
+                return true;
+            }
+            if (commandRunner.run(Arrays.asList("/usr/bin/open", "-R", absolutePath), false))
+            {
+                return true;
+            }
+            String escaped = absolutePath.replace("\\", "\\\\").replace("\"", "\\\"");
+            return commandRunner.run(Arrays.asList(
+                "/usr/bin/osascript",
+                "-e", "tell application \"Finder\" to open POSIX file \"" + escaped + "\"",
+                "-e", "tell application \"Finder\" to activate"), false);
+        }
+
+        if (os.contains("win"))
+        {
+            if (tryDesktopOpen(normalized, desktopOpener))
+            {
+                return true;
+            }
+            if (commandRunner.run(Arrays.asList("explorer.exe", absolutePath), true))
+            {
+                return true;
+            }
+            return commandRunner.run(Arrays.asList("cmd.exe", "/c", "start", "", absolutePath), true);
+        }
+
+        if (commandRunner.run(Arrays.asList("xdg-open", absolutePath), false))
+        {
+            return true;
+        }
+        return tryDesktopOpen(normalized, desktopOpener);
+    }
+
+    private static void openWithDesktop(Path folder) throws IOException
+    {
+        if (!Desktop.isDesktopSupported() || !Desktop.getDesktop().isSupported(Desktop.Action.OPEN))
+        {
+            throw new IOException("Desktop.Action.OPEN is not supported");
+        }
+        Desktop.getDesktop().open(folder.toFile());
+    }
+
+    private static boolean tryDesktopOpen(Path folder, DesktopOpener opener)
     {
         try
         {
-            Process process = processBuilder.redirectErrorStream(true).start();
-            if (!process.waitFor(3, TimeUnit.SECONDS))
+            opener.open(folder);
+            return true;
+        }
+        catch (Throwable e)
+        {
+            log.debug("[Dro] Recorder Desktop.open failed for {}: {}", folder, e.getMessage());
+            return false;
+        }
+    }
+
+    private static boolean runOpenCommand(List<String> command, boolean allowDetachedWindowsLaunch)
+    {
+        try
+        {
+            ProcessBuilder processBuilder = new ProcessBuilder(command).redirectErrorStream(true);
+            Process process = processBuilder.start();
+            if (!process.waitFor(allowDetachedWindowsLaunch ? 2 : 3, TimeUnit.SECONDS))
             {
+                if (allowDetachedWindowsLaunch)
+                {
+                    log.info("[Dro] Recorder launched folder command: {}", command);
+                    return true;
+                }
                 process.destroy();
-                log.warn("[Dro] Recorder output-folder command timed out: {}", processBuilder.command());
+                log.warn("[Dro] Recorder output-folder command timed out: {}", command);
                 return false;
             }
 
-            if (process.exitValue() == 0)
+            int exit = process.exitValue();
+            if (exit == 0 || (allowDetachedWindowsLaunch && exit == 1))
             {
-                log.info("[Dro] Recorder output-folder command succeeded: {}", processBuilder.command());
+                log.info("[Dro] Recorder output-folder command succeeded (exit {}): {}", exit, command);
                 return true;
             }
 
-            log.warn("[Dro] Recorder output-folder command failed with exit {}: {}",
-                process.exitValue(), processBuilder.command());
+            log.warn("[Dro] Recorder output-folder command failed with exit {}: {}", exit, command);
             return false;
         }
         catch (IOException e)
         {
-            log.warn("[Dro] Recorder could not start output-folder command: {}", processBuilder.command(), e);
+            log.warn("[Dro] Recorder could not start output-folder command: {}", command, e);
             return false;
         }
         catch (InterruptedException e)
@@ -440,6 +581,33 @@ public class DroRecorderPlugin extends Plugin
             Thread.currentThread().interrupt();
             return false;
         }
+    }
+
+    private static void showCopyPathFallback(String absolutePath)
+    {
+        if (GraphicsEnvironment.isHeadless())
+        {
+            return;
+        }
+        SwingUtilities.invokeLater(() ->
+        {
+            try
+            {
+                int choice = JOptionPane.showConfirmDialog(
+                    ClientUI.getFrame(),
+                    "Could not open the folder automatically.\nPath: " + absolutePath + "\n\nCopy path to clipboard?",
+                    "[Dro] Recorder Output Folder",
+                    JOptionPane.OK_CANCEL_OPTION,
+                    JOptionPane.INFORMATION_MESSAGE);
+                if (choice == JOptionPane.OK_OPTION)
+                {
+                    Toolkit.getDefaultToolkit().getSystemClipboard().setContents(new StringSelection(absolutePath), null);
+                }
+            }
+            catch (Throwable ignored)
+            {
+            }
+        });
     }
 
     private void annotate(String label)
