@@ -23,6 +23,7 @@ import java.util.concurrent.TimeUnit;
 public class npcTannerScript extends Script {
 
     private static final int MAX_ENERGY_DOSES = 7;
+    private static final int ELLIS_TRADE_RANGE = 15;
     public static String whattotan = "Unset";
     private String product = "Unset";
     public static boolean test = false;
@@ -74,11 +75,11 @@ public class npcTannerScript extends Script {
     public void WalkToandTan(npcTannerConfig config){
         WorldPoint Tanman =(new WorldPoint(3273, 3192, 0));
         if(Rs2Player.getWorldLocation().distanceTo(Tanman)>=6){
-            if(Rs2Walker.walkTo(Tanman)){
-                sleep(1000,3000);
+            if(Rs2Walker.walkUntil(Tanman, 5, () -> isInTradeRange(findEllis())) && !tradeEllis()){
+                Rs2Walker.walkTo(Tanman, 5);
             }
         } else {
-            if(Rs2Widget.getWidget(21233789)!=null || Rs2Widget.getWidget(21233753)!=null){
+            if(isTanningOpen()){
                 Microbot.log("Tanning All");
                 if(whattotan.equals("Cowhide")){
                     Widget tagetWidget;
@@ -106,14 +107,31 @@ public class npcTannerScript extends Script {
                 }
             } else {
                 Microbot.status="Tanning: "+npcTannerScript.whattotan;
-                Rs2NpcModel ellis = Microbot.getRs2NpcCache().query().withName("Ellis").nearestOnClientThread();
-                if(ellis != null && ellis.click("Trade")){
-                    sleep(1000, 3000);
-                }
+                tradeEllis();
             }
 
         }
     }
+
+    private Rs2NpcModel findEllis() {
+        return Microbot.getRs2NpcCache().query().withName("Ellis").nearestOnClientThread();
+    }
+
+    private boolean isInTradeRange(Rs2NpcModel ellis) {
+        return ellis != null && ellis.isWithinDistance(Rs2Player.getWorldLocation(), ELLIS_TRADE_RANGE);
+    }
+
+    private boolean isTanningOpen() {
+        return Rs2Widget.getWidget(21233789)!=null || Rs2Widget.getWidget(21233753)!=null;
+    }
+
+    private boolean tradeEllis() {
+        Rs2NpcModel ellis = findEllis();
+        return ellis != null
+                && ellis.click("Trade")
+                && sleepUntilTrue(this::isTanningOpen, Rs2Player::isMoving, 100, 3000);
+    }
+
     public void TakeWhatWeNeed(){
         BankLocation Alkarid = BankLocation.AL_KHARID;
         if(Rs2Player.getWorldLocation().distanceTo(Alkarid.getWorldPoint())>=7||!Rs2Bank.isOpen()){
