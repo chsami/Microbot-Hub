@@ -132,6 +132,8 @@ public class FletchingScript extends Script {
         model.setFletchingItem(null);
         model.setFletchingMaterial(null);
         depositBeforeNextTrip = true;
+        Microbot.status = "Mode changed to " + selectedMode + ". Your inventory will be deposited on the next bank trip.";
+        Microbot.log(Microbot.status);
     }
 
     void bankItems(FletchingConfig config) {
