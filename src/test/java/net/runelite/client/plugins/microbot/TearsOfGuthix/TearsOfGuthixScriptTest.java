@@ -10,6 +10,7 @@ import java.util.HashMap;
 import java.util.Map;
 
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
@@ -48,6 +49,16 @@ class TearsOfGuthixScriptTest {
         assertFalse(TearsOfGuthixScript.shouldLeaveStream(1, 1));
         assertFalse(TearsOfGuthixScript.shouldLeaveStream(1, 3));
         assertTrue(TearsOfGuthixScript.shouldLeaveStream(1, 8));
+    }
+
+    @Test
+    void keepsWalkingToSelectedStreamWhenAFresherOneSpawns() {
+        DecorativeObject selected = stream(ObjectID.TOG_WEEPING_WALL_GOOD_R);
+        DecorativeObject fresher = stream(ObjectID.TOG_WEEPING_WALL_GOOD_L);
+
+        assertSame(selected, TearsOfGuthixScript.chooseStream(selected, 7, fresher, 9));
+        assertSame(fresher, TearsOfGuthixScript.chooseStream(selected, 1, fresher, 9));
+        assertSame(fresher, TearsOfGuthixScript.chooseStream(null, 0, fresher, 9));
     }
 
     private static DecorativeObject stream(int id) {

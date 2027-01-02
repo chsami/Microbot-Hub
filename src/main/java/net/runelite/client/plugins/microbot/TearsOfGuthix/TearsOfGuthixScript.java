@@ -51,7 +51,8 @@ public class TearsOfGuthixScript extends Script {
     private boolean hasBeenRunning = false;
     private DecorativeObject currentStream = null;
     private Instant lastStreamClickTime = null;
-    private Instant currentStreamSpawnTime = null;
+    private Instant firstFailedClickTime = null;
+    private boolean hasWarnedAboutClicks = false;
 
     {
         Microbot.enableAutoRunOn = false;
@@ -72,6 +73,7 @@ public class TearsOfGuthixScript extends Script {
 
     public boolean run(TearsOfGuthixConfig config) {
         Microbot.log("Starting Tears of Guthix script");
+        resetCaveVisit();
         mainScheduledFuture = scheduledExecutorService.scheduleWithFixedDelay(() -> {
             try {
                 if (!Microbot.isLoggedIn() || !super.run()) return;
@@ -175,58 +177,73 @@ public class TearsOfGuthixScript extends Script {
      */
     private void collectTears() {
         if (Microbot.getVarbitValue(VarbitID.TOG_COUNTDOWN) <= 0) {
-            clearCurrentStream();
+            resetCaveVisit();
             return;
         }
 
-        if (currentStream != null && !isLiveBlueStream(Streams, currentStream)) {
+        DecorativeObject selectedStream = currentStream;
+        Instant selectedSpawnTime = selectedStream == null ? null : Streams.get(selectedStream);
+        if (selectedSpawnTime == null || !isBlue(selectedStream)) {
             clearCurrentStream();
+            selectedStream = null;
         }
+
+        Instant clickTime = lastStreamClickTime;
+        boolean isCollecting = selectedStream != null && isCollectingFrom(
+                Rs2Player.getAnimation(), Rs2Player.getWorldLocation(), selectedStream.getWorldLocation());
+        long selectedTimeRemaining = selectedStream == null ? 0 : timeRemaining(selectedSpawnTime);
 
         // Display current stream info if we have one selected
-        if (currentStream != null && currentStreamSpawnTime != null) {
-            long timeRemaining = 9 - Duration.between(currentStreamSpawnTime, Instant.now()).getSeconds();
-            if (timeRemaining > 0) {
-                boolean isCollecting = isCollectingTears();
-                String status = isCollecting ? "Collecting from" : "Moving to";
+        if (selectedStream != null && selectedTimeRemaining > 0) {
+            String status = isCollecting ? "Collecting from" : "Moving to";
 
-                String timeSinceClick = "";
-                if (lastStreamClickTime != null) {
-                    long millisSinceClick = Duration.between(lastStreamClickTime, Instant.now()).toMillis();
-                    timeSinceClick = " (Clicked " + (millisSinceClick / 1000.0) + "s ago)";
-                }
-
-                Microbot.log(status + " stream: ~" + timeRemaining + "s remaining" + timeSinceClick);
+            String timeSinceClick = "";
+            if (clickTime != null) {
+                long millisSinceClick = Duration.between(clickTime, Instant.now()).toMillis();
+                timeSinceClick = " (Clicked " + (millisSinceClick / 1000.0) + "s ago)";
             }
+
+            Microbot.log(status + " stream: ~" + selectedTimeRemaining + "s remaining" + timeSinceClick);
         }
 
-        List<DecorativeObject> blueStreams = findBlueStreams();
-        boolean isCollecting = isCollectingTears();
+        if (isCollecting) {
+            firstFailedClickTime = null;
+        }
 
         // If recently clicked a stream but not collecting yet, wait for animation
-        if (!isCollecting && lastStreamClickTime != null &&
-                Duration.between(lastStreamClickTime, Instant.now()).toMillis() < 1500) {
+        if (!isCollecting && clickTime != null &&
+                Duration.between(clickTime, Instant.now()).toMillis() < 1500) {
             return;
         }
 
-        DecorativeObject bestStream = findBestStream(blueStreams);
-        if (bestStream == null) return;
-
-        Instant bestStreamSpawnTime = Streams.get(bestStream);
-        if (bestStreamSpawnTime == null) return;
-
-        long bestStreamTimeRemaining = 9 - Duration.between(bestStreamSpawnTime, Instant.now()).getSeconds();
-
-        if (isCollecting) {
-            long currentTimeRemaining = 9 - Duration.between(currentStreamSpawnTime, Instant.now()).getSeconds();
-            if (!shouldLeaveStream(currentTimeRemaining, bestStreamTimeRemaining)) return;
+        DecorativeObject bestStream = findBestStream(findBlueStreams());
+        Instant bestSpawnTime = bestStream == null ? null : Streams.get(bestStream);
+        if (bestSpawnTime == null) {
+            firstFailedClickTime = null;
+            return;
         }
 
-        if (clickStream(bestStream, bestStreamTimeRemaining)) {
-            currentStream = bestStream;
-            currentStreamSpawnTime = bestStreamSpawnTime; // Update the spawn time when switching streams
+        long bestTimeRemaining = timeRemaining(bestSpawnTime);
+        DecorativeObject target = chooseStream(selectedStream, selectedTimeRemaining, bestStream, bestTimeRemaining);
+        if (isCollecting && target == selectedStream) return;
+
+        if (clickStream(target)) {
+            if (target != selectedStream) {
+                int distance = Rs2Player.getWorldLocation().distanceTo(target.getWorldLocation());
+                Microbot.log("Switching to blue tear stream (Time left: ~" + bestTimeRemaining + "s, Distance: " + distance + " tiles)");
+            }
+            currentStream = target;
             lastStreamClickTime = Instant.now();
         }
+    }
+
+    private static long timeRemaining(Instant spawnTime) {
+        return 9 - Duration.between(spawnTime, Instant.now()).getSeconds();
+    }
+
+    static DecorativeObject chooseStream(DecorativeObject current, long currentTimeRemaining,
+                                         DecorativeObject best, long bestTimeRemaining) {
+        return current == null || shouldLeaveStream(currentTimeRemaining, bestTimeRemaining) ? best : current;
     }
 
     static boolean shouldLeaveStream(long currentTimeRemaining, long bestTimeRemaining) {
@@ -245,8 +262,13 @@ public class TearsOfGuthixScript extends Script {
 
     private void clearCurrentStream() {
         currentStream = null;
-        currentStreamSpawnTime = null;
         lastStreamClickTime = null;
+    }
+
+    private void resetCaveVisit() {
+        clearCurrentStream();
+        firstFailedClickTime = null;
+        hasWarnedAboutClicks = false;
     }
 
     /**
@@ -259,13 +281,8 @@ public class TearsOfGuthixScript extends Script {
     }
 
     /**
-     * Checks if the player is currently collecting tears from the selected stream
+     * Checks if the player is collecting tears from the given stream
      */
-    private boolean isCollectingTears() {
-        return currentStream != null &&
-                isCollectingFrom(Rs2Player.getAnimation(), Rs2Player.getWorldLocation(), currentStream.getWorldLocation());
-    }
-
     static boolean isCollectingFrom(int animation, WorldPoint player, WorldPoint stream) {
         return animation == COLLECTING_ANIMATION &&
                 player.getPlane() == stream.getPlane() &&
@@ -306,21 +323,32 @@ public class TearsOfGuthixScript extends Script {
     }
 
     /**
-     * Clicks on the selected stream and logs the action
+     * Collects from the wall behind the given stream
      */
-    private boolean clickStream(DecorativeObject stream, long timeRemaining) {
-        WorldPoint playerLocation = Rs2Player.getWorldLocation();
-        int distance = playerLocation.distanceTo(stream.getWorldLocation());
-
+    private boolean clickStream(DecorativeObject stream) {
         WorldPoint streamLocation = stream.getWorldLocation();
         Rs2TileObjectModel wall = Microbot.getRs2TileObjectCache().query()
                 .withId(ObjectID.TOG_WEEPINGWALL)
                 .where(object -> streamLocation.equals(object.getWorldLocation()))
                 .first();
-        if (wall == null || !isLiveBlueStream(Streams, stream) || !wall.click("Collect-from")) return false;
+        if (!isLiveBlueStream(Streams, stream)) return false;
+        if (wall == null || !wall.click("Collect-from")) {
+            warnWhenClicksKeepFailing();
+            return false;
+        }
 
-        Microbot.log("Switching to blue tear stream (Time left: ~" + timeRemaining + "s, Distance: " + distance + " tiles)");
+        firstFailedClickTime = null;
         return true;
+    }
+
+    private void warnWhenClicksKeepFailing() {
+        Instant firstFailure = firstFailedClickTime;
+        if (firstFailure == null) {
+            firstFailedClickTime = Instant.now();
+        } else if (!hasWarnedAboutClicks && Duration.between(firstFailure, Instant.now()).toMillis() >= 3000) {
+            hasWarnedAboutClicks = true;
+            Microbot.log("Can't click the blue tear stream. Click a blue stream yourself, or stop and start the plugin.");
+        }
     }
 
     private void getBestWorld() {
@@ -404,7 +432,7 @@ public class TearsOfGuthixScript extends Script {
         hasBeenRunning = false;
         Streams.clear();
         hadDialogue = false;
-        clearCurrentStream();
+        resetCaveVisit();
         bestWorld = 0;
         if (mainScheduledFuture != null && !mainScheduledFuture.isCancelled()) {
             mainScheduledFuture.cancel(true);
