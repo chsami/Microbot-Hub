@@ -21,7 +21,7 @@ Dro Elf Thieving pickpockets elves in Prifddinas. On start it locks onto the nea
 ## Safety stops
 
 - **Low HP:** at or below **Eat below HP %** it eats. With nothing to eat (or **Use food** off) it stops and shows a message.
-- **Out of supplies:** if the bank has none of the food, Dodgy necklaces or Shadow Veil supplies it needs, it stops and names what is missing. If the bank has them but a withdraw fails (for example after a connection drop), it tries again, and stops with a separate message after 5 failed bank trips in a row.
+- **Out of supplies:** if the bank has none of the food, Dodgy necklaces or Shadow Veil supplies it needs, it stops and names what is missing. If the bank has them but a withdraw fails (for example after a connection drop), it opens the bank and tries again. After 5 failed tries in a row it stops with a separate message. Check that the bank is set to withdraw as Item (not Note), that you carry no noted supplies, that you have free inventory slots, and that **Food amount** is above 0 when **Use food** is on.
 - **No room after banking:** if your kept items, food and necklaces leave fewer than 2 free slots, it stops at the bank instead of walking back and forth. Lower **Food amount** or **Dodgy necklaces**, or remove items from **Keep items**.
 - **AFK breaks** are capped at 10 minutes so they stay under the game's idle logout.
 

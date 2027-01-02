@@ -42,7 +42,7 @@ public class DroElfScript extends Script {
     private static final int ROUTE_STEP_MIN = 7;
     private static final int ROUTE_STEP_MAX = 11;
     private static final int MAX_COIN_POUCHES = 25;
-    private static final int MAX_FAILED_RESTOCK_TRIPS = 5;
+    private static final int MAX_FAILED_RESTOCK_TRIES = 5;
     private static final int ELF_DETECTION_RADIUS = 26;
     private static final long ELF_REACQUIRE_TIMEOUT_MS = 6_000L;
     private static final long ELF_AREA_INSURANCE_INTERVAL_MS = 20_000L;
@@ -77,7 +77,7 @@ public class DroElfScript extends Script {
     private List<WorldPoint> routeToBank = Collections.emptyList();
     private WorldPoint routeDoor;
     private int doorClickRange;
-    private int failedRestockTrips;
+    private int failedRestockTries;
     private long nextShadowVeilAt;
     private long shadowVeilForcedActiveUntil;
     private long nextRestAt;
@@ -139,7 +139,7 @@ public class DroElfScript extends Script {
         lockedBank = null;
         routeToBank = Collections.emptyList();
         routeDoor = null;
-        failedRestockTrips = 0;
+        failedRestockTries = 0;
         elf = null;
         doorClickRange = randomBetween(5, 10);
         nextShadowVeilAt = System.currentTimeMillis();
@@ -195,6 +195,7 @@ public class DroElfScript extends Script {
             bankAndRestock();
             return;
         }
+        failedRestockTries = 0;
 
         if (Rs2Inventory.emptySlotCount() < 2) {
             handleFullInventory();
@@ -843,7 +844,7 @@ public class DroElfScript extends Script {
 
     private void bankAndRestock() {
         if (!isRunning()) return;
-        status = "Banking at " + lockedBank.name();
+        status = bankingStatus();
         if (!Rs2Bank.isOpen()) {
             if (!isWithin(Rs2Player.getWorldLocation(), lockedBank.getWorldPoint(), BANK_CLICK_RANGE)
                     && !followLockedRoute(true)) return;
@@ -883,10 +884,11 @@ public class DroElfScript extends Script {
         sleep(50, 250);
 
         sleepUntil(() -> missingSupplies().isEmpty(), 1_200);
-        final List<String> missing = missingSupplies();
-        final List<String> outOfStock = missing.stream()
+        final List<String> outOfStock = missingSupplies().stream()
                 .filter(supply -> !canRestock(supply))
                 .collect(java.util.stream.Collectors.toList());
+        final List<String> missing = missingSupplies();
+        outOfStock.retainAll(missing);
         final boolean loggedIn = Microbot.isLoggedIn();
         final boolean bankLoaded = loggedIn && Rs2Bank.verifyBankMirrorAfterOpen(true, 0);
         pauseBeforeAction();
@@ -895,14 +897,14 @@ public class DroElfScript extends Script {
         if (!missing.isEmpty()) {
             if (bankLoaded && !outOfStock.isEmpty()) {
                 stopWithMessage("Out of supplies in the bank: " + String.join(", ", outOfStock) + ".");
-            } else if (loggedIn && ++failedRestockTrips >= MAX_FAILED_RESTOCK_TRIPS) {
-                stopWithMessage("Could not withdraw " + String.join(", ", missing) + " after "
-                        + MAX_FAILED_RESTOCK_TRIPS + " bank trips."
-                        + " Check your inventory space and the amounts in the config.");
+            } else if (loggedIn && ++failedRestockTries >= MAX_FAILED_RESTOCK_TRIES) {
+                stopWithMessage(withdrawFailedMessage(missing));
+            } else {
+                status = bankingStatus();
             }
             return;
         }
-        failedRestockTrips = 0;
+        failedRestockTries = 0;
         if (Rs2Inventory.emptySlotCount() < 2) {
             stopWithMessage("Fewer than 2 free inventory slots after banking (pickpocketing needs 2)."
                     + " If your bank is full, make room in it. Otherwise lower \"Food amount\" or"
@@ -949,6 +951,21 @@ public class DroElfScript extends Script {
 
     private boolean hasRunesForCast(String rune) {
         return Rs2Inventory.itemQuantity(rune) + Rs2Bank.count(rune, true) >= SHADOW_VEIL_RUNES_PER_CAST;
+    }
+
+    private String bankingStatus() {
+        if (failedRestockTries == 0) return "Banking at " + lockedBank.name();
+        return "Bank withdraw failed, retrying (" + (failedRestockTries + 1) + "/" + MAX_FAILED_RESTOCK_TRIES + ")";
+    }
+
+    private String withdrawFailedMessage(List<String> missing) {
+        final boolean needsFood = config.useFood() && missing.contains(config.food().getName());
+        return "Could not withdraw " + String.join(", ", missing) + " after " + MAX_FAILED_RESTOCK_TRIES
+                + " tries, although your bank should have " + (missing.size() == 1 ? "it" : "them") + "."
+                + " Set the bank to withdraw as Item (not Note), deposit any noted supplies"
+                + (needsFood ? ", free up inventory space, and make sure \"Food amount\" is above 0."
+                        : ", and free up inventory space.")
+                + " Then start the plugin again.";
     }
 
     private void stopWithMessage(String message) {

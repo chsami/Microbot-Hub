@@ -17,9 +17,11 @@ import java.lang.reflect.Field;
 import java.lang.reflect.Method;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.concurrent.atomic.AtomicInteger;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.anyInt;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
@@ -30,8 +32,10 @@ import static org.mockito.Mockito.when;
 
 class DroElfOutOfSuppliesGuardTest
 {
-    private static final String WITHDRAW_FAILED = "Stopped: Could not withdraw Monkfish after 5 bank trips."
-            + " Check your inventory space and the amounts in the config.";
+    private static final String WITHDRAW_FAILED = "Stopped: Could not withdraw Monkfish after 5 tries,"
+            + " although your bank should have it. Set the bank to withdraw as Item (not Note),"
+            + " deposit any noted supplies, free up inventory space, and make sure \"Food amount\" is above 0."
+            + " Then start the plugin again.";
 
     private final List<MockedStatic<?>> mocks = new ArrayList<>();
     private MockedStatic<Microbot> microbot;
@@ -124,6 +128,47 @@ class DroElfOutOfSuppliesGuardTest
         bankTrips(1);
 
         assertEquals(WITHDRAW_FAILED, script.getStatus());
+    }
+
+    @Test void leavesFoodAdviceOutWhenOnlyTheNecklaceIsMissing() throws Exception
+    {
+        when(config.useFood()).thenReturn(false);
+        when(config.dodgyAmount()).thenReturn(5);
+        banked("Dodgy necklace", 50);
+
+        bankTrips(5);
+
+        assertEquals("Stopped: Could not withdraw Dodgy necklace after 5 tries, although your bank should have it."
+                + " Set the bank to withdraw as Item (not Note), deposit any noted supplies,"
+                + " and free up inventory space. Then start the plugin again.", script.getStatus());
+    }
+
+    @Test void showsTheRetryCountWhileTheNextTryOpensTheBank() throws Exception
+    {
+        banked("Monkfish", 500);
+
+        bankTrips(1);
+        assertEquals("Bank withdraw failed, retrying (2/5)", script.getStatus());
+
+        bank.when(Rs2Bank::isOpen).thenReturn(false);
+        bankTrips(1);
+        assertTrue(script.getStatus().startsWith("Bank withdraw failed, retrying (2/5)"), script.getStatus());
+    }
+
+    @Test void doesNotStopWhenTheLastStackArrivesDuringTheBankCheck() throws Exception
+    {
+        final AtomicInteger bankCounts = new AtomicInteger();
+        bank.when(() -> Rs2Bank.count("Monkfish", true)).thenAnswer(call ->
+        {
+            if (bankCounts.incrementAndGet() == 1) return 6;
+            inventory.when(() -> Rs2Inventory.hasUnNotedItem("Monkfish", true)).thenReturn(true);
+            return 0;
+        });
+
+        bankTrips(1);
+
+        assertEquals(2, bankCounts.get());
+        assertRunning();
     }
 
     @Test void aSuccessfulTripResetsTheFailedTripCount() throws Exception
