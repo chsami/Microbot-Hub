@@ -2,8 +2,10 @@ package net.runelite.client.plugins.microbot.TearsOfGuthix;
 
 import com.google.inject.Provides;
 import net.runelite.api.DecorativeObject;
+import net.runelite.api.GameState;
 import net.runelite.api.events.DecorativeObjectDespawned;
 import net.runelite.api.events.DecorativeObjectSpawned;
+import net.runelite.api.events.GameStateChanged;
 import net.runelite.api.gameval.ObjectID;
 import net.runelite.client.config.ConfigManager;
 import net.runelite.client.eventbus.Subscribe;
@@ -31,7 +33,7 @@ import java.time.Instant;
 )
 public class TearsOfGuthixPlugin extends Plugin {
 
-    public final static String version = "1.0.4";
+    public final static String version = "1.0.5";
 
     private static final int TOG_REGION = 12948;
     @Inject
@@ -66,6 +68,13 @@ public class TearsOfGuthixPlugin extends Plugin {
     @Provides
     TearsOfGuthixConfig provideConfig(ConfigManager configManager) {
         return configManager.getConfig(TearsOfGuthixConfig.class);
+    }
+
+    @Subscribe
+    public void onGameStateChanged(GameStateChanged event) {
+        if (event.getGameState() == GameState.LOADING) {
+            tearsOfGuthixScript.Streams.clear();
+        }
     }
 
     @Subscribe
