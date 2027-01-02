@@ -1,7 +1,10 @@
 package net.runelite.client.plugins.microbot.pestcontrol;
 
+import net.runelite.api.EquipmentInventorySlot;
+
 import java.util.Collection;
 import java.util.Locale;
+import java.util.function.BiPredicate;
 import java.util.function.Predicate;
 
 final class PestControlLoadout {
@@ -75,6 +78,21 @@ final class PestControlLoadout {
 
     boolean requiresEmptyOffhand() {
         return offhand.isEmpty();
+    }
+
+    String missingGear(
+            boolean helmetRequired,
+            BiPredicate<String, EquipmentInventorySlot> isAvailable) {
+        if (!isAvailable.test(weapon, EquipmentInventorySlot.WEAPON)) {
+            return "missing weapon " + weapon;
+        }
+        if (helmetRequired && !isAvailable.test(helmet, EquipmentInventorySlot.HEAD)) {
+            return "missing helmet " + helmet;
+        }
+        if (!requiresEmptyOffhand() && !isAvailable.test(offhand, EquipmentInventorySlot.SHIELD)) {
+            return "missing off-hand " + offhand;
+        }
+        return null;
     }
 
     String key() {

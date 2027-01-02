@@ -190,6 +190,55 @@ public final class PestControlCombatPlanTest {
     }
 
     @Test
+    void missingOptionalGearFallsBackToStyleOne() {
+        PestControlCombatPlan plan = new PestControlCombatPlan(new TribridConfig());
+        Set<String> available = new HashSet<>(Arrays.asList(
+                "Magic Shortbow (i)",
+                "Trident of the swamp",
+                "Mage's book",
+                "Abyssal dagger"));
+        check(resolve(plan, Portal.BLUE, available).combatStyle == PestControlCombatStyle.MAGIC,
+                "available optional gear should keep its own style");
+        check(resolve(plan, Portal.YELLOW, available).combatStyle == PestControlCombatStyle.RANGED,
+                "a missing off-hand should fall back to Style 1");
+        check(resolve(plan, Portal.RED, available).combatStyle == PestControlCombatStyle.RANGED,
+                "a missing weapon should fall back to Style 1");
+
+        available.add("Dragon defender");
+        check(resolve(plan, Portal.YELLOW, available).combatStyle == PestControlCombatStyle.MELEE,
+                "regained gear should restore the optional style");
+        check(resolve(plan, Portal.PURPLE, new HashSet<>()).combatStyle == PestControlCombatStyle.RANGED,
+                "missing Style 1 gear should still resolve to Style 1");
+    }
+
+    @Test
+    void missingGearNamesTheConfiguredItem() {
+        PestControlLoadout magic = PestControlLoadout.magic("Trident of the swamp", "Mage's book");
+        Set<String> available = new HashSet<>();
+        check("missing weapon Trident of the swamp".equals(
+                        magic.missingGear(true, (item, slot) -> available.contains(item))),
+                "missing weapon should be named");
+        available.add("Trident of the swamp");
+        check("missing helmet Void mage helm".equals(
+                        magic.missingGear(true, (item, slot) -> available.contains(item))),
+                "missing required helmet should be named");
+        check("missing off-hand Mage's book".equals(
+                        magic.missingGear(false, (item, slot) -> available.contains(item))),
+                "missing off-hand should be named and an unused helmet ignored");
+        available.add("Mage's book");
+        check(magic.missingGear(false, (item, slot) -> available.contains(item)) == null,
+                "complete gear should report nothing missing");
+    }
+
+    private static PestControlLoadout resolve(
+            PestControlCombatPlan plan,
+            Portal portal,
+            Set<String> available) {
+        return plan.loadoutForPortal(portal, loadout ->
+                loadout.missingGear(false, (item, slot) -> available.contains(item)) == null);
+    }
+
+    @Test
     void roundOutcomeIsRewardBacked() {
         check(PestControlScript.resolveRoundOutcome(true)
                         == PestControlScript.RoundOutcome.WON,

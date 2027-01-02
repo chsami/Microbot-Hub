@@ -70,6 +70,7 @@ public class PestControlScript extends Script {
     private boolean startupCombatPrepared = false;
     private boolean startupAutocastPrepared = false;
     private final Set<String> loadoutFailuresLogged = new HashSet<>();
+    private final Set<String> missingOptionalGearReported = new HashSet<>();
     private String lastLoadoutFailure = null;
     private boolean lastLoadoutFailureBlocking = false;
     private long lastLoadoutFailureAt = 0L;
@@ -106,6 +107,7 @@ public class PestControlScript extends Script {
             NpcID.BRAWLER_1738
     );
 
+    private static final int MISSING_GEAR_MESSAGE_MILLIS = 60_000;
     private static final int PORTAL_CROWD_RADIUS = 12;
     private static final int PORTAL_MATCH_RADIUS = 5;
     private static final int SPINNER_PORTAL_RADIUS = 8;
@@ -972,7 +974,7 @@ public class PestControlScript extends Script {
             return true;
         }
 
-        PestControlLoadout openingLoadout = combatPlan.loadoutForPortal(openingPortal);
+        PestControlLoadout openingLoadout = loadoutForPortal(openingPortal);
         int engagementDistance = engagementDistance(openingLoadout.combatStyle);
         WorldPoint target = portalApproachLocation(openingPortal, playerLocation, engagementDistance);
         int arrivalDistance = engagementDistance > MELEE_ENGAGEMENT_DISTANCE
@@ -1033,6 +1035,7 @@ public class PestControlScript extends Script {
         startupAutocastPrepared = !combatPlan.supports(PestControlCombatStyle.MAGIC)
                 || config.magicCastingMode() != PestControlMagicMode.AUTOCAST;
         loadoutFailuresLogged.clear();
+        missingOptionalGearReported.clear();
         lastLoadoutFailure = null;
         lastLoadoutFailureBlocking = false;
         lastLoadoutFailureAt = 0L;
@@ -1323,7 +1326,7 @@ public class PestControlScript extends Script {
             return true;
         }
 
-        PestControlLoadout stagingLoadout = combatPlan.loadoutForPortal(portal);
+        PestControlLoadout stagingLoadout = loadoutForPortal(portal);
         int engagementDistance = engagementDistance(stagingLoadout.combatStyle);
         WorldPoint target = portalApproachLocation(portal, playerLocation, engagementDistance);
         int arrivalDistance = engagementDistance > MELEE_ENGAGEMENT_DISTANCE
@@ -1542,10 +1545,10 @@ public class PestControlScript extends Script {
 
     private PestControlLoadout committedActivityLoadout() {
         if (selectedPortal != null && !destroyedPortals.contains(selectedPortal)) {
-            return combatPlan.loadoutForPortal(selectedPortal);
+            return loadoutForPortal(selectedPortal);
         }
         if (stagingPortal != null && !destroyedPortals.contains(stagingPortal)) {
-            return combatPlan.loadoutForPortal(stagingPortal);
+            return loadoutForPortal(stagingPortal);
         }
         return combatPlan.primaryLoadout();
     }
@@ -2072,7 +2075,7 @@ public class PestControlScript extends Script {
             transitionTo(RuntimeState.ERROR, "player location unavailable");
             return;
         }
-        PestControlLoadout desiredLoadout = combatPlan.loadoutForPortal(target.portal);
+        PestControlLoadout desiredLoadout = loadoutForPortal(target.portal);
         int desiredEngagementDistance = engagementDistance(desiredLoadout.combatStyle);
         maybeTurnCameraTowardPortal(playerLocation, target.portal);
         if (ensurePortalLaneAccess(playerLocation, target.portal)) {
@@ -2587,11 +2590,47 @@ public class PestControlScript extends Script {
         }
         startupCombatPrepared = true;
         Microbot.log("Pest Control combat startup preparation complete");
+        reportMissingOptionalGear();
         return true;
     }
 
+    private PestControlLoadout loadoutForPortal(Portal portal) {
+        return combatPlan.loadoutForPortal(portal, loadout -> {
+            if (missingGear(loadout) == null) {
+                return true;
+            }
+            reportMissingOptionalGear();
+            return false;
+        });
+    }
+
+    private void reportMissingOptionalGear() {
+        List<String> missing = new ArrayList<>();
+        for (Portal portal : Portal.values()) {
+            PestControlLoadout loadout = combatPlan.loadoutForPortal(portal);
+            String missingGear = missingGear(loadout);
+            if (missingGear != null
+                    && !loadout.key().equals(combatPlan.primaryLoadout().key())
+                    && missingOptionalGearReported.add(loadout.key() + ":" + missingGear)) {
+                missing.add(loadout.label + ": " + missingGear);
+            }
+        }
+        if (missing.isEmpty()) {
+            return;
+        }
+        Microbot.log("Pest Control using Style 1 instead of " + String.join(", ", missing));
+        Microbot.showMessage("Pest Control will use Style 1 where this gear is needed:\n"
+                + String.join("\n", missing)
+                + "\nWear or carry it, or check the exact item name in the plugin config.",
+                MISSING_GEAR_MESSAGE_MILLIS);
+    }
+
+    private String missingGear(PestControlLoadout loadout) {
+        return loadout.missingGear(usesVoidHelmet(loadout), PestControlScript::isItemAvailable);
+    }
+
     private PestControlLoadout prepareLoadoutForPortal(Portal portal) {
-        PestControlLoadout desired = combatPlan.loadoutForPortal(portal);
+        PestControlLoadout desired = loadoutForPortal(portal);
         return prepareLoadout(desired) ? desired : null;
     }
 
@@ -2616,18 +2655,9 @@ public class PestControlScript extends Script {
             logAttackModeFailure(loadout);
             return false;
         }
-        if (!isItemAvailable(loadout.weapon, EquipmentInventorySlot.WEAPON)) {
-            logLoadoutFailure(loadout, "missing weapon " + loadout.weapon, true);
-            return false;
-        }
-        if (usesVoidHelmet(loadout)
-                && !isItemAvailable(loadout.helmet, EquipmentInventorySlot.HEAD)) {
-            logLoadoutFailure(loadout, "missing helmet " + loadout.helmet, true);
-            return false;
-        }
-        if (!loadout.requiresEmptyOffhand()
-                && !isItemAvailable(loadout.offhand, EquipmentInventorySlot.SHIELD)) {
-            logLoadoutFailure(loadout, "missing off-hand " + loadout.offhand, true);
+        String missingGear = missingGear(loadout);
+        if (missingGear != null) {
+            logLoadoutFailure(loadout, missingGear, true);
             return false;
         }
 

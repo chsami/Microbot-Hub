@@ -55,7 +55,7 @@ It handles portal and NPC combat with ordered melee, ranged, and magic loadouts.
 - **Opening selection**: Style 1, equal random, or normalized Purple/Blue/Yellow weights. Red is never selected first.
 - **Special attacks**: Enabled separately per portal and never used against ordinary pests or Brawlers.
 
-`None` (or a blank off-hand) means that the loadout expects the shield slot to be empty. Missing style-specific weapons fall back to Style 1; missing equipped items or incompatible 2h/off-hand combinations are reported without repeated click spam. No equipment outside the weapon, shield/off-hand, and head slots is changed.
+`None` (or a blank off-hand) means that the loadout expects the shield slot to be empty. If the weapon, off-hand, or required Void helmet for Style 2, Style 3, or a melee variant is neither worn nor carried, the plugin uses Style 1 for that portal and shows once which item is missing. Missing Style 1 gear or incompatible 2h/off-hand combinations are reported without repeated click spam. No equipment outside the weapon, shield/off-hand, and head slots is changed.
 
 ---
 
