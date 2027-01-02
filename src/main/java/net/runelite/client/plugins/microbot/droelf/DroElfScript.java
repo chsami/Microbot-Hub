@@ -42,6 +42,7 @@ public class DroElfScript extends Script {
     private static final int ROUTE_STEP_MIN = 7;
     private static final int ROUTE_STEP_MAX = 11;
     private static final int MAX_COIN_POUCHES = 25;
+    private static final int MAX_FAILED_RESTOCK_TRIPS = 5;
     private static final int ELF_DETECTION_RADIUS = 26;
     private static final long ELF_REACQUIRE_TIMEOUT_MS = 6_000L;
     private static final long ELF_AREA_INSURANCE_INTERVAL_MS = 20_000L;
@@ -76,6 +77,7 @@ public class DroElfScript extends Script {
     private List<WorldPoint> routeToBank = Collections.emptyList();
     private WorldPoint routeDoor;
     private int doorClickRange;
+    private int failedRestockTrips;
     private long nextShadowVeilAt;
     private long shadowVeilForcedActiveUntil;
     private long nextRestAt;
@@ -137,6 +139,7 @@ public class DroElfScript extends Script {
         lockedBank = null;
         routeToBank = Collections.emptyList();
         routeDoor = null;
+        failedRestockTrips = 0;
         elf = null;
         doorClickRange = randomBetween(5, 10);
         nextShadowVeilAt = System.currentTimeMillis();
@@ -879,16 +882,27 @@ public class DroElfScript extends Script {
         }
         sleep(50, 250);
 
-        // Anything still missing is not in the bank: stop rather than walk bank <-> elf forever.
         sleepUntil(() -> missingSupplies().isEmpty(), 1_200);
         final List<String> missing = missingSupplies();
+        final List<String> outOfStock = missing.stream()
+                .filter(supply -> !canRestock(supply))
+                .collect(java.util.stream.Collectors.toList());
+        final boolean loggedIn = Microbot.isLoggedIn();
+        final boolean bankLoaded = loggedIn && Rs2Bank.verifyBankMirrorAfterOpen(true, 0);
         pauseBeforeAction();
         Rs2Bank.closeBank();
         sleep(50, 250);
         if (!missing.isEmpty()) {
-            stopWithMessage("Out of supplies in the bank: " + String.join(", ", missing) + ".");
+            if (bankLoaded && !outOfStock.isEmpty()) {
+                stopWithMessage("Out of supplies in the bank: " + String.join(", ", outOfStock) + ".");
+            } else if (loggedIn && ++failedRestockTrips >= MAX_FAILED_RESTOCK_TRIPS) {
+                stopWithMessage("Could not withdraw " + String.join(", ", missing) + " after "
+                        + MAX_FAILED_RESTOCK_TRIPS + " bank trips."
+                        + " Check your inventory space and the amounts in the config.");
+            }
             return;
         }
+        failedRestockTrips = 0;
         if (Rs2Inventory.emptySlotCount() < 2) {
             stopWithMessage("Fewer than 2 free inventory slots after banking (pickpocketing needs 2)."
                     + " If your bank is full, make room in it. Otherwise lower \"Food amount\" or"
@@ -900,6 +914,7 @@ public class DroElfScript extends Script {
 
     private static final int SHADOW_VEIL_RUNES_PER_CAST = 5;
     private static final int SHADOW_VEIL_RUNE_STOCK = 100;
+    private static final String SHADOW_VEIL_ELEMENTALS = "Lava battlestaff or Earth + Fire runes";
 
     /** Earth and Fire for Shadow Veil: a Lava battlestaff, or enough runes in the inventory. */
     private boolean hasShadowVeilElementals() {
@@ -918,9 +933,22 @@ public class DroElfScript extends Script {
                 && !Rs2Inventory.hasUnNotedItem("Dodgy necklace", true)) missing.add("Dodgy necklace");
         if (config.shadowVeil()) {
             if (Rs2Inventory.itemQuantity("Cosmic rune") < SHADOW_VEIL_RUNES_PER_CAST) missing.add("Cosmic rune");
-            if (!hasShadowVeilElementals()) missing.add("Lava battlestaff or Earth + Fire runes");
+            if (!hasShadowVeilElementals()) missing.add(SHADOW_VEIL_ELEMENTALS);
         }
         return missing;
+    }
+
+    private boolean canRestock(String supply) {
+        if (SHADOW_VEIL_ELEMENTALS.equals(supply)) {
+            return Rs2Bank.hasItem("Lava battlestaff")
+                    || (hasRunesForCast("Earth rune") && hasRunesForCast("Fire rune"));
+        }
+        if ("Cosmic rune".equals(supply)) return hasRunesForCast(supply);
+        return Rs2Bank.count(supply, true) > 0;
+    }
+
+    private boolean hasRunesForCast(String rune) {
+        return Rs2Inventory.itemQuantity(rune) + Rs2Bank.count(rune, true) >= SHADOW_VEIL_RUNES_PER_CAST;
     }
 
     private void stopWithMessage(String message) {
@@ -937,11 +965,12 @@ public class DroElfScript extends Script {
     }
 
     private void withdrawDeficit(String name, int wanted) {
-        final int deficit = Math.max(0, wanted - Rs2Inventory.itemQuantity(name, true));
-        if (deficit > 0) {
+        final int carried = Rs2Inventory.itemQuantity(name, true);
+        final int amount = Math.min(wanted - carried, Rs2Bank.count(name, true));
+        if (amount > 0) {
             pauseBeforeAction();
-            Rs2Bank.withdrawX(name, deficit, true);
-            sleepUntil(() -> Rs2Inventory.itemQuantity(name, true) >= wanted, 1_500);
+            Rs2Bank.withdrawX(name, amount, true);
+            sleepUntil(() -> Rs2Inventory.itemQuantity(name, true) >= carried + amount, 1_500);
         }
     }
 
