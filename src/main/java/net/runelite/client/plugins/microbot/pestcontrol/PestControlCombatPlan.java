@@ -5,6 +5,7 @@ import net.runelite.client.plugins.pestcontrol.Portal;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
+import java.util.function.Predicate;
 
 import static net.runelite.client.plugins.pestcontrol.Portal.BLUE;
 import static net.runelite.client.plugins.pestcontrol.Portal.PURPLE;
@@ -70,6 +71,12 @@ final class PestControlCombatPlan {
             desired = loadoutForStyle(desiredStyle);
         }
         return desired.isConfigured() ? desired : primaryLoadout();
+    }
+
+    PestControlLoadout loadoutForPortal(Portal portal, Predicate<PestControlLoadout> isAvailable) {
+        PestControlLoadout desired = loadoutForPortal(portal);
+        PestControlLoadout primary = primaryLoadout();
+        return desired.key().equals(primary.key()) || isAvailable.test(desired) ? desired : primary;
     }
 
     Portal openingPortal(int randomValue) {
