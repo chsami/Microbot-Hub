@@ -40,7 +40,7 @@ public class FishingTrawlerScript extends Script {
                 if (!Microbot.isLoggedIn() || !super.run() || BreakHandlerScript.isBreakActive()) return;
 
                 long startTime = System.currentTimeMillis();
-                if (!Rs2Inventory.hasItem("axe", false) && !Rs2Equipment.isWearing("axe", false)) {
+                if (!Rs2Inventory.hasItem(" axe", false) && !Rs2Equipment.isWearing(" axe", false)) {
                     Microbot.showMessage("You need an axe in your inventory or equipped.");
                     shutdown();
                     return;
@@ -53,7 +53,7 @@ public class FishingTrawlerScript extends Script {
                         Microbot.getRs2TileObjectCache().query().interact(OBJECT_TRAWLERNET, "inspect");
                         Rs2Player.waitForWalking();
                         //check for visible trawler widget
-                        sleepUntil(() -> Rs2Widget.isWidgetVisible(367, 19), 5000);
+                        if (!sleepUntil(() -> Rs2Widget.isWidgetVisible(367, 19), 10000)) return;
                         Rs2Widget.clickWidget(367,19);
                         sleep(Rs2Random.randomGaussian(600, 300));
                         wasInsideBoat = false;
@@ -108,42 +108,36 @@ public class FishingTrawlerScript extends Script {
 
                 if (config.stopat50() && contributionValue >= 50) return;
 
-                if (!Rs2Player.isInteracting() && !Rs2Player.isMoving()) {
-                    log.debug("Tentacle phase");
+                if (!Rs2Player.isAnimating() && !Rs2Player.isMoving()) {
+                    Rs2NpcModel active = Microbot.getRs2NpcCache().query()
+                            .withName("Enormous Tentacle")
+                            .where(n -> n.getNpc().getAnimation() == 8953)
+                            .nearestOnClientThread();
 
-                    Rs2NpcModel tentacleNpc = Microbot.getRs2NpcCache().query().withName("Enormous Tentacle").nearestOnClientThread();
+                    if (active != null) {
+                        Microbot.status = "Clicking tentacle";
+                        Rs2Camera.turnTo(active.getNpc());
+                        boolean clicked = active.click("Chop");
 
-                    if (tentacleNpc != null) {
-                        if (!tentacle) {
-                            Microbot.log("Tentacle found, chopping it down");
-                            Rs2Camera.turnTo(tentacleNpc.getNpc());
-                        }
-                        sleepUntil(() -> tentacleNpc.getNpc().getAnimation() == 8953, 10000);
-                        Microbot.getClientThread().invoke(() -> Microbot.getRs2NpcCache().query().withName("Enormous Tentacle").interact("Chop"));
-                        sleepUntilTick(2);
-                        if (!Rs2Player.isInteracting()) Microbot.getClientThread().invoke(() -> Microbot.getRs2NpcCache().query().withName("Enormous Tentacle").interact("Chop"));
-                        tentacle = true;
-                        wasInsideBoat = true;
-                        sleepUntil(() -> !Rs2Player.isInteracting());
-                    } else if (tentacle) {
-                        Rs2TileObjectModel ladderObject = Microbot.getRs2TileObjectCache().query().withId(OBJECT_TENTACLE_LADDER).nearest();
-                        if (ladderObject != null) {
-                            WorldPoint current = Rs2Player.getWorldLocation();
-                            if (current == null) return;
-                            WorldPoint ladder = ladderObject.getWorldLocation();
-                            int plane = current.getPlane();
-                            int dx = ladder.dx(1).getX();
-
-                            if (current.getY() == 4823) {
-                                Rs2Walker.walkFastCanvas(new WorldPoint(dx, current.dy(4).getY(), plane));
-                                tentacle = false;
-                            } else if (current.getY() == 4827) {
-                                Rs2Walker.walkFastCanvas(new WorldPoint(dx, current.dy(-4).getY(), plane));
-                                tentacle = false;
-                            }
+                        if (clicked && sleepUntil(Rs2Player::isAnimating, 3000)) {
+                            Microbot.status = "Chopping tentacle";
+                            tentacle = true;
+                            wasInsideBoat = true;
+                            sleepUntil(() -> !Rs2Player.isAnimating(), 10000);
                         } else {
-                            log.debug("Tentacle ladder object not found.");
+                            Microbot.log("Chop failed, clicked=" + clicked);
                         }
+                    } else if (tentacle && Microbot.getRs2NpcCache().query()
+                            .withName("Enormous Tentacle").nearestOnClientThread() == null) {
+                        Rs2TileObjectModel ladderObject = Microbot.getRs2TileObjectCache().query()
+                                .withId(OBJECT_TENTACLE_LADDER).nearest();
+                        WorldPoint current = Rs2Player.getWorldLocation();
+                        if (ladderObject == null || current == null) return;
+
+                        int dx = ladderObject.getWorldLocation().dx(1).getX();
+                        int targetY = current.getY() <= 4825 ? 4827 : 4823;
+                        Rs2Walker.walkFastCanvas(new WorldPoint(dx, targetY, current.getPlane()));
+                        tentacle = false;
                     }
                 }
 
@@ -166,6 +160,7 @@ public class FishingTrawlerScript extends Script {
     @Override
     public void shutdown() {
         super.shutdown();
+        BreakHandlerScript.setLockState(false);
         wasInsideBoat = false;
         tentacle = false;
     }
